@@ -90,8 +90,8 @@ The JSON lists the frames where the id changed, so a wrong jump can be found.
 
 ## Acceptance criteria
 
-- [ ] `make pose VIDEO=data/<clip>` writes `data/poses/<clip>.json` matching contract v1. `frames` equals the decoder's frame count, and `params` is filled in.
-- [ ] `test_track.py` checks:
+- [x] `make pose VIDEO=data/<clip>` writes `data/poses/<clip>.json` matching contract v1. `frames` equals the decoder's frame count, and `params` is filled in.
+- [x] `test_track.py` checks:
   - stitching bridges a synthetic id switch, and rejects a far-away id;
   - smoothing keeps a synthetic wrist peak within 5 px;
   - JSON keys and shapes match the contract.
@@ -110,7 +110,7 @@ This change is additive:
 
 ## Tasks
 
-- [ ] **A: `pose-extract`.** In `track.py`: stitching, contract v1 JSON (`--render` optional), and `params`. Add `make pose`, and tests in `test_track.py`. Update `docs/architecture.md` (pipeline section). Theory note: `docs/theory/computer-vision/multi-object-tracking.md` (stitching and id switches).
+- [x] **A: `pose-extract`.** In `track.py`: stitching, contract v1 JSON (`--render` optional), and `params`. Add `make pose`, and tests in `test_track.py`. Update `docs/architecture.md` (pipeline section). Theory note: `docs/theory/computer-vision/multi-object-tracking.md` (stitching and id switches).
 - [ ] **B: `pose-overlay`.** The `GET /api/videos/{id}/pose` route plus tests, the canvas skeleton and toggles in `label.js`/`label.html`/`style.css`, a fixture JSON for the browser tests, and docs (API table, UI section). Theory note: `docs/theory/ui/canvas-video-sync.md`.
 - A and B run **in parallel** (separate worktrees and branches, disjoint files, the shared contract above). A stacks on `pages`, and B stacks on A.
 - Then the senior-engineer gate on each, and two PRs.
