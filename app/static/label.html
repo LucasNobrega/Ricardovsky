@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Labelling · Ricardovsky</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <nav class="nav" aria-label="Main">
+      <span class="brand">Ricardovsky</span>
+      <a href="/">Home</a>
+      <a href="/label" aria-current="page">Labelling</a>
+    </nav>
+    <label class="inline">Video <select id="video-select"></select></label>
+    <p class="status" role="status" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="status-text">Checking server…</span>
+    </p>
+  </header>
+
+  <main class="layout">
+    <h1 class="sr-only">Labelling</h1>
+
+    <section class="panel viewer" aria-labelledby="viewer-h">
+      <h2 id="viewer-h" class="sr-only">Viewer</h2>
+      <p id="viewer-msg" class="stage-msg" role="alert">Pick a video from the Video menu above.</p>
+      <div id="player" hidden>
+        <div class="stage">
+          <video id="video" preload="auto" playsinline disableremoteplayback></video>
+          <!-- layers drawn over the picture; sized to the video's content box. The stroke list is the accessible path -->
+          <div id="overlay" class="overlay" aria-hidden="true">
+            <div id="ov-info" class="ov-info">
+              <span id="ov-stroke" class="ov-stroke" hidden></span>
+              <span id="ov-contact" class="ov-contact" hidden>● CONTACT</span>
+            </div>
+          </div>
+        </div>
+        <div class="controls" role="group" aria-label="Playback">
+          <button type="button" id="play" aria-keyshortcuts="Space">Play</button>
+          <button type="button" id="back-1s" aria-keyshortcuts="ArrowLeft">−1 s</button>
+          <button type="button" id="prev-frame" aria-keyshortcuts=",">Prev frame</button>
+          <button type="button" id="next-frame" aria-keyshortcuts=".">Next frame</button>
+          <button type="button" id="fwd-1s" aria-keyshortcuts="ArrowRight">+1 s</button>
+          <label class="inline">Speed
+            <select id="speed" aria-keyshortcuts="[ ]">
+              <option value="0.25">0.25×</option>
+              <option value="0.5">0.5×</option>
+              <option value="1" selected>1×</option>
+            </select>
+          </label>
+          <label class="inline"><input type="checkbox" id="loop"> Loop selected stroke</label>
+          <label class="inline"><input type="checkbox" id="overlay-on" checked> Overlay</label>
+          <output id="clock" aria-live="off">0.00 s · frame 0</output>
+        </div>
+        <div class="timeline">
+          <div id="segments" class="segments" aria-hidden="true"></div>
+          <input type="range" id="seek" min="0" max="0" step="any" value="0" aria-label="Seek">
+        </div>
+        <details class="help">
+          <summary>Keyboard shortcuts</summary>
+          <dl>
+            <dt>Space</dt><dd>Play / pause</dd>
+            <dt>, and .</dt><dd>Previous / next frame</dd>
+            <dt>← and →</dt><dd>Back / forward 1 s</dd>
+            <dt>[ and ]</dt><dd>Slower / faster</dd>
+            <dt>Q, W, E</dt><dd>Mark stroke start, contact, end</dd>
+            <dt>1 to 7</dt><dd>Stroke type</dd>
+            <dt>Enter / Esc</dt><dd>Save / cancel the stroke</dd>
+          </dl>
+          <p class="hint">Shortcuts are ignored while typing in a text field.</p>
+        </details>
+      </div>
+    </section>
+
+
+    <aside class="panel strokes" aria-labelledby="strokes-h">
+      <h2 id="strokes-h">Strokes</h2>
+      <p id="strokes-empty" class="hint">Select a video to label its strokes.</p>
+      <div id="stroke-ui" hidden>
+        <fieldset id="stroke-form">
+          <legend id="stroke-legend">New stroke</legend>
+          <fieldset class="types">
+            <legend>Type</legend>
+            <div id="types"></div>
+          </fieldset>
+          <div class="marks">
+            <button type="button" id="mark-start" aria-keyshortcuts="Q">Start (Q)</button>
+            <button type="button" class="jump" data-mark="start" disabled>—</button>
+            <span></span>
+            <button type="button" id="mark-contact" aria-keyshortcuts="W">Contact (W)</button>
+            <button type="button" class="jump" data-mark="contact" disabled>—</button>
+            <button type="button" id="clear-contact" aria-label="Clear contact">Clear</button>
+            <button type="button" id="mark-end" aria-keyshortcuts="E">End (E)</button>
+            <button type="button" class="jump" data-mark="end" disabled>—</button>
+            <span></span>
+          </div>
+          <div class="actions">
+            <button type="button" id="save" aria-keyshortcuts="Enter">Save (Enter)</button>
+            <button type="button" id="cancel" aria-keyshortcuts="Escape">Cancel (Esc)</button>
+          </div>
+          <p id="stroke-msg" class="hint" role="status" aria-live="polite"></p>
+        </fieldset>
+        <ol id="stroke-list" class="stroke-list" aria-label="Labelled strokes" tabindex="-1"></ol>
+        <p id="stroke-none" class="hint">No strokes labelled yet.</p>
+      </div>
+    </aside>
+
+    <aside class="panel details" aria-labelledby="details-h">
+      <details id="details-box" open>
+        <summary><h2 id="details-h">Details</h2></summary>
+        <p id="details-empty" class="hint">Select a video to edit its details.</p>
+        <form id="meta" hidden novalidate> <!-- messages come from meta-msg, not browser bubbles -->
+          <label for="m-player">Player</label>
+          <input id="m-player" list="players" autocomplete="off">
+          <datalist id="players"></datalist>
+          <label for="m-hand">Hand</label>
+          <select id="m-hand">
+            <option value="">Unknown</option>
+            <option value="right">Right</option>
+            <option value="left">Left</option>
+          </select>
+          <label for="m-date">Date</label>
+          <input id="m-date" type="text" inputmode="numeric" placeholder="dd/mm/yyyy"
+            autocomplete="off" aria-describedby="m-date-hint">
+          <p id="m-date-hint" class="hint">Day/month/year, e.g. 17/03/2013.</p>
+          <label for="m-tournament">Tournament</label>
+          <input id="m-tournament" autocomplete="off">
+          <button type="submit">Save details</button>
+          <p id="meta-msg" class="hint" role="status" aria-live="polite"></p>
+        </form>
+      </details>
+    </aside>
+  </main>
+
+  <footer class="foot"><span id="version">Prototype</span> · Biomechanical analysis comes later.</footer>
+
+  <script src="/static/common.js"></script>
+  <script src="/static/label.js"></script>
+</body>
+</html>

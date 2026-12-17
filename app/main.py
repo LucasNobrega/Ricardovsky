@@ -1,4 +1,4 @@
-"""Ricardovsky web app: UI, health check, and the video/stroke API (TLD-0002)."""
+"""Ricardovsky web app: Home and Labelling pages (TLD-0005), health check, and the video/stroke API (TLD-0002)."""
 import logging
 import sqlite3
 from contextlib import asynccontextmanager
@@ -44,6 +44,11 @@ def constraint_violation(_: Request, exc: sqlite3.IntegrityError):
 @app.get("/", include_in_schema=False)
 def index():
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/label", include_in_schema=False)
+def label():
+    return FileResponse(STATIC / "label.html")
 
 
 @app.get("/api/health")
