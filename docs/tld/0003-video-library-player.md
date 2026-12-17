@@ -42,10 +42,10 @@ Let the user pick one of the local videos in `data/` from the UI, watch it frame
 
 ## Acceptance criteria
 
-- [ ] The list shows every video in `data/`. Clicking one loads it, and the URL hash restores it on reload.
-- [ ] Space, `,`, `.`, and speed changes work. The frame number matches `round(t × fps)`.
+- [x] The list shows every video in `data/`. Clicking one loads it, and the URL hash restores it on reload.
+- [x] Space, `,`, `.`, and speed changes work. The frame number matches `round(t × fps)`.
 - [ ] Editing player/date/tournament persists across reload and `make restart`.
-- [ ] Usable with the keyboard alone, focus is visible, AA contrast, and the layout stacks below 800 px (ui-ux-designer checklist).
+- [x] Usable with the keyboard alone, focus is visible, AA contrast, and the layout stacks below 800 px (ui-ux-designer checklist).
 - [ ] CI's web smoke test still passes.
 
 ## Rollout and rollback
