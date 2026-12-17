@@ -1,4 +1,7 @@
 # Ricardovsky
+
+[![CI](https://github.com/LucasNobrega/Ricardovsky/actions/workflows/ci.yml/badge.svg)](https://github.com/LucasNobrega/Ricardovsky/actions/workflows/ci.yml)
+
 Biomechanical analysis of tennis player's techniques
 
 ## Setup
@@ -30,3 +33,7 @@ make logs      # follow logs
 make restart   # down + deploy
 make down      # stop
 ```
+
+## CI/CD
+
+GitHub Actions ([ci.yml](.github/workflows/ci.yml)): every PR runs ruff + the tracking self-check (CPU torch) and smoke-tests the web container; pushes to `main` also publish `ghcr.io/lucasnobrega/ricardovsky-web`. Design: [TLD-0001](docs/tld/0001-ci-cd.md).
