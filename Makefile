@@ -3,7 +3,7 @@ URL := http://localhost:8000
 PY ?= .venv/bin/python
 APP_PY ?= .venv-app/bin/python
 
-.PHONY: deploy dev down restart logs status test venv-app
+.PHONY: deploy dev down restart logs status test venv-app pose
 
 deploy: ## build and start the web app, wait until healthy
 	mkdir -p data  # else docker creates it as root and the app can't write the DB
@@ -31,6 +31,11 @@ test: ## the CI checks: ruff, API tests, tracking self-check
 	$(APP_PY) -m ruff check .
 	$(APP_PY) test_api.py
 	$(PY) test_track.py
+
+pose: ## pose of the near player: make pose VIDEO=data/clip.mp4 -> data/poses/clip.mp4.json (host .venv, GPU)
+	@test -n "$(VIDEO)" || { echo "usage: make pose VIDEO=data/<clip>"; exit 1; }
+	mkdir -p data/poses
+	$(PY) track.py $(VIDEO) -o data/poses/$(notdir $(VIDEO)).json
 
 venv-app: ## create .venv-app for the web app tests (same pins as CI)
 	python3 -m venv .venv-app
