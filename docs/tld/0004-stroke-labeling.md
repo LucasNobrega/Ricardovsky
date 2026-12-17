@@ -1,6 +1,6 @@
 # TLD-0004: Stroke labelling
 
-**Status:** Implemented · **Date:** 2026-12-17 · **PR:** #5
+**Status:** Implemented · **Date:** 2026-12-17 · **PR:** #6
 
 ## Goal
 
