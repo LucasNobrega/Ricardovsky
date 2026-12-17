@@ -27,11 +27,12 @@ Let the user pick one of the local videos in `data/` from the UI, watch it frame
         ├── nav.library   list of videos: filename, player, stroke count; "missing" badge when exists=false
         │                 selection is kept in the URL hash (#video=3), so reload and links work
         └── aside.details <details>, collapsed once the video has a player; metadata form:
-                          player (datalist of known players), hand, date, tournament → PATCH
+                          player (datalist of known players), hand, date (dd/mm/yyyy), tournament → PATCH
 ```
 
 Below 800 px everything stacks in DOM order: viewer, strokes, library, details.
 
+- **Date as day/month/year:** a text field (`placeholder="dd/mm/yyyy"`, `inputmode="numeric"`, format hint via `aria-describedby`), because `<input type="date">` shows the browser's locale order and can't be forced. `fillMeta()` turns the API's ISO `yyyy-mm-dd` into `dd/mm/yyyy`; `parseDate()` turns it back on save and rejects days that don't exist (`31/02/2024`) with an inline message, `aria-invalid` and focus on the field, sending nothing. Empty means `null`. API and DB stay ISO.
 - **Frame stepping:** frame `i` covers `[i/fps, (i+1)/fps)`, with fps from the API. Stepping pauses first and seeks to the frame's midpoint `(i + 0.5)/fps`, because a seek to the exact boundary can show the previous frame. The frame shown is `floor(currentTime × fps)`. Stroke marks store the frame's start `i/fps`, and jumping to a mark or stroke seeks to that frame's midpoint.
 - **Keyboard:** `Space` play/pause, `,`/`.` frame back/forward, `←`/`→` ±1 s, `[`/`]` speed down/up. These are ignored while typing in a form field.
 - **Styling:** vanilla JS in `app/static/app.js` (plain `fetch`, no framework or build step). Styles stay in `style.css` and its tokens.

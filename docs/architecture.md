@@ -93,7 +93,8 @@ main.layout   desktop: [viewer | strokes]; below 800 px everything stacks in DOM
 │             #overlay over the picture: current stroke badge + "● CONTACT" (later the skeleton canvas)
 ├── strokes   right column, sticky beside the video: type picker, Start/Contact/End marks, Save/Cancel,
 │             list of strokes newest first (by id; only the list scrolls)
-└── below     library (selection in #video=<id>) · details form (collapsed once the video has a player)
+└── below     library (selection in #video=<id>) · details form (collapsed once the video has a player;
+              date typed and shown as dd/mm/yyyy, converted to/from ISO only in app.js)
 ```
 
 - **Frames:** frame `i` covers `[i/fps, (i+1)/fps)`; the clock shows `floor(t × fps)`. Frame steps, jumps to a mark and clicks on a stroke seek to the frame's **midpoint** `(i + 0.5) / fps`, because a seek to the exact boundary can show the previous frame. Marks store the frame start `i / fps`.

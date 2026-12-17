@@ -67,6 +67,7 @@ input, select { padding: 0.3rem 0.5rem; }
 .hint { margin: var(--space-1) 0 0; color: var(--muted); font-size: 0.9rem; }
 .hint:empty { display: none; }
 .error { color: var(--down); }
+[aria-invalid="true"] { border-color: var(--down); }
 
 .library-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
 .library-list a { display: block; padding: var(--space-1); border-radius: 8px; border: 1px solid var(--border);

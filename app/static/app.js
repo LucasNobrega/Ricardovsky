@@ -211,18 +211,34 @@ function fillMeta() {
   $("details-box").open = !current.player; // out of the way once filled in
   $("m-player").value = current.player || "";
   $("m-hand").value = current.hand || "";
-  $("m-date").value = current.played_on || "";
+  $("m-date").value = current.played_on?.split("-").reverse().join("/") || ""; // ISO → dd/mm/yyyy
+  $("m-date").removeAttribute("aria-invalid");
   $("m-tournament").value = current.tournament || "";
   say($("meta-msg"), "");
 }
 
+function parseDate(text) { // "dd/mm/yyyy" → ISO "yyyy-mm-dd" (what the API stores); "" → null; not a real day → undefined
+  if (!text) return null;
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
+  if (!m) return undefined;
+  const [, d, mo, y] = m, dt = new Date(Date.UTC(y, mo - 1, d)); // 31/02 rolls over to March: rejected below
+  return dt.getUTCDate() === Number(d) && dt.getUTCMonth() === mo - 1 ? `${y}-${mo}-${d}` : undefined;
+}
+
 $("meta").onsubmit = async (e) => {
   e.preventDefault();
+  const played_on = parseDate($("m-date").value.trim());
+  $("m-date").removeAttribute("aria-invalid");
+  if (played_on === undefined) {
+    $("m-date").setAttribute("aria-invalid", "true");
+    $("m-date").focus();
+    return say($("meta-msg"), "Not saved: the date must be a real day as dd/mm/yyyy, e.g. 17/03/2013.", true);
+  }
   const player = $("m-player").value.trim() || null;
   const body = {
     player,
     hand: player ? $("m-hand").value || null : null, // hand belongs to the player
-    played_on: $("m-date").value || null,
+    played_on,
     tournament: $("m-tournament").value.trim() || null,
   };
   try {

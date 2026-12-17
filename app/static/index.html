@@ -114,7 +114,7 @@
         <details id="details-box" open>
           <summary><h2 id="details-h">Details</h2></summary>
           <p id="details-empty" class="hint">Select a video to edit its details.</p>
-          <form id="meta" hidden>
+          <form id="meta" hidden novalidate> <!-- messages come from meta-msg, not browser bubbles -->
             <label for="m-player">Player</label>
             <input id="m-player" list="players" autocomplete="off">
             <datalist id="players"></datalist>
@@ -125,7 +125,9 @@
               <option value="left">Left</option>
             </select>
             <label for="m-date">Date</label>
-            <input id="m-date" type="date">
+            <input id="m-date" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" pattern="\d{2}/\d{2}/\d{4}"
+              autocomplete="off" aria-describedby="m-date-hint">
+            <p id="m-date-hint" class="hint">Day/month/year, e.g. 17/03/2013.</p>
             <label for="m-tournament">Tournament</label>
             <input id="m-tournament" autocomplete="off">
             <button type="submit">Save details</button>
