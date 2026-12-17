@@ -153,6 +153,7 @@ activemq-data/
 .env
 .envrc
 .venv
+.venv-app/
 env/
 venv/
 ENV/
@@ -230,3 +231,6 @@ out*.json
 
 # local-only study notes
 docs/theory/
+
+# local videos + DB (copyrighted footage, TLD-0002)
+data/
