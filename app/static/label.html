@@ -31,9 +31,15 @@
           <video id="video" preload="auto" playsinline disableremoteplayback></video>
           <!-- layers drawn over the picture; sized to the video's content box. The stroke list is the accessible path -->
           <div id="overlay" class="overlay" aria-hidden="true">
+            <canvas id="pose"></canvas>
             <div id="ov-info" class="ov-info">
               <span id="ov-stroke" class="ov-stroke" hidden></span>
               <span id="ov-contact" class="ov-contact" hidden>● CONTACT</span>
+            </div>
+            <div id="pose-legend" class="ov-legend" hidden>
+              <span class="key" style="--c: var(--left)">Player's left</span>
+              <span class="key dashed" style="--c: var(--right)">Player's right</span>
+              <span class="key" style="--c: var(--center)">Centre</span>
             </div>
           </div>
         </div>
@@ -52,12 +58,15 @@
           </label>
           <label class="inline"><input type="checkbox" id="loop"> Loop selected stroke</label>
           <label class="inline"><input type="checkbox" id="overlay-on" checked> Overlay</label>
+          <label class="inline"><input type="checkbox" id="skeleton-on" checked> Skeleton</label>
+          <label class="inline"><input type="checkbox" id="raw-on"> Raw points</label>
           <output id="clock" aria-live="off">0.00 s · frame 0</output>
         </div>
         <div class="timeline">
           <div id="segments" class="segments" aria-hidden="true"></div>
           <input type="range" id="seek" min="0" max="0" step="any" value="0" aria-label="Seek">
         </div>
+        <p id="pose-msg" class="hint" role="status" aria-live="polite"></p>
         <details class="help">
           <summary>Keyboard shortcuts</summary>
           <dl>
