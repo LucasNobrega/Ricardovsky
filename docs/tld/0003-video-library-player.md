@@ -1,6 +1,6 @@
 # TLD-0003: Video library and player
 
-**Status:** Approved · **Date:** 2026-12-17 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-17 · **PR:** #5
 
 ## Goal
 
@@ -42,10 +42,10 @@ Let the user pick one of the local videos in `data/` from the UI, watch it frame
 
 ## Acceptance criteria
 
-- [ ] The list shows every video in `data/`. Clicking one loads it, and the URL hash restores it on reload.
-- [ ] Space, `,`, `.`, and speed changes work. The frame number matches `round(t × fps)`.
-- [ ] Editing player/date/tournament persists across reload and `make restart`.
-- [ ] Usable with the keyboard alone, focus is visible, AA contrast, and the layout stacks below 800 px (ui-ux-designer checklist).
+- [x] The list shows every video in `data/`. Clicking one loads it, and the URL hash restores it on reload.
+- [x] Space, `,`, `.`, and speed changes work. The frame number matches `round(t × fps)`.
+- [x] Editing player/date/tournament persists across reload and `make restart`.
+- [x] Usable with the keyboard alone, focus is visible, AA contrast, and the layout stacks below 800 px (ui-ux-designer checklist).
 - [ ] CI's web smoke test still passes.
 
 ## Rollout and rollback
@@ -54,7 +54,7 @@ UI-only change. Revert the PR to get the prototype page back.
 
 ## Tasks
 
-- [ ] `index.html` layout, `app.js` (library, player, metadata form), `style.css` updates (ui-ux-designer)
+- [x] `index.html` layout, `app.js` (library, player, metadata form), `style.css` updates (ui-ux-designer)
 - *Agent B, branch `video-ui`, together with TLD-0004. Built against TLD-0002's API contract and rebased onto `video-db` when agent A finishes.*
 
 ## Skills

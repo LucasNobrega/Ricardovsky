@@ -1,6 +1,6 @@
 # TLD-0004: Stroke labelling
 
-**Status:** Approved · **Date:** 2026-12-17 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-17 · **PR:** #5
 
 ## Goal
 
@@ -48,10 +48,10 @@ This sends `POST /api/videos/{id}/strokes`. Editing loads the stroke into the sa
 
 ## Acceptance criteria
 
-- [ ] Using only the keyboard, mark → save → the stroke appears in the list and on the timeline, and survives reload and `make restart`.
-- [ ] Invalid marks (end before start, contact outside the window) show a message and send nothing.
-- [ ] Edit and delete work. Delete asks for confirmation.
-- [ ] Clicking a stroke seeks to its start. Loop replays the window.
+- [x] Using only the keyboard, mark → save → the stroke appears in the list and on the timeline, and survives reload and `make restart`.
+- [x] Invalid marks (end before start, contact outside the window) show a message and send nothing.
+- [x] Edit and delete work. Delete asks for confirmation.
+- [x] Clicking a stroke seeks to its start. Loop replays the window.
 - [ ] Labelling the 50 s of play in the Djokovic clip takes 10 minutes or less (manual check, recorded in the PR).
 
 ## Rollout and rollback
@@ -60,7 +60,7 @@ UI-only, on top of TLD-0002's API. Revert the PR. Labels already saved stay in t
 
 ## Tasks
 
-- [ ] Strokes panel, timeline segments and shortcuts in `app.js` / `index.html` / `style.css` (ui-ux-designer)
+- [x] Strokes panel, timeline segments and shortcuts in `app.js` / `index.html` / `style.css` (ui-ux-designer)
 - *Same agent B and branch `video-ui` as TLD-0003, a second commit. PR stacked on `video-db`.*
 
 ## Skills
