@@ -51,7 +51,7 @@ Split the single page into a **Home** page (what the project is, and the video l
 - [x] The switcher changes video without leaving the page and updates `?video=`. Reload keeps the selection. An old `#video=<id>` link still works.
 - [x] Nav shows the active page, is keyboard-usable, has visible focus and meets AA contrast.
 - [x] No mobile CSS is left. Video, controls, timeline and Save stay visible without scrolling at 1366×768 and 1920×1080.
-- [ ] `test_api.py` covers `GET /label` → 200 HTML. CI is green.
+- [x] `test_api.py` covers `GET /label` → 200 HTML. CI is green.
 - [x] `docs/architecture.md` and README describe both pages.
 
 ## Rollout and rollback
