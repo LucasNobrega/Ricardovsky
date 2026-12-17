@@ -271,6 +271,7 @@ async function saveStroke() {
   resetMarks();
   say($("stroke-msg"), `${wasEditing ? "Updated" : "Saved"} ${typeInfo(body.type)[1]} ${fmt(body.start_s)}–${fmt(body.end_s)}.`);
   await loadStrokes();
+  if (!wasEditing) $("stroke-list").scrollTop = 0; // the new stroke is the top row
 }
 
 async function loadStrokes() {
@@ -297,7 +298,8 @@ function renderStrokes() {
   $("strokes-empty").hidden = !!current;
   $("stroke-ui").hidden = !current;
   $("stroke-none").hidden = strokes.length > 0;
-  $("stroke-list").replaceChildren(...strokes.map((s) => {
+  // newest first (highest id); the API and the timeline keep start_s order
+  $("stroke-list").replaceChildren(...[...strokes].sort((a, b) => b.id - a.id).map((s, row) => {
     const [, label] = typeInfo(s.type);
     const li = document.createElement("li");
     li.innerHTML = `<button type="button" class="pick"><span class="chip"></span><span></span></button>
@@ -329,7 +331,9 @@ function renderStrokes() {
       if (selectedId === s.id) selectedId = null;
       say($("stroke-msg"), "Stroke deleted.");
       await loadStrokes();
-      $("stroke-list").focus(); // the focused button is gone
+      // the focused button is gone: focus the row that took its place, else the one above, else the list
+      const picks = $("stroke-list").querySelectorAll(".pick");
+      (picks[Math.min(row, picks.length - 1)] || $("stroke-list")).focus();
     };
     return li;
   }));

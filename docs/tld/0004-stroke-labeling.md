@@ -20,7 +20,7 @@ aside.strokes        right of the video, sticky, never below the fold; only the 
 ├── type picker      Serve 1 · Forehand 2 · Backhand 3 · FH volley 4 · BH volley 5 · Overhead 6 · Other 7
 ├── marks            Start [Q] · Contact [W] · End [E]   (each shows its time; click the time to jump to it)
 ├── Save [Enter] / Cancel [Esc]
-└── list             one row per stroke: type, start–end, duration → click = seek + select; Edit; Delete (confirm)
+└── list             newest first (by id); one row per stroke: type, start–end, duration → click = seek + select; Edit; Delete (confirm)
 ```
 
 Labelling flow:
