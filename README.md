@@ -18,3 +18,15 @@ python3 -m venv .venv
 ```
 
 Overlay: blue = player's left side, orange = right, green dots = raw detections (before smoothing).
+
+## Web prototype
+
+UI shell + health check only (no video upload or analysis yet). Runs in a container, no torch:
+
+```bash
+make deploy    # build, start, wait until healthy -> http://localhost:8000
+make status    # container state + health
+make logs      # follow logs
+make restart   # down + deploy
+make down      # stop
+```
