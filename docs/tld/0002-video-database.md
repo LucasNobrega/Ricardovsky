@@ -27,7 +27,7 @@ erDiagram
     videos {
         INTEGER id PK
         TEXT filename "UNIQUE NOT NULL, relative to data/"
-        INTEGER player_id FK "NULL, ON DELETE SET NULL"
+        INTEGER player_id FK "NULL, ON DELETE RESTRICT"
         TEXT played_on "ISO date, NULL"
         TEXT tournament "NULL"
         REAL fps
@@ -50,7 +50,7 @@ erDiagram
 - **Stroke types** (`CHECK`): `serve`, `forehand`, `backhand`, `forehand_volley`, `backhand_volley`, `overhead`, `other`.
 - **Time:** stored in seconds (`REAL`). Frame = `round(t × fps)`, derived when needed, so labels stay valid if a video is re-encoded at another frame rate.
 - **Hand** lives on the player, because whether a shot is a forehand or backhand depends on it.
-- **Schema:** one tracked file, `app/schema.sql`, versioned with `PRAGMA user_version`. On startup the app applies the steps it is missing, forward-only. Every connection sets `foreign_keys = ON` and WAL mode.
+- **Schema:** one tracked file, `app/schema.sql`, versioned with `PRAGMA user_version`, tables declared `STRICT` so a wrong-typed value is rejected. On startup the app applies the steps it is missing, forward-only. Every connection sets `foreign_keys = ON` and WAL mode.
 - **Video discovery:** `GET /api/videos` scans `data/` for `*.mp4|*.webm|*.mov`. It inserts new files and reads fps, duration and size with `opencv-python-headless`. A file deleted from disk keeps its row and labels, and the API reports `"exists": false`.
 
 **API** (JSON; the contract TLD-0003/0004's UI is built against):
@@ -86,7 +86,7 @@ A constraint violation returns `422` with a readable message.
 - [ ] With an empty `data/ricardovsky.db`, app start creates the schema (`PRAGMA user_version` = 1).
 - [ ] Dropping a video into `data/` makes it appear in `GET /api/videos` with fps and duration.
 - [ ] A stroke with `end_s <= start_s`, `contact_s` outside the window, or an unknown type is rejected with `422`.
-- [ ] Deleting a video row deletes its strokes. Deleting a player keeps its videos.
+- [ ] Deleting a video row deletes its strokes. Deleting a player who still has videos is refused.
 - [ ] `GET /api/videos/{id}/file` answers a `Range` request with `206`.
 - [ ] `test_api.py` covers the cases above on a temporary DB. It runs in CI.
 - [ ] Labels survive `make restart`.
