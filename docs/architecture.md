@@ -5,7 +5,7 @@ Ricardovsky has two halves that are not connected yet: a **web app** for browsin
 ```mermaid
 flowchart LR
     subgraph host["Workstation (Docker)"]
-        UI["Browser UI<br/>app/static (vanilla JS)"] -- "fetch JSON / Range GET" --> API["FastAPI + uvicorn<br/>app/main.py"]
+        UI["Browser UI: Home + Labelling<br/>app/static (vanilla JS)"] -- "fetch JSON / Range GET" --> API["FastAPI + uvicorn<br/>app/main.py"]
         API --> DB[("SQLite<br/>data/ricardovsky.db")]
         API -- "scan + probe (OpenCV headless)<br/>stream bytes" --> FILES["data/*.mp4|webm|mov"]
     end
@@ -23,10 +23,12 @@ flowchart LR
 
 | File | Responsibility |
 |---|---|
-| `app/main.py` | FastAPI app: serves the UI, health/info, video and stroke endpoints; maps `IntegrityError` to `422` |
+| `app/main.py` | FastAPI app: serves the two pages, health/info, video and stroke endpoints; maps `IntegrityError` to `422` |
 | `app/db.py` | `connect()` (foreign keys on, WAL), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version` |
 | `app/schema.sql` | the whole schema (version 1): tables, `CHECK` constraints, index |
-| `app/static/index.html`, `app.js`, `style.css` | single page: library, player with frame stepping and timeline, metadata form, stroke labelling |
+| `app/static/index.html`, `home.js` | Home page: intro, totals per stroke type, video table with a "Label" link per video |
+| `app/static/label.html`, `label.js` | Labelling page: video switcher, player with frame stepping and timeline, stroke labelling, details form |
+| `app/static/common.js`, `style.css` | shared by both pages: health check, `api()` fetch helper, stroke types, date format; one stylesheet |
 | `track.py` | CLI: pose detection + tracking, smoothing, overlay render, keypoints JSON |
 | `test_api.py` / `test_track.py` | API tests on a temporary `data/` / smoothing self-check |
 | `Dockerfile`, `compose.yaml`, `compose.dev.yaml`, `Makefile` | image, run config, dev override, commands |
@@ -34,7 +36,7 @@ flowchart LR
 
 ## API
 
-Copied from [TLD-0002](tld/0002-video-database.md); keep the two in sync. Also: `GET /` (the UI), `/static/*`, `GET /api/health`, `GET /api/info`.
+Copied from [TLD-0002](tld/0002-video-database.md); keep the two in sync. Also: `GET /` (Home), `GET /label` (Labelling), `/static/*`, `GET /api/health`, `GET /api/info`.
 
 | Method | Path | Body / result |
 |---|---|---|
@@ -85,17 +87,28 @@ Index `strokes_video_start (video_id, start_s)` serves "strokes of a video in ti
 
 ## UI
 
-One static page, no framework or build step ([TLD-0003](tld/0003-video-library-player.md), [TLD-0004](tld/0004-stroke-labeling.md)).
+Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-video-library-player.md), [TLD-0004](tld/0004-stroke-labeling.md), [TLD-0005](tld/0005-home-and-labelling-pages.md)). Desktop only (≥1280 px; checked at 1366×768 and 1920×1080). Both pages share the nav bar (markup duplicated in the two HTML files), `common.js` and `style.css`.
 
 ```
-main.layout   desktop: [viewer | strokes]; below 800 px everything stacks in DOM order
-├── viewer    <video> (max-height keeps controls + timeline on screen at 1366×768), controls, timeline with stroke bars;
-│             #overlay over the picture: current stroke badge + "● CONTACT" (later the skeleton canvas)
-├── strokes   right column, sticky beside the video: type picker, Start/Contact/End marks, Save/Cancel,
-│             list of strokes newest first (by id; only the list scrolls)
-└── below     library (selection in #video=<id>) · details form (collapsed once the video has a player;
-              date typed and shown as dd/mm/yyyy, converted to/from ISO only in app.js)
+/                 Home (index.html + home.js)
+├── nav           Ricardovsky · Home · Labelling (aria-current="page" on the active one) · server status
+├── intro         what the project does; pipeline record → label → track (soon) → analyse (soon)
+├── totals        videos · labelled strokes · strokes per type (GET /api/videos, then the strokes of each labelled video)
+└── videos table  file · player · date dd/mm/yyyy · tournament · duration · strokes · status; "Label" → /label?video=<id>
+                  (missing files get a badge and no link)
+
+/label?video=<id> Labelling (label.html + label.js)
+├── nav           same, "Labelling" active, plus the video switcher <select> (changes ?video= with pushState)
+└── main.layout   [viewer | strokes]
+    ├── viewer    <video> (max-height keeps controls + timeline on screen at 1366×768), controls, timeline with stroke bars;
+    │             #overlay over the picture: current stroke badge + "● CONTACT" (later the skeleton canvas)
+    ├── strokes   right column, sticky beside the video: type picker, Start/Contact/End marks, Save/Cancel,
+    │             list of strokes newest first (by id; only the list scrolls)
+    └── details   form under the video (collapsed once the video has a player;
+                  date typed and shown as dd/mm/yyyy, converted to/from ISO only in the browser)
 ```
+
+- **Selection:** the video is `?video=<id>`, so a link from Home, a reload and Back/Forward (`popstate`) all land on it. `/label` with no id shows the switcher and "Pick a video". Old `/#video=<id>` links (before TLD-0005) reach Home, which forwards them to `/label?video=<id>` with `location.replace`.
 
 - **Frames:** frame `i` covers `[i/fps, (i+1)/fps)`; the clock shows `floor(t × fps)`. Frame steps, jumps to a mark and clicks on a stroke seek to the frame's **midpoint** `(i + 0.5) / fps`, because a seek to the exact boundary can show the previous frame. Pausing (`Space`, Play, click) also seeks to the midpoint of the frame on screen (rVFC's), because after a pause `currentTime` can sit one frame before or after the picture. Marks store the frame start `i / fps`.
 - **Overlay:** `#overlay` is sized to the picture inside `<video>` (`ResizeObserver`), ignores the pointer and is `aria-hidden`. It is keyed to the frame on screen: `requestVideoFrameCallback`'s `mediaTime` (rounded to a frame index), plus `seeked`. The stroke badge covers start to end frame; `● CONTACT` lasts 0.2 s from the contact frame.
@@ -105,14 +118,14 @@ main.layout   desktop: [viewer | strokes]; below 800 px everything stacks in DOM
 
 **Open a video and seek**
 
-1. `GET /api/videos` scans `data/`, probes new files with OpenCV (fps, duration, size), inserts their rows, and returns the list.
-2. Selecting one sets `#video=<id>` and points `<video>` at `/api/videos/{id}/file`.
+1. Home calls `GET /api/videos`, which scans `data/`, probes new files with OpenCV (fps, duration, size), inserts their rows, and returns the list. Home then fetches the strokes of each labelled video for the per-type totals.
+2. "Label" opens `/label?video=<id>`. The Labelling page loads the list again for its switcher and points `<video>` at `/api/videos/{id}/file`. Picking another video in the switcher pushes `?video=<id>` and swaps the video without reloading the page.
 3. On a seek, the browser sends `Range: bytes=…`. Starlette's `FileResponse` answers `206 Partial Content`, so the whole file is never downloaded.
 
 **Label a stroke**
 
 1. The user marks start `Q`, contact `W`, and end `E`, picks a type `1`–`7`, and presses `Enter`.
-2. `validate()` in `app.js` mirrors the `CHECK` constraints. It catches `start < end` and the contact window before any request is sent.
+2. `validate()` in `label.js` mirrors the `CHECK` constraints. It catches `start < end` and the contact window before any request is sent.
 3. `POST /api/videos/{id}/strokes` → `INSERT`. SQLite enforces the type enum, the time order, and the foreign key.
 4. `201` returns the stroke and the list reloads with it on top. A violated constraint returns `422` with its name (e.g. `end_after_start`). The UI shows it and keeps the marks.
 
@@ -128,3 +141,4 @@ main.layout   desktop: [viewer | strokes]; below 800 px everything stacks in DOM
 - [TLD-0002](tld/0002-video-database.md): SQLite via stdlib `sqlite3` with no ORM, constraints in the schema, videos discovered from `data/`, seconds instead of frames.
 - [TLD-0003](tld/0003-video-library-player.md): video library and player in vanilla JS, with no build step.
 - [TLD-0004](tld/0004-stroke-labeling.md): keyboard-first stroke labelling, with client validation mirroring the DB checks.
+- [TLD-0005](tld/0005-home-and-labelling-pages.md): Home and Labelling as two static pages (no SPA router, no templates), selection in `?video=`, desktop only.
