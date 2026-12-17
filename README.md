@@ -4,6 +4,8 @@
 
 Biomechanical analysis of tennis player's techniques
 
+Architecture: [docs/architecture.md](docs/architecture.md).
+
 ## Setup
 
 ```bash
@@ -28,10 +30,13 @@ Video library + stroke API ([TLD-0002](docs/tld/0002-video-database.md)): drop v
 
 ```bash
 make deploy    # build, start, wait until healthy -> http://localhost:8000
+make dev       # same container, app/ bind-mounted + uvicorn --reload (edits show up live)
 make status    # container state + health
 make logs      # follow logs
 make restart   # down + deploy
 make down      # stop
+make venv-app  # once: .venv-app for the web app tests (opencv-python-headless clashes with .venv)
+make test      # ruff + test_api.py + test_track.py, as CI does
 ```
 
 ## CI/CD

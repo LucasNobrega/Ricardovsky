@@ -1,0 +1,7 @@
+# Dev override (make dev): live reload from the checkout. Same service/container/port as compose.yaml,
+# so `make deploy` replaces it and vice versa. Never merged in CI or for the shipped image.
+services:
+  ricardovsky-web:
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/srv/app"]
+    volumes:
+      - ./app:/srv/app:ro  # shadows the image's COPY; ./data mount from compose.yaml is kept
