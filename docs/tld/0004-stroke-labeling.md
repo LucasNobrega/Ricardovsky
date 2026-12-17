@@ -1,6 +1,6 @@
 # TLD-0004: Stroke labelling
 
-**Status:** Draft · **Date:** 2026-12-17 · **PR:** —
+**Status:** Approved · **Date:** 2026-12-17 · **PR:** —
 
 ## Goal
 
@@ -62,3 +62,10 @@ UI-only, on top of TLD-0002's API. Revert the PR. Labels already saved stay in t
 
 - [ ] Strokes panel, timeline segments and shortcuts in `app.js` / `index.html` / `style.css` (ui-ux-designer)
 - *Same agent B and branch `video-ui` as TLD-0003, a second commit. PR stacked on `video-db`.*
+
+## Skills
+
+| Task | Skill(s) | Agent / branch |
+|---|---|---|
+| Strokes panel, timeline segments, shortcuts | `ui-ux-designer` | agent B / `video-ui` |
+| Client validation mirroring DB constraints | `ui-ux-designer` + `db-designer` (read-only, for the rules) | agent B / `video-ui` |

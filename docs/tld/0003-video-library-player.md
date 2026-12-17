@@ -1,6 +1,6 @@
 # TLD-0003: Video library and player
 
-**Status:** Draft · **Date:** 2026-12-17 · **PR:** —
+**Status:** Approved · **Date:** 2026-12-17 · **PR:** —
 
 ## Goal
 
@@ -56,3 +56,9 @@ UI-only change. Revert the PR to get the prototype page back.
 
 - [ ] `index.html` layout, `app.js` (library, player, metadata form), `style.css` updates (ui-ux-designer)
 - *Agent B, branch `video-ui`, together with TLD-0004. Built against TLD-0002's API contract and rebased onto `video-db` when agent A finishes.*
+
+## Skills
+
+| Task | Skill(s) | Agent / branch |
+|---|---|---|
+| Layout, library, player controls, metadata form | `ui-ux-designer` | agent B / `video-ui` (parallel with A) |

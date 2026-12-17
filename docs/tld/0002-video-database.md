@@ -1,6 +1,6 @@
 # TLD-0002: Video and stroke database
 
-**Status:** Draft · **Date:** 2026-12-17 · **PR:** —
+**Status:** Approved · **Date:** 2026-12-17 · **PR:** —
 
 ## Goal
 
@@ -77,7 +77,7 @@ A constraint violation returns `422` with a readable message.
 
 ## Risks and open questions
 
-- Is the stroke type list complete? Should slice and drop shot be types, or a later `spin`/`variant` column? (Proposal: later column.)
+- Stroke type list: decided as above; slice / drop shot become a later `variant` column, not types. `contact_s` stays optional. Tournament stays free text.
 - A wrong fps from container metadata shifts frame numbers, but seconds stay correct.
 - The bind mount ties the container to the checkout's `data/`. This is intended for local development.
 
@@ -101,3 +101,12 @@ Additive. A new DB file and new endpoints, existing ones untouched. Rollback = r
 - [ ] `opencv-python-headless` in `app/requirements.txt`; `./data` bind mount in `compose.yaml`; `data/` in `.gitignore`; CI installs `app/requirements.txt` + `httpx` and runs `test_api.py` (devops)
 - [ ] `test_api.py` with FastAPI's `TestClient` on a temporary `data/` dir
 - *Runs as agent A on branch `video-db`, in parallel with agent B (TLD-0003/0004, UI only). Disjoint files.*
+
+## Skills
+
+| Task | Skill(s) | Agent / branch |
+|---|---|---|
+| `schema.sql`, ER model, constraints | `db-designer` | agent A / `video-db` |
+| `db.py` connection, migrations, queries, `test_api.py` | `db-manager` | agent A / `video-db` |
+| API endpoints in `app/main.py` | `db-manager` | agent A / `video-db` |
+| requirements, compose bind mount, `.gitignore`, CI | `devops` | agent A / `video-db` |
