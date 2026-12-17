@@ -1,4 +1,4 @@
-"""Ricardovsky web app: Home and Labelling pages (TLD-0005), health check, and the video/stroke API (TLD-0002)."""
+"""Ricardovsky web app: Home and Labelling pages (TLD-0005), health check, the video/stroke API (TLD-0002), pose files (TLD-0006)."""
 import logging
 import sqlite3
 from contextlib import asynccontextmanager
@@ -148,6 +148,18 @@ def video_file(vid: int):
     if not path.is_file():
         raise HTTPException(404, f"{path.name} is no longer in data/")
     return FileResponse(path)  # Starlette answers Range requests with 206
+
+
+@app.get("/api/videos/{vid}/pose")
+def video_pose(vid: int):
+    """The pose file track.py wrote for this video (TLD-0006, contract v1); its presence is the state."""
+    with db.session() as con:
+        name = get_video(con, vid)["filename"]
+    poses = (db.DATA / "poses").resolve()
+    path = (poses / f"{name}.json").resolve()
+    if not path.is_relative_to(poses) or not path.is_file():  # the filename comes from the DB: never leave poses/
+        raise HTTPException(404, f"no pose yet: make pose VIDEO=data/{name}")
+    return FileResponse(path, media_type="application/json")
 
 
 # --- strokes ------------------------------------------------------------------
