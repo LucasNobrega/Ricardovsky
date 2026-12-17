@@ -90,6 +90,7 @@ function select(v) {
   renderLibrary();
   fillMeta();
   selectedId = null;
+  strokes = []; // no stale overlay from the previous video while its strokes load
   shownFrame = 0; // the new video opens on frame 0
   resetMarks();
   $("stroke-form").disabled = !v.exists;
