@@ -1,6 +1,6 @@
 # TLD-0005: Home page and Labelling page
 
-**Status:** Draft · **Date:** 2026-12-17 · **PR:** —
+**Status:** Approved · **Date:** 2026-12-17 · **PR:** —
 
 ## Goal
 
@@ -41,8 +41,8 @@ Split the single page into a **Home** page (what the project is, and the video l
 
 ## Risks and open questions
 
-- Page name: "Labelling" (proposed), "Label strokes", "Define strokes" or "Edit"? Proposal: nav label **Labelling**, URL `/label`.
-- Does Home need anything else now: per-video progress bar, last-edited date, thumbnails? Proposal: no thumbnails (they need ffmpeg or the browser to decode); the strokes count is the progress for now.
+- Page name: decided **Labelling** (nav), URL `/label`. It is the standard term for marking events in video and matches TLD-0004.
+- Home content: decided intro + totals + videos table; no thumbnails.
 
 ## Acceptance criteria
 
