@@ -93,7 +93,7 @@ Index `strokes_video_start (video_id, start_s)` serves "strokes of a video in ti
 
 **Label a stroke**
 
-1. The user marks start `I`, contact `C`, and end `O`, picks a type `1`–`7`, and presses `Enter`.
+1. The user marks start `Q`, contact `W`, and end `E`, picks a type `1`–`7`, and presses `Enter`.
 2. `validate()` in `app.js` mirrors the `CHECK` constraints. It catches `start < end` and the contact window before any request is sent.
 3. `POST /api/videos/{id}/strokes` → `INSERT`. SQLite enforces the type enum, the time order, and the foreign key.
 4. `201` returns the stroke and the list reloads. A violated constraint returns `422` with its name (e.g. `end_after_start`). The UI shows it and keeps the marks.
