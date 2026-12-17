@@ -53,7 +53,7 @@ Below 800 px everything stacks in DOM order: viewer, strokes, library, details.
 - [x] Space, `,`, `.`, and speed changes work. The frame number matches `round(t × fps)`.
 - [x] Editing player/date/tournament persists across reload and `make restart`.
 - [x] Usable with the keyboard alone, focus is visible, AA contrast, and the layout stacks below 800 px (ui-ux-designer checklist).
-- [ ] CI's web smoke test still passes.
+- [x] CI's web smoke test still passes.
 
 ## Rollout and rollback
 
