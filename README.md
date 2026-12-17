@@ -24,6 +24,9 @@ Overlay: blue = player's left side, orange = right, green dots = raw detections 
 UI shell + health check only (no video upload or analysis yet). Runs in a container, no torch:
 
 ```bash
-docker compose up -d --build   # then open http://localhost:8000
-docker compose down            # stop
+make deploy    # build, start, wait until healthy -> http://localhost:8000
+make status    # container state + health
+make logs      # follow logs
+make restart   # down + deploy
+make down      # stop
 ```
