@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ricardovsky</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>Ricardovsky</h1>
+      <p class="subtitle">Tennis stroke body tracking: a stick figure drawn over every player, frame by frame.</p>
+    </div>
+    <p class="status" role="status" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="status-text">Checking server…</span>
+    </p>
+  </header>
+
+  <main class="layout">
+    <section class="panel upload" aria-labelledby="upload-h">
+      <h2 id="upload-h">Upload a match video <span class="badge">Coming next</span></h2>
+      <fieldset disabled>
+        <legend class="sr-only">Video upload (not available yet)</legend>
+        <label for="video">Video file (.mp4, .mov)</label>
+        <input id="video" type="file" accept="video/*">
+        <button type="button">Track players</button>
+      </fieldset>
+      <p class="hint">Uploading and processing videos is not wired up in this prototype.</p>
+    </section>
+
+    <section class="panel viewer" aria-labelledby="viewer-h">
+      <h2 id="viewer-h">Viewer</h2>
+      <div class="stage">
+        <svg viewBox="0 0 120 160" role="img" aria-label="Example stick figure overlay">
+          <g stroke-width="4" stroke-linecap="round" fill="none">
+            <line class="c" x1="60" y1="22" x2="60" y2="30"/>
+            <line class="l" x1="60" y1="40" x2="40" y2="42"/><line class="r" x1="60" y1="40" x2="80" y2="42"/>
+            <line class="l" x1="40" y1="42" x2="32" y2="66"/><line class="r" x1="80" y1="42" x2="92" y2="62"/>
+            <line class="l" x1="32" y1="66" x2="28" y2="88"/><line class="r" x1="92" y1="62" x2="104" y2="40"/>
+            <line class="l" x1="40" y1="42" x2="48" y2="90"/><line class="r" x1="80" y1="42" x2="72" y2="90"/>
+            <line class="l" x1="48" y1="90" x2="40" y2="122"/><line class="r" x1="72" y1="90" x2="82" y2="122"/>
+            <line class="l" x1="40" y1="122" x2="36" y2="152"/><line class="r" x1="82" y1="122" x2="88" y2="152"/>
+          </g>
+          <circle class="c" cx="60" cy="16" r="8" fill="none" stroke-width="4"/>
+        </svg>
+        <p>The video with the skeleton overlay will play here.</p>
+      </div>
+    </section>
+
+    <aside class="panel keypoints" aria-labelledby="kp-h">
+      <h2 id="kp-h">Tracked keypoints</h2>
+      <ul class="legend">
+        <li><span class="swatch l" aria-hidden="true"></span>Player's left side</li>
+        <li><span class="swatch r" aria-hidden="true"></span>Player's right side</li>
+        <li><span class="swatch c" aria-hidden="true"></span>Center</li>
+      </ul>
+      <table>
+        <caption class="sr-only">Keypoints by body side</caption>
+        <thead><tr><th scope="col">Joint</th><th scope="col">Left</th><th scope="col">Right</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Nose</th><td colspan="2" class="c">center</td></tr>
+          <tr><th scope="row">Eye</th><td class="l">left</td><td class="r">right</td></tr>
+          <tr><th scope="row">Ear</th><td class="l">left</td><td class="r">right</td></tr>
+          <tr><th scope="row">Shoulder</th><td class="l">left</td><td class="r">right</td></tr>
+          <tr><th scope="row">Elbow</th><td class="l">left</td><td class="r">right</td></tr>
+          <tr><th scope="row">Wrist</th><td class="l">left</td><td class="r">right</td></tr>
+          <tr><th scope="row">Hip</th><td class="l">left</td><td class="r">right</td></tr>
+          <tr><th scope="row">Knee</th><td class="l">left</td><td class="r">right</td></tr>
+          <tr><th scope="row">Ankle</th><td class="l">left</td><td class="r">right</td></tr>
+        </tbody>
+      </table>
+    </aside>
+  </main>
+
+  <footer class="foot"><span id="version">Prototype</span> · Biomechanical analysis comes later.</footer>
+
+  <script>
+    const status = document.querySelector(".status"), text = document.getElementById("status-text");
+    async function check() {
+      try {
+        const r = await fetch("/api/health", { cache: "no-store" });
+        const ok = r.ok && (await r.json()).status === "ok";
+        status.dataset.state = ok ? "ok" : "down";
+        text.textContent = ok ? "Server online" : "Server error";
+      } catch {
+        status.dataset.state = "down";
+        text.textContent = "Server offline";
+      }
+    }
+    check();
+    setInterval(check, 10000);
+    fetch("/api/info").then(r => r.json())
+      .then(i => document.getElementById("version").textContent = `${i.name} v${i.version} (${i.phase})`)
+      .catch(() => {});
+  </script>
+</body>
+</html>

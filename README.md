@@ -18,3 +18,12 @@ python3 -m venv .venv
 ```
 
 Overlay: blue = player's left side, orange = right, green dots = raw detections (before smoothing).
+
+## Web prototype
+
+UI shell + health check only (no video upload or analysis yet). Runs in a container, no torch:
+
+```bash
+docker compose up -d --build   # then open http://localhost:8000
+docker compose down            # stop
+```
