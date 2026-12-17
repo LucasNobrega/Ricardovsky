@@ -3,6 +3,7 @@ URL := http://localhost:8000
 .PHONY: deploy down restart logs status
 
 deploy: ## build and start the web app, wait until healthy
+	mkdir -p data  # else docker creates it as root and the app can't write the DB
 	docker compose up -d --build --wait
 	@curl -fsS $(URL)/api/health && echo "  -> $(URL)"
 

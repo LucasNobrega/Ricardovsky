@@ -24,7 +24,7 @@ Overlay: blue = player's left side, orange = right, green dots = raw detections 
 
 ## Web prototype
 
-UI shell + health check only (no video upload or analysis yet). Runs in a container, no torch:
+Video library + stroke API ([TLD-0002](docs/tld/0002-video-database.md)): drop videos into `data/` (gitignored, bind-mounted into the container); metadata and strokes live in `data/ricardovsky.db` (SQLite). Runs in a container, no torch:
 
 ```bash
 make deploy    # build, start, wait until healthy -> http://localhost:8000
@@ -36,4 +36,4 @@ make down      # stop
 
 ## CI/CD
 
-GitHub Actions ([ci.yml](.github/workflows/ci.yml)): every PR runs ruff + the tracking self-check (CPU torch) and smoke-tests the web container; pushes to `main` also publish `ghcr.io/lucasnobrega/ricardovsky-web`. Design: [TLD-0001](docs/tld/0001-ci-cd.md).
+GitHub Actions ([ci.yml](.github/workflows/ci.yml)): every PR runs ruff + the tracking self-check (CPU torch) + the API tests (`test_api.py`) and smoke-tests the web container; pushes to `main` also publish `ghcr.io/lucasnobrega/ricardovsky-web`. Design: [TLD-0001](docs/tld/0001-ci-cd.md).

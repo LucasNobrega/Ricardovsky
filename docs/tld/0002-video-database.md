@@ -83,11 +83,11 @@ A constraint violation returns `422` with a readable message.
 
 ## Acceptance criteria
 
-- [ ] With an empty `data/ricardovsky.db`, app start creates the schema (`PRAGMA user_version` = 1).
-- [ ] Dropping a video into `data/` makes it appear in `GET /api/videos` with fps and duration.
-- [ ] A stroke with `end_s <= start_s`, `contact_s` outside the window, or an unknown type is rejected with `422`.
-- [ ] Deleting a video row deletes its strokes. Deleting a player who still has videos is refused.
-- [ ] `GET /api/videos/{id}/file` answers a `Range` request with `206`.
+- [x] With an empty `data/ricardovsky.db`, app start creates the schema (`PRAGMA user_version` = 1).
+- [x] Dropping a video into `data/` makes it appear in `GET /api/videos` with fps and duration.
+- [x] A stroke with `end_s <= start_s`, `contact_s` outside the window, or an unknown type is rejected with `422`.
+- [x] Deleting a video row deletes its strokes. Deleting a player who still has videos is refused.
+- [x] `GET /api/videos/{id}/file` answers a `Range` request with `206`.
 - [ ] `test_api.py` covers the cases above on a temporary DB. It runs in CI.
 - [ ] Labels survive `make restart`.
 
@@ -97,9 +97,9 @@ Additive. A new DB file and new endpoints, existing ones untouched. Rollback = r
 
 ## Tasks
 
-- [ ] `app/schema.sql`, `app/db.py` (connect, migrate, queries), the endpoints in `app/main.py` (db-designer, db-manager)
-- [ ] `opencv-python-headless` in `app/requirements.txt`; `./data` bind mount in `compose.yaml`; `data/` in `.gitignore`; CI installs `app/requirements.txt` + `httpx` and runs `test_api.py` (devops)
-- [ ] `test_api.py` with FastAPI's `TestClient` on a temporary `data/` dir
+- [x] `app/schema.sql`, `app/db.py` (connect, migrate, queries), the endpoints in `app/main.py` (db-designer, db-manager)
+- [x] `opencv-python-headless` in `app/requirements.txt`; `./data` bind mount in `compose.yaml`; `data/` in `.gitignore`; CI job `api` installs `app/requirements.txt` + `httpx2` and runs `test_api.py`; separate from `test` because ultralytics pulls `opencv-python` and both packages own `cv2/` (devops)
+- [x] `test_api.py` with FastAPI's `TestClient` on a temporary `data/` dir
 - *Runs as agent A on branch `video-db`, in parallel with agent B (TLD-0003/0004, UI only). Disjoint files.*
 
 ## Skills

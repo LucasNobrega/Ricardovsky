@@ -5,3 +5,4 @@
 *.mov
 docs
 __pycache__
+data
