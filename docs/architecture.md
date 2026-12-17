@@ -10,7 +10,7 @@ flowchart LR
         API -- "scan + probe (OpenCV headless)<br/>stream bytes" --> FILES["data/*.mp4|webm|mov"]
     end
     subgraph cli["Offline CLI (not wired to the web app)"]
-        IN["video.mp4"] --> POSE["YOLO pose<br/>yolo26m-pose.pt"] --> TRACK["tracking<br/>(biggest person = near player)"] --> SMOOTH["gap fill +<br/>Savitzky-Golay"] --> OUT["out.mp4 (overlay)<br/>out.json (keypoints)"]
+        IN["data/clip.mp4"] --> POSE["YOLO pose<br/>yolo26m-pose.pt"] --> TRACK["BoT-SORT +<br/>near-player stitching"] --> SMOOTH["gap fill +<br/>Savitzky-Golay"] --> OUT["data/poses/clip.mp4.json<br/>(out.mp4 with --render)"]
     end
     subgraph ci["GitHub Actions (ci.yml)"]
         T["test: ruff + test_track.py (CPU torch)"] & A["api: test_api.py"] & W["web: make deploy + smoke"] --> P["publish (main only)"] --> GHCR["ghcr.io/lucasnobrega/ricardovsky-web"]
@@ -29,10 +29,39 @@ flowchart LR
 | `app/static/index.html`, `home.js` | Home page: intro, totals per stroke type, video table with a "Label" link per video |
 | `app/static/label.html`, `label.js` | Labelling page: video switcher, player with frame stepping and timeline, stroke labelling, details form |
 | `app/static/common.js`, `style.css` | shared by both pages: health check, `api()` fetch helper, stroke types, date format; one stylesheet |
-| `track.py` | CLI: pose detection + tracking, smoothing, overlay render, keypoints JSON |
-| `test_api.py` / `test_track.py` | API tests on a temporary `data/` / smoothing self-check |
+| `track.py` | CLI: pose detection + tracking, near-player stitching, smoothing, keypoints JSON (contract v1), optional overlay render |
+| `test_api.py` / `test_track.py` | API tests on a temporary `data/` / stitching, smoothing and JSON contract on synthetic tracks |
 | `Dockerfile`, `compose.yaml`, `compose.dev.yaml`, `Makefile` | image, run config, dev override, commands |
 | `.github/workflows/ci.yml` | CI on every PR, image publish on `main` |
+
+## Pipeline
+
+Pose extraction runs on the host, in `.venv` (torch CUDA 12.6 build, GPU), never in the app container ([TLD-0006](tld/0006-body-skeleton-overlay.md)):
+
+```bash
+make pose VIDEO=data/clip.mp4   # -> data/poses/clip.mp4.json; prints frame count, id switches, coverage per joint
+```
+
+`track.py` runs in four steps:
+
+1. **Detect and track.** YOLO26m-pose (COCO-17 keypoints) plus BoT-SORT (`botsort.yaml`) on every decoded frame, which gives boxes and keypoints per tracker id.
+2. **Stitch the near player** (`stitch()`). Seed with the id that has the biggest summed box area. When that id ends, continue with the first id that starts within 0.5 s and whose box centre is within one box-width of the last box. The same rule runs backwards from the seed's first frame. Anything else is left as a gap, because a gap is better than a jump to another person. The frames where the id changed are listed in `id_switches`.
+3. **Smooth** (`smooth()`). Points below `conf` are dropped, gaps up to `max_gap_s` are filled linearly, and each contiguous run gets a Savitzky-Golay filter (`window_s`, `polyorder`). The filter is zero-lag, and longer gaps stay gaps.
+4. **Write** (`contract()`). The output is the keypoints file below; `--render out.mp4` also burns the skeleton into a video for debugging.
+
+**File contract v1** (`data/poses/<video filename>.json`, local only like the rest of `data/`):
+
+| Key | Value |
+|---|---|
+| `version` | `1` |
+| `video`, `fps`, `frames`, `width`, `height` | source file name and its decoder properties; `frames` = decoded frame count |
+| `keypoints`, `skeleton` | the 17 COCO names, and the joint index pairs to draw |
+| `params` | `model`, `ultralytics`, `tracker`, `conf`, `max_gap_s`, `window_s`, `polyorder`, `commit`: everything needed to reproduce the run |
+| `id_switches` | frames where the stitched player changes tracker id |
+| `raw` | per frame, 17 × `[x, y, conf]` or `null` (not seen, or below `conf`) |
+| `smooth` | per frame, 17 × `[x, y]` or `null` |
+
+Points are in source pixels (x right, y down, origin top-left). Frame `i` is shown from `i/fps` to `(i+1)/fps`.
 
 ## API
 
@@ -132,7 +161,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 ## Where data lives
 
 - `data/` holds the videos and `ricardovsky.db`. It is **local only**: gitignored, excluded from the Docker build context, and bind-mounted into the container, so it survives rebuilds. The footage is copyrighted and is never committed, pushed, or baked into an image.
-- Model weights (`*.pt`) and tracking outputs (`out*.json`, `*.mp4`) are gitignored too.
+- Pose files live in `data/poses/`, so they share its rules. Model weights (`*.pt`) and ad-hoc tracking outputs (`out*.json`, `*.mp4`) are gitignored too.
 - The image contains only `app/`. CI builds it from a clean checkout.
 
 ## Design decisions
