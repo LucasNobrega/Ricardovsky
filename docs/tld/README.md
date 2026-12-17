@@ -6,3 +6,4 @@
 | [0002](0002-video-database.md) | Video and stroke database | Implemented | [#4](https://github.com/LucasNobrega/Ricardovsky/pull/4) |
 | [0003](0003-video-library-player.md) | Video library and player | Implemented | [#6](https://github.com/LucasNobrega/Ricardovsky/pull/6) |
 | [0004](0004-stroke-labeling.md) | Stroke labelling | Implemented | [#6](https://github.com/LucasNobrega/Ricardovsky/pull/6) |
+| [0005](0005-home-and-labelling-pages.md) | Home page and Labelling page | Draft | — |
