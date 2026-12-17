@@ -30,7 +30,9 @@ function selectFromUrl() {
 }
 window.addEventListener("popstate", selectFromUrl);
 $("video-select").onchange = (e) => {
-  history.pushState(null, "", `?video=${e.target.value}`);
+  e.target.blur(); // a focused <select> eats the shortcuts and turns ←/→ into video switches
+  // the first pick on a bare /label replaces it, so Back never lands on "/label" with a video still shown
+  history[location.search.includes("video=") ? "pushState" : "replaceState"](null, "", `?video=${e.target.value}`);
   selectFromUrl();
 };
 
