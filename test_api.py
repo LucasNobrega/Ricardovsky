@@ -70,6 +70,8 @@ def test_api():
         ]:
             r = c.post(f"/api/videos/{vid}/strokes", json=bad)
             assert r.status_code == 422 and msg in r.json()["detail"], r.text
+        r = c.post(f"/api/videos/{vid}/strokes", content='{"type": "serve", "start_s": 0, "end_s": Infinity}')
+        assert r.status_code == 422, r.text  # json.loads accepts Infinity; it must not reach the DB
         r = c.patch(f"/api/strokes/{s1['id']}", json={"end_s": 0.5})
         assert r.status_code == 422 and "end_after_start" in r.json()["detail"], r.text
         assert c.post("/api/videos/999/strokes", json={"type": "serve", "start_s": 0, "end_s": 1}).status_code == 404

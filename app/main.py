@@ -8,7 +8,7 @@ import cv2
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app import db
 
@@ -142,6 +142,8 @@ STROKE_SQL = "SELECT id, type, start_s, end_s, contact_s, notes FROM strokes"
 
 
 class StrokePatch(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)  # inf would be stored, then break every JSON response
+
     type: str | None = None
     start_s: float | None = None
     end_s: float | None = None
