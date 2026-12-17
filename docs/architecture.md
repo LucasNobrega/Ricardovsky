@@ -97,7 +97,7 @@ main.layout   desktop: [viewer | strokes]; below 800 px everything stacks in DOM
               date typed and shown as dd/mm/yyyy, converted to/from ISO only in app.js)
 ```
 
-- **Frames:** frame `i` covers `[i/fps, (i+1)/fps)`; the clock shows `floor(t × fps)`. Frame steps, jumps to a mark and clicks on a stroke seek to the frame's **midpoint** `(i + 0.5) / fps`, because a seek to the exact boundary can show the previous frame. Marks store the frame start `i / fps`.
+- **Frames:** frame `i` covers `[i/fps, (i+1)/fps)`; the clock shows `floor(t × fps)`. Frame steps, jumps to a mark and clicks on a stroke seek to the frame's **midpoint** `(i + 0.5) / fps`, because a seek to the exact boundary can show the previous frame. Pausing (`Space`, Play, click) also seeks to the midpoint of the frame on screen (rVFC's), because after a pause `currentTime` can sit one frame before or after the picture. Marks store the frame start `i / fps`.
 - **Overlay:** `#overlay` is sized to the picture inside `<video>` (`ResizeObserver`), ignores the pointer and is `aria-hidden`. It is keyed to the frame on screen: `requestVideoFrameCallback`'s `mediaTime` (rounded to a frame index), plus `seeked`. The stroke badge covers start to end frame; `● CONTACT` lasts 0.2 s from the contact frame.
 - **Keys** (ignored while typing in a text field): `Space` play/pause, `,`/`.` frame, `←`/`→` ±1 s, `[`/`]` speed, `Q`/`W`/`E` mark start/contact/end, `1`–`7` type, `Enter` save, `Esc` cancel. Every key has a button too. Known gap: the single-key shortcuts can't be turned off or remapped (WCAG 2.1.4).
 

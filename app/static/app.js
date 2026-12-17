@@ -136,7 +136,11 @@ function stepFrame(n) {
   seekFrame(frameOf(video.currentTime) + n);
 }
 function togglePlay() {
-  if (video.paused) video.play(); else video.pause();
+  if (video.paused) return video.play();
+  video.pause();
+  // after a pause currentTime can sit in the frame before or after the one on screen: land on the
+  // frame shown (rVFC's), so the clock, the marks and the overlay all agree with the picture
+  if ("requestVideoFrameCallback" in video) seekFrame(shownFrame);
 }
 function changeSpeed(dir) {
   const s = $("speed");
