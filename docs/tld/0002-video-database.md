@@ -88,7 +88,7 @@ A constraint violation returns `422` with a readable message.
 - [x] A stroke with `end_s <= start_s`, `contact_s` outside the window, or an unknown type is rejected with `422`.
 - [x] Deleting a video row deletes its strokes. Deleting a player who still has videos is refused.
 - [x] `GET /api/videos/{id}/file` answers a `Range` request with `206`.
-- [ ] `test_api.py` covers the cases above on a temporary DB. It runs in CI.
+- [x] `test_api.py` covers the cases above on a temporary DB. It runs in CI.
 - [x] Labels survive `make restart`.
 
 ## Rollout and rollback
