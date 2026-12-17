@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# models and media
+*.pt
+*.mp4
+*.mov
+out*.json
+
+# local-only study notes
+docs/theory/
