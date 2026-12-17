@@ -39,6 +39,8 @@ make venv-app  # once: .venv-app for the web app tests (opencv-python-headless c
 make test      # ruff + test_api.py + test_track.py, as CI does
 ```
 
+Open http://localhost:8000, pick a video from the list, and label strokes in the panel beside it ([TLD-0003](docs/tld/0003-video-library-player.md), [TLD-0004](docs/tld/0004-stroke-labeling.md)): pause, step with `,` / `.`, press `Q` at the start, `W` at contact, `E` at the end, a number `1`–`7` for the type, then `Enter`. All shortcuts are under "Keyboard shortcuts" on the page.
+
 ## CI/CD
 
 GitHub Actions ([ci.yml](.github/workflows/ci.yml)): every PR runs ruff + the tracking self-check (CPU torch) + the API tests (`test_api.py`) and smoke-tests the web container; pushes to `main` also publish `ghcr.io/lucasnobrega/ricardovsky-web`. Design: [TLD-0001](docs/tld/0001-ci-cd.md).

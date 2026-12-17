@@ -47,7 +47,7 @@ Copied from [TLD-0002](tld/0002-video-database.md); keep the two in sync. Also: 
 
 ## Data model
 
-From `app/schema.sql` (it wins on any disagreement). All tables are `STRICT`; times are seconds, frames are derived as `round(t × fps)`.
+From `app/schema.sql` (it wins on any disagreement). All tables are `STRICT`; times are seconds. Stored times are frame starts `i / fps`, so the frame is `round(t × fps)`; the player shows `floor(t × fps)` for any playback time (see [UI](#ui)).
 
 ```mermaid
 erDiagram
@@ -83,6 +83,24 @@ erDiagram
 
 Index `strokes_video_start (video_id, start_s)` serves "strokes of a video in time order".
 
+## UI
+
+One static page, no framework or build step ([TLD-0003](tld/0003-video-library-player.md), [TLD-0004](tld/0004-stroke-labeling.md)).
+
+```
+main.layout   desktop: [viewer | strokes]; below 800 px everything stacks in DOM order
+├── viewer    <video> (max-height keeps controls + timeline on screen at 1366×768), controls, timeline with stroke bars;
+│             #overlay over the picture: current stroke badge + "● CONTACT" (later the skeleton canvas)
+├── strokes   right column, sticky beside the video: type picker, Start/Contact/End marks, Save/Cancel,
+│             list of strokes newest first (by id; only the list scrolls)
+└── below     library (selection in #video=<id>) · details form (collapsed once the video has a player;
+              date typed and shown as dd/mm/yyyy, converted to/from ISO only in app.js)
+```
+
+- **Frames:** frame `i` covers `[i/fps, (i+1)/fps)`; the clock shows `floor(t × fps)`. Frame steps, jumps to a mark and clicks on a stroke seek to the frame's **midpoint** `(i + 0.5) / fps`, because a seek to the exact boundary can show the previous frame. Pausing (`Space`, Play, click) also seeks to the midpoint of the frame on screen (rVFC's), because after a pause `currentTime` can sit one frame before or after the picture. Marks store the frame start `i / fps`.
+- **Overlay:** `#overlay` is sized to the picture inside `<video>` (`ResizeObserver`), ignores the pointer and is `aria-hidden`. It is keyed to the frame on screen: `requestVideoFrameCallback`'s `mediaTime` (rounded to a frame index), plus `seeked`. The stroke badge covers start to end frame; `● CONTACT` lasts 0.2 s from the contact frame.
+- **Keys** (ignored while typing in a text field): `Space` play/pause, `,`/`.` frame, `←`/`→` ±1 s, `[`/`]` speed, `Q`/`W`/`E` mark start/contact/end, `1`–`7` type, `Enter` save, `Esc` cancel. Every key has a button too. Known gap: the single-key shortcuts can't be turned off or remapped (WCAG 2.1.4).
+
 ## Key flows
 
 **Open a video and seek**
@@ -96,7 +114,7 @@ Index `strokes_video_start (video_id, start_s)` serves "strokes of a video in ti
 1. The user marks start `Q`, contact `W`, and end `E`, picks a type `1`–`7`, and presses `Enter`.
 2. `validate()` in `app.js` mirrors the `CHECK` constraints. It catches `start < end` and the contact window before any request is sent.
 3. `POST /api/videos/{id}/strokes` → `INSERT`. SQLite enforces the type enum, the time order, and the foreign key.
-4. `201` returns the stroke and the list reloads. A violated constraint returns `422` with its name (e.g. `end_after_start`). The UI shows it and keeps the marks.
+4. `201` returns the stroke and the list reloads with it on top. A violated constraint returns `422` with its name (e.g. `end_after_start`). The UI shows it and keeps the marks.
 
 ## Where data lives
 
