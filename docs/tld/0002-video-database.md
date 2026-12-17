@@ -1,6 +1,6 @@
 # TLD-0002: Video and stroke database
 
-**Status:** Approved · **Date:** 2026-12-17 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-17 · **PR:** #4
 
 ## Goal
 
@@ -89,7 +89,7 @@ A constraint violation returns `422` with a readable message.
 - [x] Deleting a video row deletes its strokes. Deleting a player who still has videos is refused.
 - [x] `GET /api/videos/{id}/file` answers a `Range` request with `206`.
 - [ ] `test_api.py` covers the cases above on a temporary DB. It runs in CI.
-- [ ] Labels survive `make restart`.
+- [x] Labels survive `make restart`.
 
 ## Rollout and rollback
 
