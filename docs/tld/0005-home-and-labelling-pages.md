@@ -46,13 +46,13 @@ Split the single page into a **Home** page (what the project is, and the video l
 
 ## Acceptance criteria
 
-- [ ] `/` shows the intro, the totals and every video in `data/`. "Label" opens `/label?video=<id>` on that video.
-- [ ] The Labelling page behaves exactly as before. All existing browser tests pass after repointing them to `/label?video=<id>`.
-- [ ] The switcher changes video without leaving the page and updates `?video=`. Reload keeps the selection. An old `#video=<id>` link still works.
-- [ ] Nav shows the active page, is keyboard-usable, has visible focus and meets AA contrast.
-- [ ] No mobile CSS is left. Video, controls, timeline and Save stay visible without scrolling at 1366×768 and 1920×1080.
+- [x] `/` shows the intro, the totals and every video in `data/`. "Label" opens `/label?video=<id>` on that video.
+- [x] The Labelling page behaves exactly as before. All existing browser tests pass after repointing them to `/label?video=<id>`.
+- [x] The switcher changes video without leaving the page and updates `?video=`. Reload keeps the selection. An old `#video=<id>` link still works.
+- [x] Nav shows the active page, is keyboard-usable, has visible focus and meets AA contrast.
+- [x] No mobile CSS is left. Video, controls, timeline and Save stay visible without scrolling at 1366×768 and 1920×1080.
 - [ ] `test_api.py` covers `GET /label` → 200 HTML. CI is green.
-- [ ] `docs/architecture.md` and README describe both pages.
+- [x] `docs/architecture.md` and README describe both pages.
 
 ## Rollout and rollback
 
@@ -60,9 +60,9 @@ UI plus one route. Revert the PR to go back to the single page. No data changes.
 
 ## Tasks
 
-- [ ] `GET /label` route + test (small, backend)
-- [ ] Split `index.html` → `index.html` (home) + `label.html`; `app.js` → `label.js` + `common.js`; new `home.js`; nav; remove mobile CSS; repoint the browser tests
-- [ ] Docs: architecture.md (pages, routes), README, TLD-0003 pointer ("superseded in part by TLD-0005: library moved to Home")
+- [x] `GET /label` route + test (small, backend)
+- [x] Split `index.html` → `index.html` (home) + `label.html`; `app.js` → `label.js` + `common.js`; new `home.js`; nav; remove mobile CSS; repoint the browser tests
+- [x] Docs: architecture.md (pages, routes), README, TLD-0003 pointer ("superseded in part by TLD-0005: library moved to Home")
 - *One agent: the backend part is a 3-line route. A second agent would only add merge overhead.*
 
 ## Skills
