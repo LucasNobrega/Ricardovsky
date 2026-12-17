@@ -49,9 +49,9 @@ This sends `POST /api/videos/{id}/strokes`. Editing loads the stroke into the sa
 ## Acceptance criteria
 
 - [ ] Using only the keyboard, mark → save → the stroke appears in the list and on the timeline, and survives reload and `make restart`.
-- [ ] Invalid marks (end before start, contact outside the window) show a message and send nothing.
-- [ ] Edit and delete work. Delete asks for confirmation.
-- [ ] Clicking a stroke seeks to its start. Loop replays the window.
+- [x] Invalid marks (end before start, contact outside the window) show a message and send nothing.
+- [x] Edit and delete work. Delete asks for confirmation.
+- [x] Clicking a stroke seeks to its start. Loop replays the window.
 - [ ] Labelling the 50 s of play in the Djokovic clip takes 10 minutes or less (manual check, recorded in the PR).
 
 ## Rollout and rollback
