@@ -1,6 +1,6 @@
 # TLD-0005: Home page and Labelling page
 
-**Status:** Approved · **Date:** 2026-12-17 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-17 · **PR:** #7
 
 ## Goal
 
