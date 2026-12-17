@@ -1,4 +1,7 @@
 # Ricardovsky
+
+[![CI](https://github.com/LucasNobrega/Ricardovsky/actions/workflows/ci.yml/badge.svg)](https://github.com/LucasNobrega/Ricardovsky/actions/workflows/ci.yml)
+
 Biomechanical analysis of tennis player's techniques
 
 ## Setup
@@ -18,3 +21,19 @@ python3 -m venv .venv
 ```
 
 Overlay: blue = player's left side, orange = right, green dots = raw detections (before smoothing).
+
+## Web prototype
+
+UI shell + health check only (no video upload or analysis yet). Runs in a container, no torch:
+
+```bash
+make deploy    # build, start, wait until healthy -> http://localhost:8000
+make status    # container state + health
+make logs      # follow logs
+make restart   # down + deploy
+make down      # stop
+```
+
+## CI/CD
+
+GitHub Actions ([ci.yml](.github/workflows/ci.yml)): every PR runs ruff + the tracking self-check (CPU torch) and smoke-tests the web container; pushes to `main` also publish `ghcr.io/lucasnobrega/ricardovsky-web`. Design: [TLD-0001](docs/tld/0001-ci-cd.md).

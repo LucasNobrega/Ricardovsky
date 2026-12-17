@@ -1,0 +1,7 @@
+.venv
+.git
+*.pt
+*.mp4
+*.mov
+docs
+__pycache__
