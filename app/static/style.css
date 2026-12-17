@@ -19,6 +19,7 @@
   --stroke-backhand_volley: #ce93d8;
   --stroke-overhead: #ffab91;
   --stroke-other: #b0bec5;
+  --overlay-shade: rgb(14 17 22 / 0.85); /* --bg at 85%: --text on it stays >= 10:1 even over white court lines */
   --radius: 12px;
   --space-1: 0.5rem;
   --space-2: 1rem;
@@ -78,6 +79,14 @@ input, select { padding: 0.3rem 0.5rem; }
 .stage-msg { margin: 0; padding: var(--space-3); border: 1px dashed var(--border); border-radius: var(--radius);
   color: var(--muted); text-align: center; }
 video { display: block; width: 100%; max-height: calc(100vh - 18rem); /* leaves room for header, controls, timeline */ background: var(--bg); border-radius: var(--radius); }
+.stage { position: relative; }
+.overlay { position: absolute; pointer-events: none; } /* JS sizes it to the picture; clicks reach the video */
+.ov-info { position: absolute; top: var(--space-1); left: var(--space-1); display: flex; flex-direction: column;
+  align-items: flex-start; gap: 0.25rem; font-size: 0.9rem; font-weight: 700;
+  letter-spacing: 0.03em; font-variant-numeric: tabular-nums; }
+.ov-stroke, .ov-contact { padding: 0.1rem 0.5rem; border-radius: 4px; box-shadow: 0 0 0 2px var(--overlay-shade); }
+.ov-stroke { background: var(--c); color: var(--bg); } /* same pairing as .chip: >= 7.9:1 */
+.ov-contact { background: var(--overlay-shade); color: var(--text); }
 .controls { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; margin-top: var(--space-1); }
 .inline { display: inline-flex; gap: 0.35rem; align-items: center; }
 #clock { margin-left: auto; font-variant-numeric: tabular-nums; }

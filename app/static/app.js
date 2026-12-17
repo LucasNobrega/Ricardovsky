@@ -90,6 +90,7 @@ function select(v) {
   renderLibrary();
   fillMeta();
   selectedId = null;
+  shownFrame = 0; // the new video opens on frame 0
   resetMarks();
   $("stroke-form").disabled = !v.exists;
   loadStrokes();
@@ -155,10 +156,44 @@ function render() {
 }
 for (const ev of ["timeupdate", "seeked", "play", "pause", "loadedmetadata"]) video.addEventListener(ev, render);
 video.addEventListener("loadedmetadata", renderStrokes); // segment positions use the real duration
+// The overlay follows the frame on screen: rVFC's mediaTime is that frame's timestamp (≈ i/fps, so round,
+// not floor). seeked covers paused seeks; timeupdate is the fallback where rVFC is missing.
+video.addEventListener("seeked", () => renderOverlay(frameOf(video.currentTime)));
 if ("requestVideoFrameCallback" in video) {
-  const onFrame = () => { render(); video.requestVideoFrameCallback(onFrame); };
+  const onFrame = (now, m) => { render(); renderOverlay(Math.round(m.mediaTime * fps())); video.requestVideoFrameCallback(onFrame); };
   video.requestVideoFrameCallback(onFrame);
+} else {
+  video.addEventListener("timeupdate", () => renderOverlay(frameOf(video.currentTime)));
 }
+
+// --- overlay over the picture (stroke + contact now; the skeleton canvas goes in the same #overlay later) ---
+const CONTACT_SHOW_S = 0.2; // long enough to see at 1×; frame-stepping shows it exactly from the contact frame
+let shownFrame = 0;
+
+function fitOverlay() { // #overlay = the picture's box inside <video> (object-fit: contain letterboxes it)
+  const W = video.clientWidth, H = video.clientHeight, vw = video.videoWidth || W, vh = video.videoHeight || H;
+  const k = Math.min(W / vw, H / vh), w = vw * k, h = vh * k;
+  Object.assign($("overlay").style, { left: `${(W - w) / 2}px`, top: `${(H - h) / 2}px`, width: `${w}px`, height: `${h}px` });
+}
+new ResizeObserver(fitOverlay).observe(video);
+video.addEventListener("loadedmetadata", fitOverlay);
+
+function renderOverlay(f = shownFrame) {
+  shownFrame = f;
+  $("ov-info").hidden = !$("overlay-on").checked;
+  // strokes come in start_s order, so the last window containing f is the one that started latest
+  const s = strokes.filter((x) => frameOf(x.start_s) <= f && f <= frameOf(x.end_s)).at(-1);
+  const el = $("ov-stroke");
+  el.hidden = !s;
+  if (s) {
+    el.textContent = `${typeInfo(s.type)[1].toUpperCase()} ${s.start_s.toFixed(2)}–${fmt(s.end_s)}`;
+    el.style.setProperty("--c", `var(--stroke-${s.type})`);
+  }
+  const n = Math.max(1, Math.round(CONTACT_SHOW_S * fps()));
+  $("ov-contact").hidden = !strokes.some((x) => x.contact_s !== null && f >= frameOf(x.contact_s) && f < frameOf(x.contact_s) + n);
+}
+$("overlay-on").checked = localStorage.getItem("overlay") !== "0";
+$("overlay-on").onchange = (e) => { localStorage.setItem("overlay", e.target.checked ? "1" : "0"); renderOverlay(); };
 
 $("play").onclick = togglePlay;
 video.onclick = togglePlay;
@@ -338,6 +373,7 @@ function renderStrokes() {
     return li;
   }));
 
+  renderOverlay();
   const d = duration() || 1, pct = (t) => `${(100 * t) / d}%`;
   $("segments").replaceChildren(...strokes.map((s) => {
     const bar = document.createElement("div");

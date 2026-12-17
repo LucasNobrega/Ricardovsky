@@ -89,13 +89,15 @@ One static page, no framework or build step ([TLD-0003](tld/0003-video-library-p
 
 ```
 main.layout   desktop: [viewer | strokes]; below 800 px everything stacks in DOM order
-├── viewer    <video> (max-height keeps controls + timeline on screen at 1366×768), controls, timeline with stroke bars
+├── viewer    <video> (max-height keeps controls + timeline on screen at 1366×768), controls, timeline with stroke bars;
+│             #overlay over the picture: current stroke badge + "● CONTACT" (later the skeleton canvas)
 ├── strokes   right column, sticky beside the video: type picker, Start/Contact/End marks, Save/Cancel,
 │             list of strokes newest first (by id; only the list scrolls)
 └── below     library (selection in #video=<id>) · details form (collapsed once the video has a player)
 ```
 
 - **Frames:** frame `i` covers `[i/fps, (i+1)/fps)`; the clock shows `floor(t × fps)`. Frame steps, jumps to a mark and clicks on a stroke seek to the frame's **midpoint** `(i + 0.5) / fps`, because a seek to the exact boundary can show the previous frame. Marks store the frame start `i / fps`.
+- **Overlay:** `#overlay` is sized to the picture inside `<video>` (`ResizeObserver`), ignores the pointer and is `aria-hidden`. It is keyed to the frame on screen: `requestVideoFrameCallback`'s `mediaTime` (rounded to a frame index), plus `seeked`. The stroke badge covers start to end frame; `● CONTACT` lasts 0.2 s from the contact frame.
 - **Keys** (ignored while typing in a text field): `Space` play/pause, `,`/`.` frame, `←`/`→` ±1 s, `[`/`]` speed, `Q`/`W`/`E` mark start/contact/end, `1`–`7` type, `Enter` save, `Esc` cancel. Every key has a button too. Known gap: the single-key shortcuts can't be turned off or remapped (WCAG 2.1.4).
 
 ## Key flows

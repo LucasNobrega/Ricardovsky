@@ -24,7 +24,16 @@
       <h2 id="viewer-h" class="sr-only">Viewer</h2>
       <p id="viewer-msg" class="stage-msg" role="alert">Select a video from the list below.</p>
       <div id="player" hidden>
-        <video id="video" preload="auto" playsinline disableremoteplayback></video>
+        <div class="stage">
+          <video id="video" preload="auto" playsinline disableremoteplayback></video>
+          <!-- layers drawn over the picture; sized to the video's content box. The stroke list is the accessible path -->
+          <div id="overlay" class="overlay" aria-hidden="true">
+            <div id="ov-info" class="ov-info">
+              <span id="ov-stroke" class="ov-stroke" hidden></span>
+              <span id="ov-contact" class="ov-contact" hidden>● CONTACT</span>
+            </div>
+          </div>
+        </div>
         <div class="controls" role="group" aria-label="Playback">
           <button type="button" id="play" aria-keyshortcuts="Space">Play</button>
           <button type="button" id="back-1s" aria-keyshortcuts="ArrowLeft">−1 s</button>
@@ -39,6 +48,7 @@
             </select>
           </label>
           <label class="inline"><input type="checkbox" id="loop"> Loop selected stroke</label>
+          <label class="inline"><input type="checkbox" id="overlay-on" checked> Overlay</label>
           <output id="clock" aria-live="off">0.00 s · frame 0</output>
         </div>
         <div class="timeline">
