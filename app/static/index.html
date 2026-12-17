@@ -29,7 +29,7 @@
       <h2 id="viewer-h">Viewer</h2>
       <p id="viewer-msg" class="stage-msg" role="alert">Select a video from the list.</p>
       <div id="player" hidden>
-        <video id="video" preload="auto" playsinline></video>
+        <video id="video" preload="auto" playsinline disableremoteplayback></video>
         <div class="controls" role="group" aria-label="Playback">
           <button type="button" id="play" aria-keyshortcuts="Space">Play</button>
           <button type="button" id="back-1s" aria-keyshortcuts="ArrowLeft">−1 s</button>
@@ -43,9 +43,11 @@
               <option value="1" selected>1×</option>
             </select>
           </label>
+          <label class="inline"><input type="checkbox" id="loop"> Loop selected stroke</label>
           <output id="clock" aria-live="off">0.00 s · frame 0</output>
         </div>
         <div class="timeline">
+          <div id="segments" class="segments" aria-hidden="true"></div>
           <input type="range" id="seek" min="0" max="0" step="any" value="0" aria-label="Seek">
         </div>
         <details class="help">
@@ -55,6 +57,9 @@
             <dt>, and .</dt><dd>Previous / next frame</dd>
             <dt>← and →</dt><dd>Back / forward 1 s</dd>
             <dt>[ and ]</dt><dd>Slower / faster</dd>
+            <dt>I, C, O</dt><dd>Mark stroke start, contact, end</dd>
+            <dt>1 to 7</dt><dd>Stroke type</dd>
+            <dt>Enter / Esc</dt><dd>Save / cancel the stroke</dd>
           </dl>
           <p class="hint">Shortcuts are ignored while typing in a text field.</p>
         </details>
@@ -82,6 +87,38 @@
           <button type="submit">Save details</button>
           <p id="meta-msg" class="hint" role="status" aria-live="polite"></p>
         </form>
+      </aside>
+
+      <aside class="panel strokes" aria-labelledby="strokes-h">
+        <h2 id="strokes-h">Strokes</h2>
+        <p id="strokes-empty" class="hint">Select a video to label its strokes.</p>
+        <div id="stroke-ui" hidden>
+          <fieldset id="stroke-form">
+            <legend id="stroke-legend">New stroke</legend>
+            <fieldset class="types">
+              <legend>Type</legend>
+              <div id="types"></div>
+            </fieldset>
+            <div class="marks">
+              <button type="button" id="mark-start" aria-keyshortcuts="I">Start (I)</button>
+              <button type="button" class="jump" data-mark="start" disabled>—</button>
+              <span></span>
+              <button type="button" id="mark-contact" aria-keyshortcuts="C">Contact (C)</button>
+              <button type="button" class="jump" data-mark="contact" disabled>—</button>
+              <button type="button" id="clear-contact" aria-label="Clear contact">Clear</button>
+              <button type="button" id="mark-end" aria-keyshortcuts="O">End (O)</button>
+              <button type="button" class="jump" data-mark="end" disabled>—</button>
+              <span></span>
+            </div>
+            <div class="actions">
+              <button type="button" id="save" aria-keyshortcuts="Enter">Save (Enter)</button>
+              <button type="button" id="cancel" aria-keyshortcuts="Escape">Cancel (Esc)</button>
+            </div>
+            <p id="stroke-msg" class="hint" role="status" aria-live="polite"></p>
+          </fieldset>
+          <ol id="stroke-list" class="stroke-list" aria-label="Labelled strokes" tabindex="-1"></ol>
+          <p id="stroke-none" class="hint">No strokes labelled yet.</p>
+        </div>
       </aside>
     </div>
   </main>
