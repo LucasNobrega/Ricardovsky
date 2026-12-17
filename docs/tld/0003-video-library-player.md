@@ -16,16 +16,23 @@ Let the user pick one of the local videos in `data/` from the UI, watch it frame
 ```
 <body>
 ├── header            title · server status (existing)
-├── aside.library     list of videos: filename, player, stroke count; "missing" badge when exists=false
-│                     selection is kept in the URL hash (#video=3), so reload and links work
-├── main.viewer
-│   ├── <video src="/api/videos/{id}/file">       native element, no default controls
-│   ├── controls      play/pause · ◀ frame · frame ▶ · speed 0.25/0.5/1× · time + frame number
-│   └── timeline      seek bar (stroke segments are drawn on it in TLD-0004)
-└── aside.details     metadata form: player (datalist of known players), hand, date, tournament → PATCH
+└── main.layout       desktop: two columns, [viewer | strokes]; library and details sit under the viewer
+    ├── section.viewer                          left column, as wide as the page allows
+    │   ├── <video src="/api/videos/{id}/file">  native element, no default controls; max-height keeps
+    │   │                                       controls and timeline on screen at 1366×768
+    │   ├── controls      play/pause · ◀ frame · frame ▶ · speed 0.25/0.5/1× · time + frame number
+    │   └── timeline      seek bar (stroke segments are drawn on it in TLD-0004)
+    ├── aside.strokes     right column, sticky, beside the video (TLD-0004)
+    └── div.below         under the viewer, side by side when there is room
+        ├── nav.library   list of videos: filename, player, stroke count; "missing" badge when exists=false
+        │                 selection is kept in the URL hash (#video=3), so reload and links work
+        └── aside.details <details>, collapsed once the video has a player; metadata form:
+                          player (datalist of known players), hand, date, tournament → PATCH
 ```
 
-- **Frame stepping:** `currentTime ± 1/fps`, with fps from the API. Pauses first. The frame shown is `round(currentTime × fps)`.
+Below 800 px everything stacks in DOM order: viewer, strokes, library, details.
+
+- **Frame stepping:** frame `i` covers `[i/fps, (i+1)/fps)`, with fps from the API. Stepping pauses first and seeks to the frame's midpoint `(i + 0.5)/fps`, because a seek to the exact boundary can show the previous frame. The frame shown is `floor(currentTime × fps)`. Stroke marks store the frame's start `i/fps`, and jumping to a mark or stroke seeks to that frame's midpoint.
 - **Keyboard:** `Space` play/pause, `,`/`.` frame back/forward, `←`/`→` ±1 s, `[`/`]` speed down/up. These are ignored while typing in a form field.
 - **Styling:** vanilla JS in `app/static/app.js` (plain `fetch`, no framework or build step). Styles stay in `style.css` and its tokens.
 - **Errors:** empty `data/` shows "Drop a video into data/ and reload". A missing file shows a message instead of a broken player. A failed PATCH keeps the user's input and shows the error.

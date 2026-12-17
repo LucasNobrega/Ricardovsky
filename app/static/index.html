@@ -19,15 +19,10 @@
   </header>
 
   <main class="layout">
-    <nav class="panel library" aria-labelledby="library-h">
-      <h2 id="library-h">Videos</h2>
-      <p id="library-msg" class="hint" role="status" aria-live="polite">Loading videos…</p>
-      <ul id="library-list" class="library-list"></ul>
-    </nav>
 
     <section class="panel viewer" aria-labelledby="viewer-h">
-      <h2 id="viewer-h">Viewer</h2>
-      <p id="viewer-msg" class="stage-msg" role="alert">Select a video from the list.</p>
+      <h2 id="viewer-h" class="sr-only">Viewer</h2>
+      <p id="viewer-msg" class="stage-msg" role="alert">Select a video from the list below.</p>
       <div id="player" hidden>
         <video id="video" preload="auto" playsinline disableremoteplayback></video>
         <div class="controls" role="group" aria-label="Playback">
@@ -57,7 +52,7 @@
             <dt>, and .</dt><dd>Previous / next frame</dd>
             <dt>← and →</dt><dd>Back / forward 1 s</dd>
             <dt>[ and ]</dt><dd>Slower / faster</dd>
-            <dt>I, C, O</dt><dd>Mark stroke start, contact, end</dd>
+            <dt>Q, W, E</dt><dd>Mark stroke start, contact, end</dd>
             <dt>1 to 7</dt><dd>Stroke type</dd>
             <dt>Enter / Esc</dt><dd>Save / cancel the stroke</dd>
           </dl>
@@ -66,59 +61,67 @@
       </div>
     </section>
 
-    <div class="side">
-      <aside class="panel details" aria-labelledby="details-h">
-        <h2 id="details-h">Details</h2>
-        <p id="details-empty" class="hint">Select a video to edit its details.</p>
-        <form id="meta" hidden>
-          <label for="m-player">Player</label>
-          <input id="m-player" list="players" autocomplete="off">
-          <datalist id="players"></datalist>
-          <label for="m-hand">Hand</label>
-          <select id="m-hand">
-            <option value="">Unknown</option>
-            <option value="right">Right</option>
-            <option value="left">Left</option>
-          </select>
-          <label for="m-date">Date</label>
-          <input id="m-date" type="date">
-          <label for="m-tournament">Tournament</label>
-          <input id="m-tournament" autocomplete="off">
-          <button type="submit">Save details</button>
-          <p id="meta-msg" class="hint" role="status" aria-live="polite"></p>
-        </form>
-      </aside>
 
-      <aside class="panel strokes" aria-labelledby="strokes-h">
-        <h2 id="strokes-h">Strokes</h2>
-        <p id="strokes-empty" class="hint">Select a video to label its strokes.</p>
-        <div id="stroke-ui" hidden>
-          <fieldset id="stroke-form">
-            <legend id="stroke-legend">New stroke</legend>
-            <fieldset class="types">
-              <legend>Type</legend>
-              <div id="types"></div>
-            </fieldset>
-            <div class="marks">
-              <button type="button" id="mark-start" aria-keyshortcuts="I">Start (I)</button>
-              <button type="button" class="jump" data-mark="start" disabled>—</button>
-              <span></span>
-              <button type="button" id="mark-contact" aria-keyshortcuts="C">Contact (C)</button>
-              <button type="button" class="jump" data-mark="contact" disabled>—</button>
-              <button type="button" id="clear-contact" aria-label="Clear contact">Clear</button>
-              <button type="button" id="mark-end" aria-keyshortcuts="O">End (O)</button>
-              <button type="button" class="jump" data-mark="end" disabled>—</button>
-              <span></span>
-            </div>
-            <div class="actions">
-              <button type="button" id="save" aria-keyshortcuts="Enter">Save (Enter)</button>
-              <button type="button" id="cancel" aria-keyshortcuts="Escape">Cancel (Esc)</button>
-            </div>
-            <p id="stroke-msg" class="hint" role="status" aria-live="polite"></p>
+    <aside class="panel strokes" aria-labelledby="strokes-h">
+      <h2 id="strokes-h">Strokes</h2>
+      <p id="strokes-empty" class="hint">Select a video to label its strokes.</p>
+      <div id="stroke-ui" hidden>
+        <fieldset id="stroke-form">
+          <legend id="stroke-legend">New stroke</legend>
+          <fieldset class="types">
+            <legend>Type</legend>
+            <div id="types"></div>
           </fieldset>
-          <ol id="stroke-list" class="stroke-list" aria-label="Labelled strokes" tabindex="-1"></ol>
-          <p id="stroke-none" class="hint">No strokes labelled yet.</p>
-        </div>
+          <div class="marks">
+            <button type="button" id="mark-start" aria-keyshortcuts="Q">Start (Q)</button>
+            <button type="button" class="jump" data-mark="start" disabled>—</button>
+            <span></span>
+            <button type="button" id="mark-contact" aria-keyshortcuts="W">Contact (W)</button>
+            <button type="button" class="jump" data-mark="contact" disabled>—</button>
+            <button type="button" id="clear-contact" aria-label="Clear contact">Clear</button>
+            <button type="button" id="mark-end" aria-keyshortcuts="E">End (E)</button>
+            <button type="button" class="jump" data-mark="end" disabled>—</button>
+            <span></span>
+          </div>
+          <div class="actions">
+            <button type="button" id="save" aria-keyshortcuts="Enter">Save (Enter)</button>
+            <button type="button" id="cancel" aria-keyshortcuts="Escape">Cancel (Esc)</button>
+          </div>
+          <p id="stroke-msg" class="hint" role="status" aria-live="polite"></p>
+        </fieldset>
+        <ol id="stroke-list" class="stroke-list" aria-label="Labelled strokes" tabindex="-1"></ol>
+        <p id="stroke-none" class="hint">No strokes labelled yet.</p>
+      </div>
+    </aside>
+
+    <div class="below">
+      <nav class="panel library" aria-labelledby="library-h">
+        <h2 id="library-h">Videos</h2>
+        <p id="library-msg" class="hint" role="status" aria-live="polite">Loading videos…</p>
+        <ul id="library-list" class="library-list"></ul>
+      </nav>
+      <aside class="panel details" aria-labelledby="details-h">
+        <details id="details-box" open>
+          <summary><h2 id="details-h">Details</h2></summary>
+          <p id="details-empty" class="hint">Select a video to edit its details.</p>
+          <form id="meta" hidden>
+            <label for="m-player">Player</label>
+            <input id="m-player" list="players" autocomplete="off">
+            <datalist id="players"></datalist>
+            <label for="m-hand">Hand</label>
+            <select id="m-hand">
+              <option value="">Unknown</option>
+              <option value="right">Right</option>
+              <option value="left">Left</option>
+            </select>
+            <label for="m-date">Date</label>
+            <input id="m-date" type="date">
+            <label for="m-tournament">Tournament</label>
+            <input id="m-tournament" autocomplete="off">
+            <button type="submit">Save details</button>
+            <p id="meta-msg" class="hint" role="status" aria-live="polite"></p>
+          </form>
+        </details>
       </aside>
     </div>
   </main>

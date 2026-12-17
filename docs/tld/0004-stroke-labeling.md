@@ -16,18 +16,18 @@ Let the user mark each stroke in the selected video: its type, start and end, an
 ```
 main.viewer
 └── timeline    stroke segments drawn as coloured bars by type, contact as a tick; click a bar → select it
-aside.strokes
+aside.strokes        right of the video, sticky, never below the fold; only the list scrolls inside it
 ├── type picker      Serve 1 · Forehand 2 · Backhand 3 · FH volley 4 · BH volley 5 · Overhead 6 · Other 7
-├── marks            Start [I] · Contact [C] · End [O]   (each shows its time; click the time to jump to it)
+├── marks            Start [Q] · Contact [W] · End [E]   (each shows its time; click the time to jump to it)
 ├── Save [Enter] / Cancel [Esc]
 └── list             one row per stroke: type, start–end, duration → click = seek + select; Edit; Delete (confirm)
 ```
 
 Labelling flow:
 
-1. Pause near the start of the preparation and press `I`.
-2. Step to the contact and press `C`.
-3. Step to the end of the follow-through and press `O`.
+1. Pause near the start of the preparation and press `Q`.
+2. Step to the contact and press `W`.
+3. Step to the end of the follow-through and press `E`.
 4. Press a number key for the type, then `Enter`.
 
 This sends `POST /api/videos/{id}/strokes`. Editing loads the stroke into the same marks and sends `PATCH` on save.

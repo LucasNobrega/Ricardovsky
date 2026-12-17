@@ -122,14 +122,17 @@ video.addEventListener("error", () => {
 // --- player ---
 const fps = () => current?.fps || 30;
 const duration = () => (Number.isFinite(video.duration) ? video.duration : current?.duration_s || 0);
-const frameOf = (t) => Math.round(t * fps());
+// Frame i covers [i/fps, (i+1)/fps). Seeking to the exact boundary can show frame i-1, so frame seeks
+// land on the midpoint; marks store the frame's start i/fps (epsilon absorbs float error on reload).
+const frameOf = (t) => Math.floor(t * fps() + 1e-6);
+const seekFrame = (i) => seek((i + 0.5) / fps());
 
 function seek(t) {
   video.currentTime = Math.min(Math.max(t, 0), duration());
 }
 function stepFrame(n) {
   video.pause();
-  seek((frameOf(video.currentTime) + n) / fps());
+  seekFrame(frameOf(video.currentTime) + n);
 }
 function togglePlay() {
   if (video.paused) video.play(); else video.pause();
@@ -148,7 +151,7 @@ function render() {
   $("clock").textContent = `${t.toFixed(2)} / ${duration().toFixed(2)} s · frame ${frameOf(t)}`;
   $("play").textContent = video.paused ? "Play" : "Pause";
   const sel = strokes.find((x) => x.id === selectedId);
-  if (sel && $("loop").checked && !video.paused && t >= sel.end_s) seek(sel.start_s);
+  if (sel && $("loop").checked && !video.paused && t >= sel.end_s) seekFrame(frameOf(sel.start_s));
 }
 for (const ev of ["timeupdate", "seeked", "play", "pause", "loadedmetadata"]) video.addEventListener(ev, render);
 video.addEventListener("loadedmetadata", renderStrokes); // segment positions use the real duration
@@ -170,6 +173,7 @@ $("seek").oninput = (e) => seek(Number(e.target.value));
 function fillMeta() {
   $("meta").hidden = false;
   $("details-empty").hidden = true;
+  $("details-box").open = !current.player; // out of the way once filled in
   $("m-player").value = current.player || "";
   $("m-hand").value = current.hand || "";
   $("m-date").value = current.played_on || "";
@@ -245,7 +249,7 @@ function resetMarks() {
 }
 
 function validate() { // mirrors the CHECK constraints of the strokes table (TLD-0002)
-  if (marks.start === null || marks.end === null) return "Mark the start (I) and the end (O) first.";
+  if (marks.start === null || marks.end === null) return "Mark the start (Q) and the end (E) first.";
   if (!(marks.start < marks.end)) return "The end must be after the start.";
   if (marks.contact !== null && (marks.contact < marks.start || marks.contact > marks.end)) {
     return "The contact must be between the start and the end.";
@@ -285,7 +289,7 @@ async function loadStrokes() {
 
 function pick(s) {
   selectedId = s.id;
-  seek(s.start_s);
+  seekFrame(frameOf(s.start_s));
   renderStrokes();
 }
 
@@ -310,7 +314,7 @@ function renderStrokes() {
       Object.assign(marks, { start: s.start_s, contact: s.contact_s, end: s.end_s });
       editingId = s.id;
       setType(s.type);
-      say($("stroke-msg"), `Editing ${label}. Re-mark with I, C, O, then press Enter.`);
+      say($("stroke-msg"), `Editing ${label}. Re-mark with Q, W, E, then press Enter.`);
       pick(s);
       renderMarks();
     };
@@ -353,7 +357,7 @@ $("mark-start").onclick = () => mark("start");
 $("mark-contact").onclick = () => mark("contact");
 $("mark-end").onclick = () => mark("end");
 $("clear-contact").onclick = () => { marks.contact = null; renderMarks(); };
-for (const b of document.querySelectorAll(".jump")) b.onclick = () => { video.pause(); seek(marks[b.dataset.mark]); };
+for (const b of document.querySelectorAll(".jump")) b.onclick = () => { video.pause(); seekFrame(frameOf(marks[b.dataset.mark])); };
 $("save").onclick = saveStroke;
 $("cancel").onclick = resetMarks;
 
@@ -368,9 +372,9 @@ const keys = {
   ArrowRight: () => seek(video.currentTime + 1),
   "[": () => changeSpeed(-1),
   "]": () => changeSpeed(1),
-  i: () => mark("start"),
-  c: () => mark("contact"),
-  o: () => mark("end"),
+  q: () => mark("start"), // Q W E sit together under the left hand
+  w: () => mark("contact"),
+  e: () => mark("end"),
   Enter: saveStroke,
   Escape: resetMarks,
 };
