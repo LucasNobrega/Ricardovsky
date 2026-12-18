@@ -57,6 +57,15 @@ function validate() { // mirrors the CHECK constraints of the strokes table (TLD
   }
 }
 
+// The two panes of the side column (marks, list): open or collapsed, and their height, kept across reloads
+for (const [pane, body] of [["pane-edit", "edit-body"], ["pane-list", "stroke-list"]]) {
+  const d = $(pane), b = $(body), h = localStorage.getItem(`${pane}.height`);
+  d.open = localStorage.getItem(`${pane}.open`) !== "0";
+  d.ontoggle = () => localStorage.setItem(`${pane}.open`, d.open ? "1" : "0");
+  if (h) b.style.height = h;
+  new ResizeObserver(() => b.style.height && localStorage.setItem(`${pane}.height`, b.style.height)).observe(b); // set by the drag
+}
+
 export async function saveStroke() {
   const err = validate();
   if (err) return say($("stroke-msg"), err, true);
@@ -217,6 +226,7 @@ export function renderStrokes() {
   $("strokes-empty").hidden = !!current;
   $("stroke-ui").hidden = !current;
   $("stroke-none").hidden = strokes.length > 0;
+  $("stroke-count").textContent = `(${strokes.length})`;
   renderSets();
   // newest first (highest id); the API and the timeline keep start_s order
   $("stroke-list").replaceChildren(...[...strokes].sort((a, b) => b.id - a.id).map((s, row) => {

@@ -247,9 +247,12 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
     ├── viewer    <video> (max-height keeps controls + timeline on screen at 1366×768), controls, timeline with stroke bars;
     │             #overlay over the picture: current stroke badge + "● CONTACT", skeleton canvas + legend;
     │             checkboxes Overlay · Skeleton · Raw points (kept in localStorage); pose hint/warning under the timeline
-    ├── strokes   right column, sticky beside the video: stroke set <select> (★ best, count, auto) with New · Copy ·
-    │             Rename · Set as best · Delete, Compare with <select> + its numbers; type picker, Start/Contact/End marks,
-    │             Save/Cancel, list of strokes newest first (by id; only the list scrolls)
+    ├── strokes   right column, sticky beside the video, two collapsible <details> panes whose bodies resize
+    │             (drag the corner; open state and height kept in localStorage; the column scrolls if they don't fit):
+    │             · Stroke set and marks: stroke set <select> (★ best, count, auto) with New · Copy · Rename ·
+    │               Set as best · Delete, Compare with <select> + its numbers; type picker, Start/Contact/End marks, Save/Cancel
+    │             · the save/delete message, between the panes (seen when one is collapsed)
+    │             · Strokes in this set (N): the list, newest first (by id)
     └── below     under the video, side by side:
         ├── pipeline  steps 1 Video · 2 Body pose (Run / progress / Cancel) · 3 Racket (disabled) · 4 Strokes (Add analysis / Cancel)
         └── details   form (collapsed once the video has a player;

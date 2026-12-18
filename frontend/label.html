@@ -85,51 +85,59 @@
       <h2 id="strokes-h">Strokes</h2>
       <p id="strokes-empty" class="hint">Select a video to label its strokes.</p>
       <div id="stroke-ui" hidden>
-        <div class="sets">
-          <label for="set-select">Stroke set</label>
-          <select id="set-select"></select>
-          <div class="set-actions">
-            <button type="button" id="set-new">New</button>
-            <button type="button" id="set-copy">Copy</button>
-            <button type="button" id="set-rename">Rename</button>
-            <button type="button" id="set-best">Set as best</button>
-            <button type="button" id="set-delete">Delete</button>
+        <details class="pane" id="pane-edit" open> <!-- collapsible; its body is resizable (strokes.js keeps both) -->
+          <summary>Stroke set and marks</summary>
+          <div class="pane-body" id="edit-body">
+            <div class="sets">
+              <label for="set-select">Stroke set</label>
+              <select id="set-select"></select>
+              <div class="set-actions">
+                <button type="button" id="set-new">New</button>
+                <button type="button" id="set-copy">Copy</button>
+                <button type="button" id="set-rename">Rename</button>
+                <button type="button" id="set-best">Set as best</button>
+                <button type="button" id="set-delete">Delete</button>
+              </div>
+              <form id="set-name-form" class="set-name" hidden novalidate> <!-- names New, Copy and Rename; no browser dialog -->
+                <label for="set-name" id="set-name-label">Name</label>
+                <input id="set-name" autocomplete="off" maxlength="80">
+                <button type="submit">Save</button>
+                <button type="button" id="set-name-cancel">Cancel</button>
+              </form>
+              <label for="compare-select">Compare with</label>
+              <select id="compare-select"></select>
+              <p id="compare-msg" class="hint" role="status" aria-live="polite"></p>
+            </div>
+            <fieldset id="stroke-form">
+              <legend id="stroke-legend">New stroke</legend>
+              <fieldset class="types">
+                <legend>Type</legend>
+                <div id="types"></div>
+              </fieldset>
+              <div class="marks">
+                <button type="button" id="mark-start" aria-keyshortcuts="Q">Start (Q)</button>
+                <button type="button" class="jump" data-mark="start" disabled>—</button>
+                <span></span>
+                <button type="button" id="mark-contact" aria-keyshortcuts="W">Contact (W)</button>
+                <button type="button" class="jump" data-mark="contact" disabled>—</button>
+                <button type="button" id="clear-contact" aria-label="Clear contact">Clear</button>
+                <button type="button" id="mark-end" aria-keyshortcuts="E">End (E)</button>
+                <button type="button" class="jump" data-mark="end" disabled>—</button>
+                <span></span>
+              </div>
+              <div class="actions">
+                <button type="button" id="save" aria-keyshortcuts="Enter">Save (Enter)</button>
+                <button type="button" id="cancel" aria-keyshortcuts="Escape">Cancel (Esc)</button>
+              </div>
+            </fieldset>
           </div>
-          <form id="set-name-form" class="set-name" hidden novalidate> <!-- names New, Copy and Rename; no browser dialog -->
-            <label for="set-name" id="set-name-label">Name</label>
-            <input id="set-name" autocomplete="off" maxlength="80">
-            <button type="submit">Save</button>
-            <button type="button" id="set-name-cancel">Cancel</button>
-          </form>
-          <label for="compare-select">Compare with</label>
-          <select id="compare-select"></select>
-          <p id="compare-msg" class="hint" role="status" aria-live="polite"></p>
-        </div>
-        <fieldset id="stroke-form">
-          <legend id="stroke-legend">New stroke</legend>
-          <fieldset class="types">
-            <legend>Type</legend>
-            <div id="types"></div>
-          </fieldset>
-          <div class="marks">
-            <button type="button" id="mark-start" aria-keyshortcuts="Q">Start (Q)</button>
-            <button type="button" class="jump" data-mark="start" disabled>—</button>
-            <span></span>
-            <button type="button" id="mark-contact" aria-keyshortcuts="W">Contact (W)</button>
-            <button type="button" class="jump" data-mark="contact" disabled>—</button>
-            <button type="button" id="clear-contact" aria-label="Clear contact">Clear</button>
-            <button type="button" id="mark-end" aria-keyshortcuts="E">End (E)</button>
-            <button type="button" class="jump" data-mark="end" disabled>—</button>
-            <span></span>
-          </div>
-          <div class="actions">
-            <button type="button" id="save" aria-keyshortcuts="Enter">Save (Enter)</button>
-            <button type="button" id="cancel" aria-keyshortcuts="Escape">Cancel (Esc)</button>
-          </div>
-          <p id="stroke-msg" class="hint" role="status" aria-live="polite"></p>
-        </fieldset>
-        <ol id="stroke-list" class="stroke-list" aria-label="Labelled strokes" tabindex="-1"></ol>
-        <p id="stroke-none" class="hint">No strokes labelled yet.</p>
+        </details>
+        <p id="stroke-msg" class="hint" role="status" aria-live="polite"></p> <!-- outside the panes: seen when one is collapsed -->
+        <details class="pane" id="pane-list" open>
+          <summary>Strokes in this set <span id="stroke-count"></span></summary>
+          <ol id="stroke-list" class="stroke-list pane-body" aria-label="Strokes in this set" tabindex="-1"></ol>
+          <p id="stroke-none" class="hint">No strokes labelled yet.</p>
+        </details>
       </div>
     </aside>
 
