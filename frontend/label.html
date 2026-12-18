@@ -60,6 +60,7 @@
         </div>
         <div class="timeline">
           <div id="segments" class="segments" aria-hidden="true"></div>
+          <div id="segments-compare" class="segments compare" aria-hidden="true" hidden></div>
           <input type="range" id="seek" min="0" max="0" step="any" value="0" aria-label="Seek">
         </div>
         <p id="pose-msg" class="hint" role="status" aria-live="polite"></p>
@@ -84,6 +85,20 @@
       <h2 id="strokes-h">Strokes</h2>
       <p id="strokes-empty" class="hint">Select a video to label its strokes.</p>
       <div id="stroke-ui" hidden>
+        <div class="sets">
+          <label for="set-select">Stroke set</label>
+          <select id="set-select"></select>
+          <div class="set-actions">
+            <button type="button" id="set-new">New</button>
+            <button type="button" id="set-copy">Copy</button>
+            <button type="button" id="set-rename">Rename</button>
+            <button type="button" id="set-best">Set as best</button>
+            <button type="button" id="set-delete">Delete</button>
+          </div>
+          <label for="compare-select">Compare with</label>
+          <select id="compare-select"></select>
+          <p id="compare-msg" class="hint" role="status" aria-live="polite"></p>
+        </div>
         <fieldset id="stroke-form">
           <legend id="stroke-legend">New stroke</legend>
           <fieldset class="types">
@@ -130,7 +145,12 @@
           <li class="off"><span class="n" aria-hidden="true">3</span><span class="step-name">Racket</span>
             <span class="step-state">coming in phase 3 <button type="button" disabled>Run</button></span></li>
           <li><span class="n" aria-hidden="true">4</span><span class="step-name">Strokes</span>
-            <span id="step-strokes"></span></li>
+            <span class="step-state">
+              <progress id="strokes-progress" max="1" value="0" aria-label="Strokes progress" hidden></progress>
+              <span id="strokes-state"></span>
+              <button type="button" id="strokes-run">Run</button>
+              <button type="button" id="strokes-cancel" hidden>Cancel</button>
+            </span></li>
         </ol>
         <p id="pipeline-msg" class="hint" role="alert"></p>
       </details>

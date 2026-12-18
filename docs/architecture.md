@@ -67,21 +67,21 @@ The two environments exist because `ultralytics` pulls `opencv-python` and the a
 | `frontend/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, `[upload]` limits checked first), video table with a Pose column and a "Label" link per video |
 | `frontend/label.html`, `label.js` | Labelling page, entry module: video switcher and the selected video, player with frame stepping and timeline, the overlay's stroke/contact badges and layer toggles, details form, keys |
 | `frontend/skeleton.js` | loads the pose file (contract v1) and draws the skeleton on the overlay canvas |
-| `frontend/strokes.js` | stroke labelling: type picker, marks, save/edit/delete, the list and the timeline bars |
-| `frontend/pipeline.js` | Pipeline panel: Run / Cancel / progress, polls only while a job is active |
+| `frontend/strokes.js` | stroke labelling: the stroke set shown (New, Copy, Rename, Set as best, Delete) and the one compared with, type picker, marks, save/edit/delete, the list and the timeline bars (a thin second lane for the compared set) |
+| `frontend/pipeline.js` | Pipeline panel: Run / Cancel / progress for Body pose and Strokes, polls only while a job is active |
 | `frontend/common.js`, `style.css` | shared by both pages (`common.js` is imported by `home.js` and the Labelling modules): health check, `CONFIG` (`GET /api/config`, fetched once, top-level `await`), `api()` fetch helper, stroke types, date format; one stylesheet |
 | `backend/main.py` | FastAPI app (`backend.main:app`): serves the two pages and health/info, includes the resource routers; maps `IntegrityError` to `422`; `GET /api/config`; on startup checks the settings, migrates the DB and deletes `.upload-*.part` left by a restart mid-upload. No SQL here |
 | `backend/videos.py` | `/api/videos*`: the `data/` scan + OpenCV probe, metadata, the file (Range), the pose file, upload; their SQL and bodies |
-| `backend/strokes.py` | `/api/videos/{id}/strokes`, `/api/strokes/{id}`; their SQL and bodies |
+| `backend/strokes.py` | `/api/videos/{id}/stroke-sets`, `/api/stroke-sets/{id}[/strokes]`, `/api/strokes/{id}`; their SQL and bodies |
 | `backend/jobs.py` | `/api/videos/{id}/jobs`, `/api/jobs/{id}/cancel`, the worker's heartbeat age |
 | `shared/db.py` | `connect()` (foreign keys on, WAL, 5 s busy timeout), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version`; stdlib only, so the worker imports it too |
 | `shared/files.py` | the `data/` root (`RICARDOVSKY_DATA`) and layout: `video_path()`, `pose_path()` (`poses/<filename>.json`), the heartbeat file; `write_atomic()` (`.part` + `os.replace`); stdlib only |
 | `shared/config.py` | settings ([TLD-0008](tld/0008-application-configuration.md)): code defaults < `ricardovsky.toml` < `RICARDOVSKY_<SECTION>_<KEY>`, checked, read once per process (`load()`); `[pose]` passes through to the engine's `PoseParams`; stdlib only |
-| `shared/schema.sql`, `schema-2-jobs.sql`, `schema-3-stroke-types.sql` | migration steps 1 (players, videos, strokes), 2 (jobs) and 3 (stroke types for TLD-0010: the slices and `unknown`, a table rebuild): tables, `CHECK` constraints, indexes |
-| `worker/__main__.py` | pipeline worker (`python -m worker`; `python -m worker pose VIDEO` runs the engine once on a file, no DB): claims queued jobs, runs the step, writes progress and the result, honours Cancel, recovers after a crash |
+| `shared/schema.sql`, `schema-2-jobs.sql`, `schema-3-stroke-types.sql`, `schema-4-stroke-sets.sql` | migration steps 1 (players, videos, strokes), 2 (jobs), 3 (stroke types for TLD-0010: the slices and `unknown`, a table rebuild) and 4 (stroke sets for TLD-0012: each video's strokes move into a `Manual` set, `strokes` and `jobs` rebuilt): tables, `CHECK` constraints, indexes |
+| `worker/__main__.py` | pipeline worker (`python -m worker`; `python -m worker pose VIDEO` runs the engine once on a file, no DB): claims queued jobs, runs the step (`pose`, or `strokes`: stage 1 spotting saved as a new auto stroke set), writes progress and the result, honours Cancel, recovers after a crash |
 | `engines/pose/params.py` | `PoseParams`: the pose run's settings, defaults and range checks (stdlib only) |
 | `engines/pose/pipeline.py` | `run(video, params, progress)`: detect → stitch → smooth → contract, and the `params` record; the one pose run, called by the worker's job loop and its one-shot CLI (`make pose`). No DB, no `data/` layout |
-| `engines/strokes/detect.py`, `evaluate.py` | stroke spotting, stage 1 ([TLD-0010](tld/0010-automatic-stroke-classification.md)): contacts at wrist-speed peaks, rules for the class, start (split step or toss) and end (follow-through); scoring against the labels (one-to-one contact matching, per-class F1, confusion matrix, start/end error) into a markdown report. `make eval-strokes` (`python -m worker eval-strokes`) reads the labels read-only |
+| `engines/strokes/detect.py`, `evaluate.py` | stroke spotting, stage 1 ([TLD-0010](tld/0010-automatic-stroke-classification.md)): contacts at wrist-speed peaks, rules for the class, start (split step or toss) and end (follow-through); scoring against the labels (one-to-one contact matching, per-class F1, confusion matrix, start/end error) into a markdown report. `make eval-strokes` (`python -m worker eval-strokes`) reads the labels read-only: per video, the best stroke set if it is manual, else the newest manual one; a video with no manual set is skipped |
 | `engines/pose/detect.py` | YOLO pose + BoT-SORT per frame, progress callback; the only module importing `ultralytics` (torch) |
 | `engines/pose/stitch.py`, `smooth.py` | near-player identity across id switches and cuts; gap fill + Savitzky-Golay |
 | `engines/pose/contract.py` | contract v1: `VERSION`, `NAMES`, `SKELETON`, `contract()` |
@@ -152,16 +152,19 @@ Copied from [TLD-0002](tld/0002-video-database.md) and [TLD-0007](tld/0007-video
 
 | Method | Path | Body / result |
 |---|---|---|
-| GET | `/api/videos` | `[{id, filename, exists, player, hand, played_on, tournament, fps, duration_s, width, height, stroke_count, has_pose}]`; `has_pose` is true when `data/poses/<filename>.json` exists, whether from a pipeline run or `make pose` |
+| GET | `/api/videos` | `[{id, filename, exists, player, hand, played_on, tournament, fps, duration_s, width, height, best_set_id, stroke_count, has_pose}]`; `stroke_count` counts the best stroke set (`best_set_id`, `null` when none); `has_pose` is true when `data/poses/<filename>.json` exists, whether from a pipeline run or `make pose` |
 | PATCH | `/api/videos/{id}` | `{player?, hand?, played_on?, tournament?}`. The player is matched by name and created if new. |
 | GET | `/api/videos/{id}/file` | the video bytes; Range requests are supported so the browser can seek |
 | PUT | `/api/videos/upload/{filename}` | raw body (the file's bytes, no multipart) → `201` and the probed video row. `422` unless a plain name ending in one of `[upload] extensions` (also an unreadable file), `409` if the name exists, `413` above `[upload] max_mb` |
 | GET | `/api/videos/{id}/pose` | `data/poses/<filename>.json` (contract v1); `404` with the `make pose` hint when it is not there yet |
-| POST | `/api/videos/{id}/jobs` | `{step: "pose"}` → `201` and the job; `409` (`one_active_job`) while one is queued, running or cancelling; `422` (`unknown_step`) |
+| POST | `/api/videos/{id}/jobs` | `{step: "pose" \| "strokes"}` → `201` and the job; `409` (`one_active_job`) while one is queued, running or cancelling; `422` (`unknown_step`) |
 | GET | `/api/videos/{id}/jobs` | `{worker_online, jobs: {step: job}}`, the latest job of each step. A job is `{id, video_id, step, status, progress, message, created_at, started_at, finished_at}` |
 | POST | `/api/jobs/{id}/cancel` | queued → `cancelled`; running → `cancelling` (the worker stops it); `200` and the job, `409` once finished |
-| GET | `/api/videos/{id}/strokes` | `[{id, type, start_s, end_s, contact_s, notes}]` ordered by `start_s` |
-| POST | `/api/videos/{id}/strokes` | `{type, start_s, end_s, contact_s?, notes?}` → `201` and the stroke |
+| GET | `/api/videos/{id}/stroke-sets` | `[{id, video_id, name, source, params, is_best, stroke_count, created_at}]`, newest first ([TLD-0012](tld/0012-stroke-sets.md)); `params` is the auto run's `StrokeParams`, `null` by hand |
+| POST | `/api/videos/{id}/stroke-sets` | `{name, copy_from?}` → `201` and a new manual set, empty or a copy of another set of the video; it is the best when the video has none. `422` on a taken or blank name |
+| PATCH / DELETE | `/api/stroke-sets/{id}` | `{name?, is_best?}` (`is_best: true` clears the video's old best in the same transaction) / `204`, its strokes go with it |
+| GET | `/api/stroke-sets/{id}/strokes` | `[{id, type, start_s, end_s, contact_s, notes}]` ordered by `start_s` |
+| POST | `/api/stroke-sets/{id}/strokes` | `{type, start_s, end_s, contact_s?, notes?}` → `201` and the stroke |
 | PATCH / DELETE | `/api/strokes/{id}` | partial update / `204` |
 
 ## Data model
@@ -171,7 +174,8 @@ From `shared/schema.sql` (it wins on any disagreement). All tables are `STRICT`;
 ```mermaid
 erDiagram
     players ||--o{ videos : "plays in"
-    videos  ||--o{ strokes : "contains"
+    videos  ||--o{ stroke_sets : "has"
+    stroke_sets ||--o{ strokes : "contains"
     videos  ||--o{ jobs : "runs of"
     players {
         INTEGER id PK
@@ -189,20 +193,30 @@ erDiagram
         INTEGER width "> 0"
         INTEGER height "> 0"
     }
-    strokes {
+    stroke_sets {
         INTEGER id PK
         INTEGER video_id FK "NOT NULL, ON DELETE CASCADE"
+        TEXT name "NOT NULL, not blank, UNIQUE per video"
+        TEXT source "manual | auto"
+        TEXT params "JSON StrokeParams, iff auto"
+        INTEGER is_best "0 | 1, at most one per video"
+        TEXT created_at "UTC, default now"
+    }
+    strokes {
+        INTEGER id PK
+        INTEGER set_id FK "NOT NULL, ON DELETE CASCADE"
         TEXT type "serve | forehand | backhand | forehand_slice | backhand_slice | forehand_volley | backhand_volley | overhead | unknown"
         REAL start_s "NOT NULL"
         REAL end_s "NOT NULL, start_s < end_s"
         REAL contact_s "NULL, between start_s and end_s"
+        REAL score "auto runs: wrist speed at contact; NULL by hand"
         TEXT notes
         TEXT created_at "UTC, default now"
     }
     jobs {
         INTEGER id PK
         INTEGER video_id FK "NOT NULL, ON DELETE CASCADE"
-        TEXT step "pose"
+        TEXT step "pose | strokes"
         TEXT status "queued | running | cancelling | done | failed | cancelled"
         REAL progress "0..1"
         TEXT message "summary when done, error when failed"
@@ -212,7 +226,7 @@ erDiagram
     }
 ```
 
-Index `strokes_video_start (video_id, start_s)` serves "strokes of a video in time order". The partial unique index `one_active_job (video_id, step) WHERE status IN ('queued', 'running', 'cancelling')` allows one active run per video and step; finished jobs stay as the run history and are deleted with their video.
+Index `strokes_set_start (set_id, start_s)` serves "strokes of a set in time order". The partial unique index `one_best_set (video_id) WHERE is_best` allows one best stroke set per video (none after the best is deleted); the best set is the one Home counts and the Labelling page opens on. The partial unique index `one_active_job (video_id, step) WHERE status IN ('queued', 'running', 'cancelling')` allows one active run per video and step; finished jobs stay as the run history and are deleted with their video.
 
 ## UI
 
@@ -222,7 +236,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 /                 Home (index.html + home.js)
 ├── nav           Ricardovsky · Home · Labelling (aria-current="page" on the active one) · server status
 ├── intro         what the project does; pipeline record → label → track (soon) → analyse (soon)
-├── totals        videos · labelled strokes · strokes per type (GET /api/videos, then the strokes of each labelled video)
+├── totals        videos · labelled strokes · strokes per type (GET /api/videos, then the best stroke set of each labelled video)
 ├── upload        "Upload video" → file picker (.mp4 .webm .mov) → <progress> + % → opens /label?video=<new id>
 └── videos table  file · player · date dd/mm/yyyy · tournament · duration · strokes · pose · status; "Label" → /label?video=<id>
                   (missing files get a badge and no link; pose = latest pose job: — · queued · NN % · ✓ · failed · cancelled)
@@ -233,10 +247,11 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
     ├── viewer    <video> (max-height keeps controls + timeline on screen at 1366×768), controls, timeline with stroke bars;
     │             #overlay over the picture: current stroke badge + "● CONTACT", skeleton canvas + legend;
     │             checkboxes Overlay · Skeleton · Raw points (kept in localStorage); pose hint/warning under the timeline
-    ├── strokes   right column, sticky beside the video: type picker, Start/Contact/End marks, Save/Cancel,
-    │             list of strokes newest first (by id; only the list scrolls)
+    ├── strokes   right column, sticky beside the video: stroke set <select> (★ best, count, auto) with New · Copy ·
+    │             Rename · Set as best · Delete, Compare with <select> + its numbers; type picker, Start/Contact/End marks,
+    │             Save/Cancel, list of strokes newest first (by id; only the list scrolls)
     └── below     under the video, side by side:
-        ├── pipeline  steps 1 Video · 2 Body pose (Run / progress / Cancel) · 3 Racket (disabled) · 4 Strokes
+        ├── pipeline  steps 1 Video · 2 Body pose (Run / progress / Cancel) · 3 Racket (disabled) · 4 Strokes (Run / Cancel)
         └── details   form (collapsed once the video has a player;
                       date typed and shown as dd/mm/yyyy, converted to/from ISO only in the browser)
 ```
@@ -248,6 +263,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 - **Skeleton** ([TLD-0006](tld/0006-body-skeleton-overlay.md)): a `<canvas>` in `#overlay`, its pixels sized to the picture × `devicePixelRatio`. Each presented frame draws `smooth[i]` from the pose file, scaled from source pixels by one factor per axis. Every tracked joint also gets a dot, so you can see exactly which points the model found. A `null` joint draws nothing. Left side blue, right side orange and dashed (not colour alone), head white, each over a dark outline; "Raw points" adds the unsmoothed detections as green dots. Switching video clears the canvas before the new file loads. A pose file whose frame count or fps disagrees with the video (by more than one frame) gets a warning and is still drawn.
 - **Upload** ([TLD-0007](tld/0007-video-pipeline-runs.md)): the file goes as the raw body of an `XMLHttpRequest` `PUT` (not `fetch`, which has no upload progress), so the bar shows real bytes sent. A file over `[upload] max_mb` (1 GB by default) is refused in the browser before any request; the server checks the name, duplicates and the size again, and its `detail` is shown on `409`/`413`/`422`.
 - **Pipeline panel** ([TLD-0007](tld/0007-video-pipeline-runs.md)): shows the latest job per step from `GET /api/videos/{id}/jobs`. Body pose reads: not run yet [Run] → queued [Cancel] → `<progress>` NN % [Cancel] → cancelling… → ✓ dd/mm/yyyy HH:MM · summary [Re-run], or failed: message [Retry], or cancelled [Run]; while a job is active and `worker_online` is false it adds "worker offline: run make worker". The page polls every 1 s **only** while the job is queued, running or cancelling. Each refresh carries a sequence number, so switching video drops the previous video's in-flight answer and its timer. When the job turns done, `loadPose()` reloads the skeleton without a page reload. State changes (not every percent) are announced in an `aria-live` region kept outside the collapsible `<details>`. Run and Cancel blur themselves after a click, so `Space`/`Enter` go back to the labelling shortcuts.
+- **Stroke sets** ([TLD-0012](tld/0012-stroke-sets.md)): the page opens on the best set (else the newest); the list, the timeline, the overlay badges and Save all work on the set shown. Saving on a video with no set creates `Manual` first. New, Copy and Rename ask the name with `prompt()`, Delete confirms. **Compare with** draws the other set as a thin lane under the timeline and one line of numbers, the shown set taken as truth: contacts paired one to one within ±0.15 s, nearest first (the rule of `engines/strokes/evaluate.py`, redone in the page since the image has no `engines/`), extra contacts, mean timing error, and pairs of the same class (volleys and overhead count as Unknown). Step 4 *Strokes* needs the pose file; each run adds an auto set named `Auto <date time>` and never replaces one.
 - **Keys** (ignored while typing in a text field): `Space` play/pause, `,`/`.` frame, `←`/`→` ±1 s, `[`/`]` speed, `Q`/`W`/`E` mark start/contact/end, `1`–`9` type, `Enter` save, `Esc` cancel. Every key has a button too. Known gap: the single-key shortcuts can't be turned off or remapped (WCAG 2.1.4).
 
 ## Key flows
@@ -266,9 +282,9 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 
 **Run a pipeline step**
 
-1. Run → `POST /api/videos/{id}/jobs {step: "pose"}` inserts a `queued` row. A second click while one is active hits `one_active_job` → `409`.
+1. Run → `POST /api/videos/{id}/jobs {step: "pose"}` (or `"strokes"`) inserts a `queued` row. A second click while one is active hits `one_active_job` → `409`.
 2. The worker (`make worker`) claims it within a second, runs `pipeline.run()` and writes progress about once a second. The page polls `GET /api/videos/{id}/jobs` every second while a job is active; without a fresh heartbeat it shows "run `make worker`".
-3. The worker writes `data/poses/<file>.json.part`, renames it into place and marks the job `done` with its summary; the page then loads the new skeleton. An exception marks it `failed` with its last line.
+3. The worker writes `data/poses/<file>.json.part`, renames it into place and marks the job `done` with its summary; the page then loads the new skeleton. A `strokes` job reads that pose file and inserts a new auto stroke set and its strokes in one transaction; the page then reloads the sets. An exception marks it `failed` with its last line.
 4. Cancel → `POST /api/jobs/{id}/cancel`: a queued job is `cancelled` at once; a running one turns `cancelling`, and the worker's next progress write finds it, stops, keeps the previous pose file and sets `cancelled`.
 
 **See the skeleton**
@@ -293,7 +309,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 
 1. The user marks start `Q`, contact `W`, and end `E`, picks a type `1`–`9`, and presses `Enter`.
 2. `validate()` in `strokes.js` mirrors the `CHECK` constraints. It catches `start < end` and the contact window before any request is sent.
-3. `POST /api/videos/{id}/strokes` → `INSERT`. SQLite enforces the type enum, the time order, and the foreign key.
+3. `POST /api/stroke-sets/{id}/strokes` (the set shown) → `INSERT`. SQLite enforces the type enum, the time order, and the foreign key.
 4. `201` returns the stroke and the list reloads with it on top. A violated constraint returns `422` with its name (e.g. `end_after_start`). The UI shows it and keeps the marks.
 
 ## Where data lives

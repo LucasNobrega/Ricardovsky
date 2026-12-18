@@ -44,8 +44,8 @@ async function loadHome() {
   const total = videos.reduce((n, v) => n + v.stroke_count, 0);
   $("totals").textContent = `${plural(videos.length, "video")} · ${plural(total, "labelled stroke")}`;
   let strokes;
-  try { // ponytail: one request per labelled video; add a totals endpoint if the library grows past a few dozen
-    strokes = (await Promise.all(videos.filter((v) => v.stroke_count).map((v) => api("GET", `/api/videos/${v.id}/strokes`)))).flat();
+  try { // ponytail: one request per labelled video (its best stroke set, TLD-0012); add a totals endpoint if the library grows past a few dozen
+    strokes = (await Promise.all(videos.filter((v) => v.stroke_count).map((v) => api("GET", `/api/stroke-sets/${v.best_set_id}/strokes`)))).flat();
   } catch (e) {
     return say($("totals"), `${$("totals").textContent} (per type: ${e.message})`, true);
   }

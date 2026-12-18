@@ -149,6 +149,13 @@ kbd { font-family: ui-monospace, monospace; font-size: 0.85em; padding: 0 0.3rem
 .seg { position: absolute; top: 0; bottom: 0; min-width: 4px; background: var(--c); color: var(--bg); border-radius: 4px;
   font-size: 0.75rem; font-weight: 700; line-height: 1.5rem; padding-left: 2px; overflow: hidden; cursor: pointer; }
 .seg.selected { outline: 2px solid var(--text); outline-offset: 1px; }
+.segments.compare { height: 0.6rem; margin-top: 2px; opacity: 0.75; } /* the "Compare with" set, under the viewed one */
+.segments.compare .seg { cursor: default; font-size: 0; }
+.sets { display: grid; gap: 0.35rem; min-width: 0; margin-bottom: var(--space-2); }
+.sets select { width: 100%; min-width: 0; } /* long auto-run names must not widen the side column */
+.sets .set-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: var(--space-1); }
+.sets .set-actions button { padding-inline: 0.5rem; }
+.sets .hint { margin: 0; }
 .tick { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--bg); }
 
 /* under the video: Pipeline beside Details */

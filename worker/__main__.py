@@ -29,7 +29,7 @@ from engines.pose.params import PoseParams
 from shared import config, db, files
 
 NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
-SCHEMA_VERSION = 2  # the jobs table
+SCHEMA_VERSION = 4  # stroke sets and the strokes step (TLD-0012)
 PROGRESS_EVERY_S = 1.0
 HEARTBEAT_EVERY_S = 2.0
 PARAMS = PoseParams()  # main() and pose_once() set it from ricardovsky.toml (+ flags)
@@ -81,8 +81,6 @@ def reporter(job_id):
 
 
 def pose(filename, progress):
-    if os.path.basename(filename) != filename:  # the name comes from the DB; never write outside poses/
-        raise ValueError(f"not a plain file name: {filename}")
     video = files.video_path(filename)
     if not video.is_file():
         raise FileNotFoundError(f"{filename} is no longer in data/")
@@ -97,7 +95,33 @@ def pose(filename, progress):
     return f"{seen}/{len(raw)} frames, {len(doc['id_switches'])} id switches"
 
 
-STEPS = {"pose": pose}  # step name (jobs.step CHECK) -> fn(filename, progress) -> summary message
+def strokes(filename, progress):
+    """Stage 1 stroke spotting (TLD-0010) on the pose file, saved as a new auto stroke set (TLD-0012); none is overwritten."""
+    from dataclasses import asdict
+
+    from engines.strokes.detect import StrokeParams, detect
+
+    path = files.pose_path(filename)
+    if not path.is_file():
+        raise FileNotFoundError("no pose file yet: run Body pose first")
+    [(vid, hand)] = sql("SELECT v.id, p.hand FROM videos v LEFT JOIN players p ON p.id = v.player_id WHERE v.filename = ?", filename)
+    params = StrokeParams()
+    pred = detect(json.loads(path.read_text()), hand or "right", params)
+    progress(1.0)  # last chance to cancel: nothing is written yet
+    name = f"Auto {time.strftime('%Y-%m-%d %H:%M:%S')}"  # ponytail: two runs in one second clash (UNIQUE, the job fails)
+    con = db.connect()
+    try:
+        with con:  # the set and its strokes land together
+            set_id = con.execute("INSERT INTO stroke_sets (video_id, name, source, params) VALUES (?, ?, 'auto', ?) RETURNING id",
+                                 (vid, name, json.dumps(asdict(params)))).fetchone()[0]
+            con.executemany("INSERT INTO strokes (set_id, type, start_s, contact_s, end_s, score) VALUES (?, ?, ?, ?, ?, ?)",
+                            [(set_id, s["type"], s["start_s"], s["contact_s"], s["end_s"], s["score"]) for s in pred])
+    finally:
+        con.close()
+    return f"{len(pred)} stroke{'s' * (len(pred) != 1)} in {name}"
+
+
+STEPS = {"pose": pose, "strokes": strokes}  # step name (jobs.step CHECK) -> fn(filename, progress) -> summary message
 
 
 def finish(job_id, status, message):
@@ -110,6 +134,8 @@ def run_job(job):
     print(f"job {job['id']}: {job['step']} {job['filename']}", flush=True)
     t0 = time.monotonic()
     try:
+        if os.path.basename(job["filename"]) != job["filename"]:  # the name comes from the DB; never leave data/ or poses/
+            raise ValueError(f"not a plain file name: {job['filename']}")
         message = STEPS[job["step"]](job["filename"], reporter(job["id"]))
     except Cancelled:
         sql(f"UPDATE jobs SET status = 'cancelled', finished_at = {NOW} WHERE id = ? AND status = 'cancelling'", job["id"])
@@ -185,13 +211,17 @@ def eval_strokes(args):
     con = sqlite3.connect(f"file:{db.DB}?mode=ro", uri=True)  # read-only: labels never change here
     con.row_factory = sqlite3.Row
     videos, missing = [], []
-    for v in con.execute("SELECT v.id, v.filename, v.fps, p.hand FROM videos v LEFT JOIN players p ON p.id = v.player_id"
-                         " WHERE EXISTS (SELECT 1 FROM strokes s WHERE s.video_id = v.id) ORDER BY v.filename"):
+    # truth: the best set if it is manual, else the newest manual set; a video with neither is not evaluated (TLD-0012)
+    for v in con.execute("""SELECT v.filename, v.fps, p.hand, (SELECT id FROM stroke_sets s WHERE s.video_id = v.id
+            AND s.source = 'manual' ORDER BY s.is_best DESC, s.id DESC LIMIT 1) AS truth
+            FROM videos v LEFT JOIN players p ON p.id = v.player_id ORDER BY v.filename"""):
+        labels = [dict(r) for r in con.execute("SELECT type, start_s, contact_s, end_s FROM strokes WHERE set_id = ?", (v["truth"],))]
+        if not labels:
+            continue
         path = files.pose_path(v["filename"])
         if not path.is_file():
             missing.append(v["filename"])
             continue
-        labels = [dict(r) for r in con.execute("SELECT type, start_s, contact_s, end_s FROM strokes WHERE video_id = ?", (v["id"],))]
         pred = detect(json.loads(path.read_text()), v["hand"] or "right")
         videos.append({"name": v["filename"], "fps": v["fps"], "labels": labels, "pred": pred})
     con.close()

@@ -21,8 +21,9 @@ router = APIRouter()
 
 VIDEO_SQL = """SELECT v.id, v.filename, p.name AS player, p.hand, v.played_on, v.tournament,
     v.fps, v.duration_s, v.width, v.height,
-    (SELECT count(*) FROM strokes s WHERE s.video_id = v.id) AS stroke_count
-    FROM videos v LEFT JOIN players p ON p.id = v.player_id"""
+    b.id AS best_set_id, (SELECT count(*) FROM strokes s WHERE s.set_id = b.id) AS stroke_count  -- the best set's (TLD-0012)
+    FROM videos v LEFT JOIN players p ON p.id = v.player_id
+    LEFT JOIN stroke_sets b ON b.video_id = v.id AND b.is_best"""
 
 
 def as_video(row):
