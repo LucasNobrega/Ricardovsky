@@ -4,7 +4,18 @@
 
 ## Goal
 
-Find each stroke in a video automatically: **when** the contact happens and **which** stroke it is. The labels are the ones we already use (serve, forehand, backhand, forehand volley, backhand volley, overhead, other).
+Find each stroke in a video automatically: **when** the contact happens and **which** stroke it is. The owner's class set (2026-12-18):
+
+| Class | DB value | Meaning |
+|---|---|---|
+| Serve | `serve` | |
+| Forehand | `forehand` | topspin or flat forehand groundstroke |
+| Backhand | `backhand` | topspin or flat backhand, one- or two-handed |
+| Forehand slice | `forehand_slice` | new |
+| Backhand slice | `backhand_slice` | new |
+| Unknown | `unknown` | anything else, or not sure: volleys, overheads, low confidence |
+
+The labelling types `forehand_volley`, `backhand_volley` and `overhead` stay for labelling, and count as Unknown in the evaluation.
 
 This ticket is an **evaluation**:
 - build the cheapest method that could work;
@@ -32,9 +43,9 @@ The owner asked to evaluate the network in [Ganser et al., "Classification of Te
 
 **Out:**
 - showing predictions in the UI (ghost strokes to accept or reject), which is its own TLD once the numbers are known;
-- spin (slice vs topspin), shot direction and outcome;
+- topspin vs flat, shot direction and outcome;
 - the far player;
-- ball tracking (TrackNet);
+- ball and racket tracking: [TLD-0011](0011-ball-and-racket-tracking.md). This ticket uses pose only; 0011's racket path can sharpen slice detection later;
 - court geometry (phase 6), so "near the net" is a pixel proxy for now.
 
 ## Design
@@ -54,9 +65,15 @@ flowchart LR
 - **Handedness:** taken from `players.hand`. Left-handers are mirrored in x.
 - **Serve / overhead:** the racket wrist is above the head in the ~0.5 s before contact. It is a serve when it is the first contact after a cut, or the other wrist is raised (the toss). Otherwise it is an overhead.
 - **Forehand / backhand:** the racket wrist's side of the shoulder midline at contact. Two-handed backhands put both wrists on the same side, which still reads as a backhand.
-- **Volley:** the ankles are high in the image (near the net) and the backswing is short. This is a pixel proxy until phase 6.
-- **Other:** a low peak or low keypoint confidence.
-- **Knobs:** every threshold is a named parameter and is recorded in the report. They will move to TLD-0008 config.
+- **Slice vs topspin:** the swing path through contact, in torso lengths. Topspin swings low to high and finishes with the wrist above the shoulder. Slice swings high to low and finishes around the waist, out in front. The cue is the racket wrist's height change over ~0.2 s before and after contact. Without the racket this is the weakest rule, so slices are the likeliest class to need stage 2.
+- **Unknown:** a low peak, low keypoint confidence, the ankles high in the image (near the net: volleys; a pixel proxy until phase 6), or a slice/topspin score too close to call.
+- **Knobs:** every threshold is a named parameter, recorded in the report, and goes in a `[strokes]` section of `ricardovsky.toml` ([TLD-0008](0008-application-configuration.md)).
+
+**Label set: DB migration 3** (`shared/schema-3-stroke-types.sql`).
+- SQLite can't alter a `CHECK`, so the step rebuilds `strokes`: create the new table, copy the rows, drop the old one, rename, in one transaction. `PRAGMA foreign_keys` is off during the rebuild, and `foreign_key_check` runs before the commit.
+- The new `CHECK` adds `forehand_slice`, `backhand_slice` and `unknown`. Existing `other` rows become `unknown` (there are none today), so `other` leaves the list.
+- `frontend/common.js` `TYPES` gains the two slices and renames Other to Unknown. The number keys follow the list: `1`–`8`.
+- Existing forehands and backhands are topspin by default. The owner re-checks them on the Labelling page and changes any slice.
 
 **Evaluation harness.**
 - **Matching:** predicted contacts are matched one to one with labelled `contact_s`, nearest first. Tolerances are ±0.15 s (main), ±0.10 s and ±2 frames.
@@ -70,11 +87,11 @@ flowchart LR
 - **Model:** a GRU or 1D-CNN in plain torch (the paper's FCN shape) on about 1 s windows around contact. Input: normalised COCO-17 points plus velocities.
 - **Training:** a few minutes on the GTX 1060 in FP32. Pascal gains nothing from FP16.
 - **Pretraining options:**
-  - THETIS skeletons, re-extracted with our YOLO-pose, which has the closest class set;
+  - THETIS skeletons, re-extracted with our YOLO-pose. Its 12 classes include forehand slice, backhand slice and three serve types, so it is the closest class set;
   - our own YOLO-pose run over F3Set broadcast clips (FH/BH/volley/serve per shot; research use only, kept local).
 - **Kept only** if it beats stage 1 on held-out players. The stage 1 contact detector stays as its trigger.
 
-**Where the code lives:** `engines/strokes/` if TLD-0009 has landed. Otherwise one file next to `track.py`, moved with the rest by 0009. It reads pose files and labels and writes nothing into the DB.
+**Where the code lives:** `engines/strokes/` (pure: keypoints in, predictions out), with a CLI in the worker for `make eval-strokes`, which reads the labels read-only. Nothing is written to the DB.
 
 ## Alternatives considered
 
@@ -95,8 +112,9 @@ The survey covers sources as of Dec 2026; links are in the PR. Recent arXiv prep
 
 ## Risks and open questions
 
-- **Too few labels.** Today there are 34 labels, all one player: 17 serves, 9 backhands, 8 forehands, and no volleys, overheads or others. Stage 1 needs no training labels, but **trusting** its numbers needs about 30–50 labels per class across at least 3 videos. Stage 2 needs about 100+ per class across several players. **Question:** how many more videos and labels can the owner produce? This is the real bottleneck.
-- **Class set.** **Question:** start with serve / forehand / backhand (+ volley), and keep overhead and other for later? (Proposal: yes. Report all 7, gate on 3–4.)
+- **Too few labels.** Today there are 34 labels, all one player: 17 serves, 9 backhands, 8 forehands, and no slices. Stage 1 needs no training labels, but **trusting** its numbers needs about 30–50 labels per class across at least 3 videos. Stage 2 needs about 100+ per class across several players. **Question:** how many more videos and labels can the owner produce? This is the real bottleneck.
+- **Class set.** Settled by the owner: serve, forehand, backhand, forehand slice, backhand slice, Unknown. **Question:** keep `forehand_volley`, `backhand_volley` and `overhead` as labelling types counted as Unknown, or drop them in migration 3? (Proposal: keep them. They cost nothing, and a later ticket may classify volleys.)
+- **Slices are rare** in modern men's broadcast tennis, mostly backhand slices, and forehand slices are rarer still. 30 of each may take many videos. **Question:** gate on serve, forehand, backhand and backhand slice, and report forehand slice without a bar? (Proposal: yes.)
 - **Viewpoint.** From behind the baseline the far arm is hidden on backhands and depth is ambiguous. Broadcast cuts break windows, which the cut-aware speed handles.
 - **Dataset licences.** THETIS has no stated licence, and F3Set is research-only with YouTube links. These are local pretraining only: never committed or redistributed, and named in the report.
 - **Citations.** Two 2026 preprints quoted here (arXiv 2606.15992, 2610.38042) need to be checked before they are cited in the PR or the README.
@@ -111,22 +129,25 @@ The survey covers sources as of Dec 2026; links are in the PR. Recent arXiv prep
   - a speed peak is found at the right frame;
   - no peak is found across a cut;
   - mirroring flips forehand and backhand;
-  - a wrist above the head is classified as a serve.
-- [ ] A **decision**, recorded in this TLD with the numbers: stage 1 is enough, or which class needs stage 2. The provisional bar is contact F1 ≥ 0.8 at ±0.15 s, and per-class F1 ≥ 0.8 on serve, forehand and backhand. The owner can change it.
+  - a wrist above the head is classified as a serve;
+  - a high-to-low swing is a slice, a low-to-high one is not.
+- [ ] Migration 3: a v2 DB gains the new types and keeps every row (`other` → `unknown`); `foreign_key_check` and `integrity_check` pass. The Labelling page offers the two slices and Unknown.
+- [ ] A **decision**, recorded in this TLD with the numbers: stage 1 is enough, or which class needs stage 2. The provisional bar is contact F1 ≥ 0.8 at ±0.15 s, and per-class F1 ≥ 0.8 on serve, forehand and backhand, ≥ 0.7 on backhand slice. Forehand slice and Unknown are reported without a bar. The owner can change it.
 - [ ] If stage 2 is built, it is compared with stage 1 on the same folds and kept only if it is better.
-- [ ] Docs: `docs/architecture.md` (the strokes engine and its report) and theory notes on action spotting vs classification and on evaluation with few labels. CI is green.
+- [ ] Docs: `docs/architecture.md` (the strokes engine, its report, the new types). CI is green.
 
 ## Rollout and rollback
 
-This adds one new module and a make target. It changes no existing behaviour, schema or UI. Rollback: revert the PR.
+This adds one engine, a make target, and migration 3 (new stroke types). Back up `data/ricardovsky.db` before deploying. Rollback: revert the PR and restore the backup; migrations are forward-only.
 
 ## Tasks
 
-- [ ] **Owner:** label more strokes. Aim for at least 30 per class for serve, forehand and backhand, across at least 3 videos, plus some volleys.
-- [ ] **A: stage 1:** contacts, rules and tests.
-- [ ] **B: evaluation harness:** matching, metrics, folds, report and `make eval-strokes`.
-- A and B run **in parallel**: B tests against hand-made predictions. Ideally they run after TLD-0009, so the code lands in `engines/strokes/`.
-- [ ] **C (gated by the decision): stage 2.** The GRU or 1D-CNN, optional pretraining, and comparison.
+- [ ] **A: migration 3 + types** in the Labelling page. First, so the owner can label slices.
+- [ ] **Owner:** re-check existing forehands and backhands for slices, then label more. Aim for at least 30 per class for serve, forehand, backhand and backhand slice, across at least 3 videos.
+- [ ] **B: stage 1:** contacts, rules and tests.
+- [ ] **C: evaluation harness:** matching, metrics, folds, report and `make eval-strokes`.
+- One branch and one PR; A, B and C are commits on it. A can ship first as its own small PR, so labelling starts while B and C are built.
+- [ ] **D (gated by the decision): stage 2.** The GRU or 1D-CNN, optional pretraining, and comparison.
 - [ ] Senior-engineer gate, then the PR.
 
 ## Skills
@@ -135,7 +156,7 @@ This adds one new module and a make target. It changes no existing behaviour, sc
 |---|---|
 | Contact detection, rules, mirroring, cut handling | `cv-engineer` |
 | Evaluation design, splits, metrics, report, stage 2 training and weights | `mlops` |
-| Reading labels from the DB (read-only) | `db-manager` |
+| Migration 3 (table rebuild), reading labels read-only | `db-designer` + `db-manager` |
+| New types in the type picker and keys | `ui-ux-designer` |
 | `make eval-strokes`, CI test job | `devops` |
-| Theory notes (spotting vs classification, few-label evaluation) | `mentor` |
 | Review before the PR | `senior-engineer` |

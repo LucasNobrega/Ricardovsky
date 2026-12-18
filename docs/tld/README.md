@@ -12,3 +12,4 @@
 | [0008](0008-application-configuration.md) | Application configuration | Implemented | [#12](https://github.com/LucasNobrega/Ricardovsky/pull/12) |
 | [0009](0009-architecture-and-code-structure.md) | Architecture and code structure | Implemented | [#10](https://github.com/LucasNobrega/Ricardovsky/pull/10) |
 | [0010](0010-automatic-stroke-classification.md) | Automatic stroke detection and classification (evaluation) | Draft | — |
+| [0011](0011-ball-and-racket-tracking.md) | Ball and racket tracking | Draft | — |
