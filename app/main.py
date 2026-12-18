@@ -1,5 +1,5 @@
 """Ricardovsky web app: Home and Labelling pages (TLD-0005), health check, the video/stroke API (TLD-0002), pose files (TLD-0006),
-video upload and pipeline jobs (TLD-0007; worker.py runs the jobs on the host)."""
+video upload and pipeline jobs (TLD-0007; the worker runs the jobs on the host)."""
 import errno
 import logging
 import os
@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict
 
-from app import db
+from shared import db, files
 
 STATIC = Path(__file__).parent / "static"
 VIDEO_SUFFIXES = {".mp4", ".webm", ".mov"}
@@ -29,7 +29,7 @@ log = logging.getLogger("uvicorn.error")
 @asynccontextmanager
 async def lifespan(_):
     db.migrate()  # a failing step raises: the app refuses to start
-    for p in db.DATA.glob(".upload-*.part"):  # left by a restart mid-upload: up to 1 GB each, hidden
+    for p in files.DATA.glob(".upload-*.part"):  # left by a restart mid-upload: up to 1 GB each, hidden
         p.unlink(missing_ok=True)
     yield
 
@@ -80,8 +80,8 @@ VIDEO_SQL = """SELECT v.id, v.filename, p.name AS player, p.hand, v.played_on, v
 
 def as_video(row):
     # has_pose: a pose file exists, from a pipeline run or from make pose (which leaves no job behind)
-    return {**dict(row), "exists": (db.DATA / row["filename"]).is_file(),
-            "has_pose": (db.DATA / "poses" / f"{row['filename']}.json").is_file()}
+    return {**dict(row), "exists": files.video_path(row["filename"]).is_file(),
+            "has_pose": files.pose_path(row["filename"]).is_file()}
 
 
 def get_video(con, vid):
@@ -106,7 +106,7 @@ def probe(path):
 def list_videos():
     with db.session() as con:
         known = {r[0] for r in con.execute("SELECT filename FROM videos")}
-        for f in sorted(db.DATA.iterdir()):
+        for f in sorted(files.DATA.iterdir()):
             if f.suffix.lower() not in VIDEO_SUFFIXES or f.name in known or not f.is_file():
                 continue
             meta = probe(f)
@@ -132,14 +132,14 @@ async def upload_video(filename: str, request: Request):
     if (os.path.basename(filename) != filename or filename.startswith(".") or "\x00" in filename
             or len(filename.encode()) > 255 or Path(filename).suffix.lower() not in VIDEO_SUFFIXES):
         raise HTTPException(422, "the name must be a plain file name (at most 255 bytes) ending in .mp4, .webm or .mov")
-    dest = db.DATA / filename
+    dest = files.video_path(filename)
     # a row whose file is gone ("Missing" on Home) may be uploaded again: that restores the file
     if dest.exists():
         raise HTTPException(409, f"{filename} is already in data/")
     too_big = HTTPException(413, f"the upload limit is {MAX_UPLOAD_BYTES >> 30} GB")
     if int(request.headers.get("content-length") or 0) > MAX_UPLOAD_BYTES:
         raise too_big
-    part = db.DATA / f".upload-{secrets.token_hex(8)}.part"  # hidden and not a video suffix: the scan skips it
+    part = files.DATA / f".upload-{secrets.token_hex(8)}.part"  # hidden and not a video suffix: the scan skips it
     try:
         size = 0
         async with await anyio.open_file(part, "wb") as f:  # writes in a thread: the event loop keeps serving
@@ -199,7 +199,7 @@ def patch_video(vid: int, body: VideoPatch):
 @app.get("/api/videos/{vid}/file")
 def video_file(vid: int):
     with db.session() as con:
-        path = db.DATA / get_video(con, vid)["filename"]
+        path = files.video_path(get_video(con, vid)["filename"])
     if not path.is_file():
         raise HTTPException(404, f"{path.name} is no longer in data/")
     return FileResponse(path)  # Starlette answers Range requests with 206
@@ -207,20 +207,20 @@ def video_file(vid: int):
 
 @app.get("/api/videos/{vid}/pose")
 def video_pose(vid: int):
-    """The pose file track.py wrote for this video (TLD-0006, contract v1); its presence is the state."""
+    """The pose file the pose engine wrote for this video (TLD-0006, contract v1); its presence is the state."""
     with db.session() as con:
         name = get_video(con, vid)["filename"]
-    poses = (db.DATA / "poses").resolve()
-    path = (poses / f"{name}.json").resolve()
+    poses = files.POSES.resolve()
+    path = files.pose_path(name).resolve()
     if not path.is_relative_to(poses) or not path.is_file():  # the filename comes from the DB: never leave poses/
         raise HTTPException(404, f"no pose yet: make pose VIDEO=data/{name}")
     return FileResponse(path, media_type="application/json")
 
 
-# --- jobs (TLD-0007): the API queues and cancels, worker.py claims, runs and finishes ----------
+# --- jobs (TLD-0007): the API queues and cancels, the worker claims, runs and finishes ----------
 
 JOB_SQL = "SELECT id, video_id, step, status, progress, message, created_at, started_at, finished_at FROM jobs"
-WORKER_TIMEOUT_S = 10  # the worker touches db.HEARTBEAT every 2 s
+WORKER_TIMEOUT_S = 10  # the worker touches files.HEARTBEAT every 2 s
 
 
 class JobCreate(BaseModel):
@@ -255,7 +255,7 @@ def video_jobs(vid: int):
         rows = con.execute(JOB_SQL + " WHERE id IN (SELECT max(id) FROM jobs WHERE video_id = ? GROUP BY step)", (vid,))
         jobs = {r["step"]: dict(r) for r in rows}
     try:
-        online = time.time() - db.HEARTBEAT.stat().st_mtime < WORKER_TIMEOUT_S
+        online = time.time() - files.HEARTBEAT.stat().st_mtime < WORKER_TIMEOUT_S
     except FileNotFoundError:
         online = False
     return {"worker_online": online, "jobs": jobs}

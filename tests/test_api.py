@@ -13,8 +13,9 @@ os.environ["RICARDOVSKY_DATA"] = str(DATA)
 
 from fastapi.testclient import TestClient
 
-from app import db, main
+from app import main
 from app.main import app
+from shared import db, files
 
 
 def make_clip(path, fps=10, frames=20, size=(64, 48)):
@@ -144,7 +145,7 @@ def test_api():
 
 
 def set_status(jid, status):
-    """Stand-in for worker.py, which owns the queued -> running -> done/failed/cancelled moves."""
+    """Stand-in for the worker, which owns the queued -> running -> done/failed/cancelled moves."""
     with db.connect() as con:
         con.execute("UPDATE jobs SET status = ? WHERE id = ?", (status, jid))
 
@@ -190,12 +191,12 @@ def check_jobs(c, vid):
     assert c.post("/api/jobs/999/cancel").status_code == 404
 
     # worker_online follows the heartbeat file's age
-    db.HEARTBEAT.touch()
+    files.HEARTBEAT.touch()
     assert c.get(url).json()["worker_online"] is True
     old = time.time() - main.WORKER_TIMEOUT_S - 1
-    os.utime(db.HEARTBEAT, (old, old))
+    os.utime(files.HEARTBEAT, (old, old))
     assert c.get(url).json()["worker_online"] is False
-    db.HEARTBEAT.unlink()
+    files.HEARTBEAT.unlink()
 
 
 def check_upload(c):

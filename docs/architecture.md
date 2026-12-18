@@ -1,6 +1,6 @@
 # Architecture
 
-Ricardovsky has two halves: a **web app** for uploading and browsing local tennis videos and labelling strokes, and the **tracking pipeline** that writes the near player's keypoints per frame. The pipeline runs on the host GPU, either from the browser (the app queues a job, `worker.py` runs it) or by hand with `make pose`. Both halves meet in `data/`: the jobs table in the shared SQLite file, and the keypoints in `data/poses/`, which the Labelling page draws as a skeleton over the video. Labels from the web app become the ground truth for the tracking/biomechanics work later.
+Ricardovsky has two halves: a **web app** for uploading and browsing local tennis videos and labelling strokes, and the **tracking pipeline** that writes the near player's keypoints per frame. The pipeline runs on the host GPU, either from the browser (the app queues a job, the worker runs it) or by hand with `make pose`. Both halves meet in `data/`: the jobs table in the shared SQLite file, and the keypoints in `data/poses/`, which the Labelling page draws as a skeleton over the video. Labels from the web app become the ground truth for the tracking/biomechanics work later.
 
 ```mermaid
 flowchart LR
@@ -10,7 +10,7 @@ flowchart LR
         API -- "upload, scan + probe (OpenCV headless)<br/>stream bytes" --> FILES["data/*.mp4|webm|mov"]
     end
     subgraph gpu["Host .venv, GPU (make worker / make pose)"]
-        WK["worker.py<br/>claim, progress, finish"] --> RUN["track.run()"]
+        WK["worker/<br/>claim, progress, finish"] --> RUN["track.run()"]
         IN["data/clip.mp4"] --> RUN
         RUN --> POSE["YOLO pose<br/>yolo26m-pose.pt"] --> TRACK["BoT-SORT +<br/>near-player stitching"] --> SMOOTH["gap fill +<br/>Savitzky-Golay"] --> OUT["data/poses/clip.mp4.json<br/>(out.mp4 with --render)"]
     end
@@ -21,20 +21,21 @@ flowchart LR
     end
 ```
 
-**Runtime:** `compose.yaml` runs one container, `ricardovsky-web`, on `127.0.0.1:8000`, with `./data` bind-mounted to `/srv/data`. The image (`python:3.12-slim`, non-root uid 1000, `HEALTHCHECK` on `/api/health`) has no torch. `compose.dev.yaml` adds a read-only `./app` mount and `uvicorn --reload` for `make dev`. The **worker** is not in a container: Docker here has no GPU runtime, so `make worker` runs `worker.py` in the host `.venv`, in the foreground, beside `make deploy` ([TLD-0007](tld/0007-video-pipeline-runs.md)). Both processes open the same SQLite file through the bind mount (same kernel, same uid 1000), so WAL locking works between them.
+**Runtime:** `compose.yaml` runs one container, `ricardovsky-web`, on `127.0.0.1:8000`, with `./data` bind-mounted to `/srv/data`. The image (`python:3.12-slim`, non-root uid 1000, `HEALTHCHECK` on `/api/health`) has no torch. `compose.dev.yaml` adds read-only `./app` and `./shared` mounts and `uvicorn --reload` for `make dev`. The **worker** is not in a container: Docker here has no GPU runtime, so `make worker` runs `python -m worker` in the host `.venv`, in the foreground, beside `make deploy` ([TLD-0007](tld/0007-video-pipeline-runs.md)). Both processes open the same SQLite file through the bind mount (same kernel, same uid 1000), so WAL locking works between them.
 
 ## Module map
 
 | File | Responsibility |
 |---|---|
 | `app/main.py` | FastAPI app: serves the two pages, health/info, video, upload, job and stroke endpoints; maps `IntegrityError` to `422`; on startup deletes `.upload-*.part` left by a restart mid-upload |
-| `app/db.py` | `connect()` (foreign keys on, WAL, 5 s busy timeout), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version`, the heartbeat path; stdlib only, so the worker imports it too |
-| `app/schema.sql`, `app/schema-2-jobs.sql` | migration steps 1 (players, videos, strokes) and 2 (jobs): tables, `CHECK` constraints, indexes |
+| `shared/db.py` | `connect()` (foreign keys on, WAL, 5 s busy timeout), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version`; stdlib only, so the worker imports it too |
+| `shared/files.py` | the `data/` root (`RICARDOVSKY_DATA`) and layout: `video_path()`, `pose_path()` (`poses/<filename>.json`), the heartbeat file; `write_atomic()` (`.part` + `os.replace`); stdlib only |
+| `shared/schema.sql`, `shared/schema-2-jobs.sql` | migration steps 1 (players, videos, strokes) and 2 (jobs): tables, `CHECK` constraints, indexes |
 | `app/static/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, 1 GB checked first), video table with a Pose column and a "Label" link per video |
 | `app/static/label.html`, `label.js` | Labelling page: video switcher, player with frame stepping and timeline, skeleton overlay, stroke labelling, details form, Pipeline panel (Run / Cancel / progress, polls only while a job is active) |
 | `app/static/common.js`, `style.css` | shared by both pages: health check, `api()` fetch helper, stroke types, date format; one stylesheet |
 | `track.py` | pose detection + tracking, near-player stitching, smoothing, keypoints JSON (contract v1); `run()` is the one pose run, called by its CLI (`make pose`) and by the worker; optional overlay render |
-| `worker.py` | pipeline worker: claims queued jobs, runs the step, writes progress and the result, honours Cancel, recovers after a crash |
+| `worker/__main__.py` | pipeline worker (`python -m worker`): claims queued jobs, runs the step, writes progress and the result, honours Cancel, recovers after a crash |
 | `tests/test_api.py` / `test_pose.py` / `test_worker.py` | API tests on a temporary `data/` / stitching, smoothing and JSON contract on synthetic tracks / the worker's claim, recovery, cancel and atomic write with fake steps (no GPU) |
 | `Dockerfile`, `compose.yaml`, `compose.dev.yaml`, `Makefile` | image, run config, dev override, commands |
 | `.github/workflows/ci.yml` | CI on every PR, image publish on `main` |
@@ -71,7 +72,7 @@ Points are in source pixels (x right, y down, origin top-left). Frame `i` is sho
 
 ### Worker
 
-`worker.py` ([TLD-0007](tld/0007-video-pipeline-runs.md)) is a single foreground process. Its states and moves:
+The worker (`worker/__main__.py`, [TLD-0007](tld/0007-video-pipeline-runs.md)) is a single foreground process. Its states and moves:
 
 ```mermaid
 stateDiagram-v2
@@ -111,7 +112,7 @@ Copied from [TLD-0002](tld/0002-video-database.md) and [TLD-0007](tld/0007-video
 
 ## Data model
 
-From `app/schema.sql` (it wins on any disagreement). All tables are `STRICT`; times are seconds. Stored times are frame starts `i / fps`, so the frame is `round(t × fps)`; the player shows `floor(t × fps)` for any playback time (see [UI](#ui)).
+From `shared/schema.sql` (it wins on any disagreement). All tables are `STRICT`; times are seconds. Stored times are frame starts `i / fps`, so the frame is `round(t × fps)`; the player shows `floor(t × fps)` for any playback time (see [UI](#ui)).
 
 ```mermaid
 erDiagram

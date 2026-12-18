@@ -10,7 +10,7 @@ deploy: ## build and start the web app, wait until healthy
 	docker compose up -d --build --wait
 	@curl -fsS $(URL)/api/health && echo "  -> $(URL)"
 
-dev: ## like deploy, but app/ is bind-mounted and uvicorn reloads on every edit
+dev: ## like deploy, but app/ and shared/ are bind-mounted and uvicorn reloads on every edit
 	mkdir -p data
 	docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait
 	@curl -fsS $(URL)/api/health && echo "  -> $(URL) (live reload)"
@@ -39,7 +39,7 @@ pose: ## pose of the near player: make pose VIDEO=data/clip.mp4 -> data/poses/cl
 	$(PY) track.py $(VIDEO) -o data/poses/$(notdir $(VIDEO)).json
 
 worker: ## run the jobs queued from the web app (Pipeline panel) on the GPU; host .venv, foreground, Ctrl-C stops
-	$(PY) worker.py
+	$(PY) -m worker
 
 venv-app: ## create .venv-app for the web app tests (same pins as CI)
 	python3 -m venv .venv-app

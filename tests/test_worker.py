@@ -1,4 +1,5 @@
 """Worker self-check (TLD-0007) on a temporary data dir, with fake steps: no GPU, no weights. python -m tests.test_worker"""
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -6,8 +7,8 @@ from pathlib import Path
 DATA = Path(tempfile.mkdtemp())
 os.environ["RICARDOVSKY_DATA"] = str(DATA)
 
-import worker
-from app import db
+import worker.__main__ as worker
+from shared import db, files
 
 db.migrate()  # the app's job; the worker only checks the version
 with db.connect() as con:
@@ -78,7 +79,7 @@ def fake_pose(filename, progress, frames=10, cancel_at=None, fail_at=None):
         progress(i / frames)
     if cancel_at == frames:  # cancel after the frames, before the result replaces the old file
         api_cancel(jid)
-    worker.write_atomic(POSES / f"{filename}.json", {"new": True}, progress)
+    files.write_atomic(POSES / f"{filename}.json", json.dumps({"new": True}), lambda: progress(1.0))
     return f"{frames}/{frames} frames, 0 id switches"
 
 
@@ -159,7 +160,7 @@ def test_single_worker():
         assert "already running" in str(e)
     held.close()  # the first worker exits (or dies): the next one starts
     worker.lock().close()
-    db.HEARTBEAT.unlink()
+    files.HEARTBEAT.unlink()
 
 
 if __name__ == "__main__":

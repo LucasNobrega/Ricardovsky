@@ -1,6 +1,6 @@
 """Pipeline worker (TLD-0007): runs the jobs the web app queues, one at a time, on the host GPU.
 
-usage: make worker   (python worker.py [--model yolo26m-pose.pt]; RICARDOVSKY_DATA like the app, default data/)
+usage: make worker   (python -m worker [--model yolo26m-pose.pt]; RICARDOVSKY_DATA like the app, default data/)
 
 The app (in Docker, no torch) and this process (host .venv) share data/ricardovsky.db through the bind mount.
 The app queues and cancels; the worker claims, reports progress, and finishes. It never migrates the DB:
@@ -20,7 +20,7 @@ import traceback
 
 import numpy as np
 
-from app import db
+from shared import db, files
 
 NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 SCHEMA_VERSION = 2  # the jobs table
@@ -47,7 +47,7 @@ def recover():
     """Jobs a dead worker left behind (lock() makes sure no other worker is running them)."""
     sql(f"UPDATE jobs SET status = 'failed', message = 'worker restarted', finished_at = {NOW} WHERE status = 'running'")
     sql(f"UPDATE jobs SET status = 'cancelled', finished_at = {NOW} WHERE status = 'cancelling'")
-    for p in (db.DATA / "poses").glob("*.json.part"):  # a killed worker's half-written file
+    for p in files.POSES.glob("*.json.part"):  # a killed worker's half-written file
         p.unlink(missing_ok=True)
 
 
@@ -74,29 +74,18 @@ def reporter(job_id):
     return progress
 
 
-def write_atomic(path, doc, progress):
-    """path.part, then os.replace: the page never reads a half-written file, and a cancel keeps the previous one."""
-    part = path.with_name(path.name + ".part")
-    try:
-        part.write_text(json.dumps(doc))
-        progress(1.0)  # last chance to cancel: the previous file is still in place
-        os.replace(part, path)
-    finally:
-        part.unlink(missing_ok=True)
-
-
 def pose(filename, progress):
     if os.path.basename(filename) != filename:  # the name comes from the DB; never write outside poses/
         raise ValueError(f"not a plain file name: {filename}")
-    video = db.DATA / filename
+    video = files.video_path(filename)
     if not video.is_file():
         raise FileNotFoundError(f"{filename} is no longer in data/")
     import track  # torch + ultralytics: only a real run needs them, so tests/test_worker.py runs without
 
     doc, raw, _, _ = track.run(str(video), MODEL, progress=progress)  # make pose's defaults: same file
-    out = db.DATA / "poses" / f"{filename}.json"
+    out = files.pose_path(filename)
     out.parent.mkdir(exist_ok=True)
-    write_atomic(out, doc, progress)
+    files.write_atomic(out, json.dumps(doc), lambda: progress(1.0))  # last chance to cancel: the previous file stays
     seen = int((~np.isnan(raw[:, 0, 0])).sum())  # frames with the stitched player, as make pose prints
     return f"{seen}/{len(raw)} frames, {len(doc['id_switches'])} id switches"
 
@@ -131,18 +120,18 @@ def run_job(job):
 
 def heartbeat(stop):
     while not stop.is_set():  # a thread, so it keeps beating while a step holds the main thread for minutes
-        db.HEARTBEAT.touch()
+        files.HEARTBEAT.touch()
         stop.wait(HEARTBEAT_EVERY_S)
 
 
 def lock():
     """One worker per data dir: recover() would fail another worker's running job. The kernel drops the lock on a crash."""
-    f = open(db.HEARTBEAT, "a")  # noqa: SIM115 - held open while the worker runs
+    f = open(files.HEARTBEAT, "a")  # noqa: SIM115 - held open while the worker runs
     try:
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         f.close()
-        sys.exit(f"another worker is already running on {db.DATA}")
+        sys.exit(f"another worker is already running on {files.DATA}")
     return f
 
 
@@ -179,7 +168,7 @@ def main():
     finally:
         stop.set()
         beat.join()
-        os.utime(db.HEARTBEAT, (0, 0))  # offline at once; the file stays, so the lock is never on a deleted file
+        os.utime(files.HEARTBEAT, (0, 0))  # offline at once; the file stays, so the lock is never on a deleted file
         held.close()
 
 
