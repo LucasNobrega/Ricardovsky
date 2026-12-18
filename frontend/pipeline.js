@@ -1,12 +1,13 @@
 // Pipeline panel (TLD-0007): the host worker runs the jobs; the page polls only while one is active.
-// Steps: body pose, and strokes (TLD-0012), each run of which adds a stroke set.
+// Steps: body pose, court (TLD-0014), and strokes (TLD-0012), each run of which adds a stroke set.
 import { $, api, say } from "./common.js";
+import { loadCourt } from "./court.js";
 import { current } from "./label.js";
 import { loadPose } from "./skeleton.js";
 import { loadStrokes } from "./strokes.js";
 
 const ACTIVE = ["queued", "running", "cancelling"];
-const STEPS = { pose: "Body pose", strokes: "Strokes" }; // jobs.step -> name; the #<step>-state/-run/-cancel/-progress ids
+const STEPS = { pose: "Body pose", court: "Court", strokes: "Strokes" }; // jobs.step -> name; the #<step>-state/-run/-cancel/-progress ids
 let latest = {}; // the current video's latest job of each step
 let jobsSeq = 0, pollTimer = null; // every loadJobs() call supersedes the ones before it (and their timers)
 const two = (n) => String(n).padStart(2, "0");
@@ -48,6 +49,7 @@ async function loadJobs() {
     renderPipeline(r.worker_online); // strokes can run now
   }
   if (finished("strokes")) loadStrokes(); // the new stroke set
+  if (finished("court")) loadCourt(); // the new shots
   if (anyActive()) pollTimer = setTimeout(loadJobs, 1000);
 }
 const anyActive = () => Object.values(latest).some((j) => ACTIVE.includes(j.status));
@@ -63,8 +65,8 @@ function renderPipeline(online) {
 }
 
 function renderStep(step, online) {
-  const v = current, j = latest[step] || null, s = j?.status, pose = step === "pose";
-  const never = pose ? (v.has_pose ? "✓ pose file from make pose" : "not run yet") : v.has_pose ? "not run yet" : "needs the body pose";
+  const v = current, j = latest[step] || null, s = j?.status, strokes = step === "strokes";
+  const never = step === "pose" && v.has_pose ? "✓ pose file from make pose" : strokes && !v.has_pose ? "needs the body pose" : "not run yet";
   let text = !j ? never : {
     queued: "queued",
     running: `${Math.round(100 * j.progress)} %`,
@@ -78,9 +80,9 @@ function renderStep(step, online) {
   $(`${step}-progress`).hidden = s !== "running";
   $(`${step}-progress`).value = j?.progress || 0;
   $(`${step}-run`).hidden = ACTIVE.includes(s);
-  $(`${step}-run`).disabled = !v.exists || (!pose && !v.has_pose);
+  $(`${step}-run`).disabled = !v.exists || (strokes && !v.has_pose);
   // a strokes run never replaces anything: each one adds a stroke set
-  $(`${step}-run`).textContent = !pose ? "Add analysis" : s === "failed" ? "Retry" : s === "done" || (!j && v.has_pose) ? "Re-run" : "Run";
+  $(`${step}-run`).textContent = strokes ? "Add analysis" : s === "failed" ? "Retry" : s === "done" || (!j && step === "pose" && v.has_pose) ? "Re-run" : "Run";
   $(`${step}-cancel`).hidden = s !== "queued" && s !== "running";
   // announce the state, not every percent
   const live = $("pipeline-live");

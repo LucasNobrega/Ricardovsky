@@ -31,6 +31,7 @@
           <video id="video" preload="auto" playsinline disableremoteplayback></video>
           <!-- layers drawn over the picture; sized to the video's content box. The stroke list is the accessible path -->
           <div id="overlay" class="overlay" aria-hidden="true">
+            <canvas id="court"></canvas> <!-- under the skeleton; takes the pointer only while editing the court -->
             <canvas id="pose"></canvas>
             <div id="ov-info" class="ov-info">
               <span id="ov-stroke" class="ov-stroke" hidden></span>
@@ -56,6 +57,7 @@
           <label class="inline"><input type="checkbox" id="overlay-on" checked> Overlay</label>
           <label class="inline"><input type="checkbox" id="skeleton-on" checked> Skeleton</label>
           <label class="inline"><input type="checkbox" id="raw-on"> Raw points</label>
+          <label class="inline"><input type="checkbox" id="court-on" checked> Court</label>
           <output id="clock" aria-live="off">0.00 s · frame 0</output>
         </div>
         <div class="timeline">
@@ -64,6 +66,16 @@
           <input type="range" id="seek" min="0" max="0" step="any" value="0" aria-label="Seek">
         </div>
         <p id="pose-msg" class="hint" role="status" aria-live="polite"></p>
+        <div class="court-bar">
+          <p id="court-msg" class="hint"></p> <!-- not live: it changes with every shot while a panning video plays -->
+          <div id="court-tools" class="court-tools" role="group" aria-label="Court of this shot" hidden>
+            <button type="button" id="court-edit" aria-pressed="false">Edit court</button>
+            <button type="button" id="court-place">Place court</button>
+            <button type="button" id="court-reset">Reset to auto</button>
+            <button type="button" id="court-remove">Remove court</button>
+          </div>
+        </div>
+        <p id="court-hint" class="hint" aria-live="polite"></p>
         <details class="help">
           <summary>Keyboard shortcuts</summary>
           <dl>
@@ -156,9 +168,16 @@
               <button type="button" id="pose-run">Run</button>
               <button type="button" id="pose-cancel" hidden>Cancel</button>
             </span></li>
-          <li class="off"><span class="n" aria-hidden="true">3</span><span class="step-name">Racket</span>
-            <span class="step-state">coming in phase 3 <button type="button" disabled>Run</button></span></li>
-          <li><span class="n" aria-hidden="true">4</span><span class="step-name">Strokes</span>
+          <li><span class="n" aria-hidden="true">3</span><span class="step-name">Court</span>
+            <span class="step-state">
+              <progress id="court-progress" max="1" value="0" aria-label="Court progress" hidden></progress>
+              <span id="court-state"></span>
+              <button type="button" id="court-run">Run</button>
+              <button type="button" id="court-cancel" hidden>Cancel</button>
+            </span></li>
+          <li class="off"><span class="n" aria-hidden="true">4</span><span class="step-name">Racket</span>
+            <span class="step-state">coming in phase 5 <button type="button" disabled>Run</button></span></li>
+          <li><span class="n" aria-hidden="true">5</span><span class="step-name">Strokes</span>
             <span class="step-state">
               <progress id="strokes-progress" max="1" value="0" aria-label="Strokes progress" hidden></progress>
               <span id="strokes-state"></span>

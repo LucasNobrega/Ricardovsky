@@ -34,7 +34,7 @@ def test_layers():
 
     path = toml("[upload]\nmax_mb = 10\n[ui]\nlayers = { raw_points = true }\n[pose]\nconf = 0.3\n")
     cfg = config.read(path, {})
-    assert cfg["upload"]["max_mb"] == 10 and cfg["ui"]["layers"] == {"overlay": True, "skeleton": True, "raw_points": True}
+    assert cfg["upload"]["max_mb"] == 10 and cfg["ui"]["layers"] == {"overlay": True, "skeleton": True, "raw_points": True, "court": True}
     assert config.pose_params(cfg, PoseParams).conf == 0.3
 
     env = {"RICARDOVSKY_UPLOAD_MAX_MB": "20", "RICARDOVSKY_POSE_CONF": "0.4", "RICARDOVSKY_UI_PLAYBACK_RATES": "[0.1, 1]",
