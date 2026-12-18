@@ -152,6 +152,32 @@ def test_strokes_step_adds_an_auto_set():
     assert not db.connect().execute("SELECT 1 FROM stroke_sets WHERE video_id = ?", (VIDEO["a.mp4"],)).fetchone()
 
 
+def test_court_step_keeps_edited_shots():
+    """TLD-0014: the court step stores a shot per camera shot; a re-run replaces the auto ones and keeps the edited."""
+    import cv2
+    import numpy as np
+
+    from tests.test_court import H, W, frame
+    out = cv2.VideoWriter(str(DATA / "b.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 25, (W, H))
+    for i in range(10):
+        out.write(frame(seed=i))
+    for _ in range(5):
+        out.write(np.full((H, W, 3), (60, 120, 200), np.uint8))  # a close-up: no court
+    out.release()
+    j = run_with(worker.court, queue("b.mp4", "court"), "court")
+    assert (j["status"], j["message"]) == ("done", "court in 1/2 shots"), j
+
+    def shots():
+        return [tuple(r) for r in db.connect().execute("SELECT start_frame, end_frame, keypoints IS NOT NULL, edited FROM court_shots"
+                                                       " WHERE video_id = ? ORDER BY start_frame", (VIDEO["b.mp4"],))]
+    assert shots() == [(0, 10, 1, 0), (10, 15, 0, 0)]
+    with db.connect() as con:  # the owner removes the court of the first shot
+        con.execute("UPDATE court_shots SET keypoints = NULL, edited = 1 WHERE video_id = ? AND start_frame = 0", (VIDEO["b.mp4"],))
+    j = run_with(worker.court, queue("b.mp4", "court"), "court")
+    assert j["message"] == "court in 1/2 shots, 1 edited kept" and shots() == [(0, 10, 0, 1), (10, 15, 0, 0)], (j, shots())
+    (DATA / "b.mp4").unlink()
+
+
 def test_ctrl_c_fails_the_job():
     def interrupted(filename, progress):
         raise KeyboardInterrupt
