@@ -1,6 +1,6 @@
 # TLD-0014: Court geometry (court per camera shot, overlay, hand corrections)
 
-**Status:** Approved · **Date:** 2026-12-18 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-18 · **PR:** —
 
 ## Goal
 
@@ -79,13 +79,13 @@ flowchart LR
 
 ## Acceptance criteria
 
-- [ ] Synthetic test: a court drawn with a known homography on a noisy frame is found, every keypoint within 3 px; a frame without a court gives none; a clip with a pan and a cut gives three shots at the right frames.
-- [ ] Migration 5 on a v4 DB keeps every job and accepts `court`; the court table cascades with its video.
-- [ ] API tests: the court of a video; an edit with 4 pinned points reproduces them exactly and moves the others consistently; place, remove, reset; bad bodies → 422.
-- [ ] Worker test: the court step on a synthetic video stores its shots; a re-run keeps an edited shot.
-- [ ] On the owner's videos: share of shots and of frames with a court, and the fit scores, as numbers in the PR.
-- [ ] Labelling page, checked once in the browser: the Court layer, its shot line, drag-and-refit, place, remove, reset, the Court step.
-- [ ] `docs/architecture.md`, `docs/roadmap.md`, README. CI green.
+- [x] Synthetic test: a court drawn with a known homography on a noisy frame is found, every keypoint within 3 px; a frame without a court gives none; a clip with a pan and a cut gives three shots at the right frames.
+- [x] Migration 5 on a v4 DB keeps every job and accepts `court`; the court table cascades with its video.
+- [x] API tests: the court of a video; an edit with 4 pinned points reproduces them exactly and moves the others consistently; place, remove, reset; bad bodies → 422.
+- [x] Worker test: the court step on a synthetic video stores its shots; a re-run keeps an edited shot.
+- [x] On the owner's videos: share of shots and of frames with a court, and the fit scores, as numbers in the PR.
+- [x] Labelling page, checked once in the browser: the Court layer, its shot line, drag-and-refit, place, remove, reset, the Court step.
+- [x] `docs/architecture.md`, `docs/roadmap.md`, README. CI green.
 
 ## Rollout and rollback
 
@@ -93,10 +93,10 @@ Migration 5 rebuilds `jobs` and adds a table: back up `data/ricardovsky.db`, dep
 
 ## Tasks
 
-- [ ] A: court model, engine (cuts, white lines, Hough, fit), synthetic tests.
-- [ ] B: migration 5, worker step, API, tests.
-- [ ] C: Pipeline step, Court layer, editing.
-- [ ] D: numbers on the owner's videos, docs, review, PR.
+- [x] A: court model, engine (cuts, white lines, Hough, fit), synthetic tests.
+- [x] B: migration 5, worker step, API, tests.
+- [x] C: Pipeline step, Court layer, editing.
+- [x] D: numbers on the owner's videos, docs, review, PR.
 
 ## Skills
 
