@@ -19,8 +19,9 @@ class CourtParams:
     bright: int = 150  # line pixel: at least this bright (0-255),
     contrast: int = 20  # and this much brighter than the pixels a line-width away on both sides
     max_lines: int = 8  # the longest image lines kept per direction
-    min_score: float = 0.6  # a fit is a court when this share of its projected lines (in the frame) lies on line pixels,
-    min_length: float = 1.5  # and the lines on line pixels add up to this many frame widths
+    min_score: float = 0.75  # a fit is a court when this share of its projected lines (in the frame) lies on line pixels
+    # (0.6 let wrong courts through on a low handheld camera, scored 0.6-0.7; right ones score 0.85-0.95)
+    min_length: float = 1.5  # and when the lines on line pixels add up to this many frame widths
     samples: int = 40  # points per model line when scoring
 
 
