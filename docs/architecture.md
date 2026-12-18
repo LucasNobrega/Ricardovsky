@@ -27,11 +27,11 @@ flowchart LR
 
 | File | Responsibility |
 |---|---|
-| `app/main.py` | FastAPI app: serves the two pages, health/info, video, upload, job and stroke endpoints; maps `IntegrityError` to `422` |
+| `app/main.py` | FastAPI app: serves the two pages, health/info, video, upload, job and stroke endpoints; maps `IntegrityError` to `422`; on startup deletes `.upload-*.part` left by a restart mid-upload |
 | `app/db.py` | `connect()` (foreign keys on, WAL, 5 s busy timeout), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version`, the heartbeat path; stdlib only, so the worker imports it too |
 | `app/schema.sql`, `app/schema-2-jobs.sql` | migration steps 1 (players, videos, strokes) and 2 (jobs): tables, `CHECK` constraints, indexes |
-| `app/static/index.html`, `home.js` | Home page: intro, totals per stroke type, video table with a "Label" link per video |
-| `app/static/label.html`, `label.js` | Labelling page: video switcher, player with frame stepping and timeline, stroke labelling, details form |
+| `app/static/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, 1 GB checked first), video table with a Pose column and a "Label" link per video |
+| `app/static/label.html`, `label.js` | Labelling page: video switcher, player with frame stepping and timeline, skeleton overlay, stroke labelling, details form, Pipeline panel (Run / Cancel / progress, polls only while a job is active) |
 | `app/static/common.js`, `style.css` | shared by both pages: health check, `api()` fetch helper, stroke types, date format; one stylesheet |
 | `track.py` | pose detection + tracking, near-player stitching, smoothing, keypoints JSON (contract v1); `run()` is the one pose run, called by its CLI (`make pose`) and by the worker; optional overlay render |
 | `worker.py` | pipeline worker: claims queued jobs, runs the step, writes progress and the result, honours Cancel, recovers after a crash |

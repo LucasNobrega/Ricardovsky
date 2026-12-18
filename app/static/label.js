@@ -48,6 +48,7 @@ function select(v) {
   loadStrokes();
   loadPose();
   poseJob = null; // nor the previous video's pipeline state
+  $("pose-run").hidden = $("pose-cancel").hidden = true; // until this video's jobs answer
   say($("pose-state"), "loading…");
   say($("pipeline-msg"), "");
   loadJobs();
@@ -535,7 +536,7 @@ async function jobAction(e, what, path, body) {
   await loadJobs();
 }
 $("pose-run").onclick = (e) => jobAction(e, "start body pose", `/api/videos/${current.id}/jobs`, { step: "pose" });
-$("pose-cancel").onclick = (e) => jobAction(e, "cancel", `/api/jobs/${poseJob.id}/cancel`);
+$("pose-cancel").onclick = (e) => poseJob && jobAction(e, "cancel", `/api/jobs/${poseJob.id}/cancel`);
 
 // --- keyboard ---
 const isTyping = (el) => el.matches("textarea, select, input:not([type=range], [type=radio], [type=checkbox])");

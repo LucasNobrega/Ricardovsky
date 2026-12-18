@@ -1,5 +1,6 @@
 """Ricardovsky web app: Home and Labelling pages (TLD-0005), health check, the video/stroke API (TLD-0002), pose files (TLD-0006),
 video upload and pipeline jobs (TLD-0007; worker.py runs the jobs on the host)."""
+import errno
 import logging
 import os
 import secrets
@@ -28,6 +29,8 @@ log = logging.getLogger("uvicorn.error")
 @asynccontextmanager
 async def lifespan(_):
     db.migrate()  # a failing step raises: the app refuses to start
+    for p in db.DATA.glob(".upload-*.part"):  # left by a restart mid-upload: up to 1 GB each, hidden
+        p.unlink(missing_ok=True)
     yield
 
 
@@ -126,12 +129,12 @@ def add_video(con, filename, meta):
 @app.put("/api/videos/upload/{filename:path}", status_code=201)
 async def upload_video(filename: str, request: Request):
     """Raw request body (no multipart) streamed to data/.upload-*.part, then linked to data/<filename> and probed."""
-    if os.path.basename(filename) != filename or filename.startswith(".") or Path(filename).suffix.lower() not in VIDEO_SUFFIXES:
-        raise HTTPException(422, "the name must be a plain file name ending in .mp4, .webm or .mov")
+    if (os.path.basename(filename) != filename or filename.startswith(".") or "\x00" in filename
+            or len(filename.encode()) > 255 or Path(filename).suffix.lower() not in VIDEO_SUFFIXES):
+        raise HTTPException(422, "the name must be a plain file name (at most 255 bytes) ending in .mp4, .webm or .mov")
     dest = db.DATA / filename
-    with db.session() as con:
-        known = con.execute("SELECT 1 FROM videos WHERE filename = ?", (filename,)).fetchone()
-    if known or dest.exists():
+    # a row whose file is gone ("Missing" on Home) may be uploaded again: that restores the file
+    if dest.exists():
         raise HTTPException(409, f"{filename} is already in data/")
     too_big = HTTPException(413, f"the upload limit is {MAX_UPLOAD_BYTES >> 30} GB")
     if int(request.headers.get("content-length") or 0) > MAX_UPLOAD_BYTES:
@@ -145,10 +148,13 @@ async def upload_video(filename: str, request: Request):
                 if size > MAX_UPLOAD_BYTES:  # a chunked body has no Content-Length: count while streaming
                     raise too_big
                 await f.write(chunk)
-        try:
-            os.link(part, dest)  # unlike os.replace, never overwrites a file that appeared meanwhile
-        except FileExistsError:
-            raise HTTPException(409, f"{filename} is already in data/") from None
+        os.link(part, dest)  # unlike os.replace, never overwrites a file that appeared meanwhile
+    except FileExistsError:
+        raise HTTPException(409, f"{filename} is already in data/") from None
+    except OSError as e:
+        if e.errno == errno.ENOSPC:  # the disk is 90 % full and uploads go up to 1 GB
+            raise HTTPException(507, "the disk is full: free space in data/ and upload again") from None
+        raise
     finally:
         part.unlink(missing_ok=True)  # also on 413 and on a dropped connection
     meta = await anyio.to_thread.run_sync(probe, dest)

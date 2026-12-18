@@ -60,9 +60,11 @@ def test_startup_recovery():
     j1, j2 = queue("a.mp4"), queue("b.mp4")
     worker.claim(), worker.claim()  # a dead worker's jobs: one running, one being cancelled
     api_cancel(j2)
+    (POSES / "dead.mp4.json.part").write_text("{")  # a killed worker's half-written file
     worker.recover()
     assert (job(j1)["status"], job(j1)["message"]) == ("failed", "worker restarted") and job(j1)["finished_at"]
     assert job(j2)["status"] == "cancelled" and job(j2)["finished_at"]
+    assert not list(POSES.glob("*.part"))
 
 
 def fake_pose(filename, progress, frames=10, cancel_at=None, fail_at=None):

@@ -12,6 +12,7 @@ import fcntl
 import json
 import os
 import signal
+import sqlite3
 import sys
 import threading
 import time
@@ -46,6 +47,8 @@ def recover():
     """Jobs a dead worker left behind (lock() makes sure no other worker is running them)."""
     sql(f"UPDATE jobs SET status = 'failed', message = 'worker restarted', finished_at = {NOW} WHERE status = 'running'")
     sql(f"UPDATE jobs SET status = 'cancelled', finished_at = {NOW} WHERE status = 'cancelling'")
+    for p in (db.DATA / "poses").glob("*.json.part"):  # a killed worker's half-written file
+        p.unlink(missing_ok=True)
 
 
 def claim():
@@ -162,17 +165,21 @@ def main():
     print(f"worker: waiting for jobs in {db.DB} (Ctrl-C stops)", flush=True)
     try:
         while True:
-            job = claim()
-            if job:
-                run_job(job)
-            else:
+            try:
+                job = claim()
+                if job:
+                    run_job(job)
+                else:
+                    time.sleep(1)
+            except sqlite3.OperationalError as e:  # e.g. "database is locked" past the busy timeout: retry
+                print(f"worker: {e}; retrying", flush=True)
                 time.sleep(1)
     except KeyboardInterrupt:
         print("worker: stopped")
     finally:
         stop.set()
         beat.join()
-        db.HEARTBEAT.unlink(missing_ok=True)  # offline at once, not 10 s later
+        os.utime(db.HEARTBEAT, (0, 0))  # offline at once; the file stays, so the lock is never on a deleted file
         held.close()
 
 

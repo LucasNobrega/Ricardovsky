@@ -214,10 +214,17 @@ def check_upload(c):
 
     r = c.put("/api/videos/upload/uploaded.mp4", content=clip)
     assert r.status_code == 409 and "already" in r.json()["detail"], r.text
-    for bad in ("clip.avi", "clip", ".hidden.mp4", "..%2Fescape.mp4", "sub%2Fclip.mp4", "%2Ftmp%2Fclip.mp4"):
+    for bad in ("clip.avi", "clip", ".hidden.mp4", "..%2Fescape.mp4", "sub%2Fclip.mp4", "%2Ftmp%2Fclip.mp4",
+                "a%00.mp4", "x" * 252 + ".mp4"):  # NUL and > 255 bytes were 500s
         r = c.put(f"/api/videos/upload/{bad}", content=clip)
         assert r.status_code == 422 and "plain file name" in r.json()["detail"], (bad, r.text)
     assert not (DATA.parent / "escape.mp4").exists() and not (DATA / "sub").exists()
+
+    # the file of a known row went missing ("Missing" on Home): uploading it again restores it, same row
+    vid = v["id"]
+    (DATA / "uploaded.mp4").unlink()
+    r = c.put("/api/videos/upload/uploaded.mp4", content=clip)
+    assert r.status_code == 201 and r.json()["id"] == vid and r.json()["exists"], r.text
 
     r = c.put("/api/videos/upload/notes.mp4", content=b"not a video")  # right suffix, unreadable: removed again
     assert r.status_code == 422 and "can't read" in r.json()["detail"], r.text
