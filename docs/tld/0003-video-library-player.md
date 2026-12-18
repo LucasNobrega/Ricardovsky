@@ -2,6 +2,8 @@
 
 **Status:** Implemented · **Date:** 2026-12-17 · **PR:** #6
 
+> Superseded in part by [TLD-0005](0005-home-and-labelling-pages.md): the library moved to the Home page, the selection from `#video=<id>` to `/label?video=<id>`, and the `<800px` layout was removed (desktop only).
+
 ## Goal
 
 Let the user pick one of the local videos in `data/` from the UI, watch it frame by frame, and edit its details (player, hand, date, tournament). Roadmap: phase 4 (web app). It replaces the prototype's disabled "Upload" panel and the viewer placeholder.

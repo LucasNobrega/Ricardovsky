@@ -1,93 +1,44 @@
 "use strict";
-const $ = (id) => document.getElementById(id);
+// Labelling page (TLD-0004, TLD-0005); common.js loads first.
 const video = $("video");
 let videos = [];
 let current = null; // the selected video object from GET /api/videos
 
-// --- server status (unchanged from the prototype) ---
-async function checkHealth() {
-  const status = document.querySelector(".status"), text = $("status-text");
-  try {
-    const r = await fetch("/api/health", { cache: "no-store" });
-    const ok = r.ok && (await r.json()).status === "ok";
-    status.dataset.state = ok ? "ok" : "down";
-    text.textContent = ok ? "Server online" : "Server error";
-  } catch {
-    status.dataset.state = "down";
-    text.textContent = "Server offline";
-  }
-}
-checkHealth();
-setInterval(checkHealth, 10000);
-fetch("/api/info").then((r) => r.json())
-  .then((i) => ($("version").textContent = `${i.name} v${i.version} (${i.phase})`))
-  .catch(() => {});
-
-// --- API ---
-async function api(method, path, body) {
-  const r = await fetch(path, {
-    method,
-    headers: body ? { "Content-Type": "application/json" } : {},
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (!r.ok) {
-    let msg = r.statusText;
-    try {
-      const d = (await r.json()).detail;
-      msg = Array.isArray(d) ? d.map((x) => x.msg).join("; ") : String(d);
-    } catch {}
-    throw new Error(`${msg} (${r.status})`);
-  }
-  return r.status === 204 ? null : r.json();
-}
-
-function say(el, text, error = false) {
-  el.textContent = text;
-  el.classList.toggle("error", error);
-}
-
-// --- library ---
+// --- video switcher, selection in ?video=<id> ---
 async function loadVideos() {
   try {
     videos = await api("GET", "/api/videos");
   } catch (e) {
-    say($("library-msg"), `Could not load videos: ${e.message}`, true);
-    return;
+    return showPlayer(false, `Could not load videos: ${e.message}`);
   }
-  say($("library-msg"), videos.length ? "" : "No videos yet. Drop a video into data/ and reload.");
+  if (!videos.length) showPlayer(false, "No videos yet. Drop a video into data/ and reload.");
   $("players").replaceChildren(...[...new Set(videos.map((v) => v.player).filter(Boolean))]
     .map((name) => Object.assign(document.createElement("option"), { value: name })));
   current = videos.find((v) => v.id === current?.id) || null;
-  renderLibrary();
-  selectFromHash();
+  const pickOne = new Option("Pick a video…", "");
+  pickOne.disabled = true;
+  $("video-select").replaceChildren(pickOne, ...videos.map((v) => new Option(v.exists ? v.filename : `${v.filename} (missing)`, v.id)));
+  $("video-select").value = current?.id ?? "";
+  selectFromUrl();
 }
 
-function renderLibrary() {
-  $("library-list").replaceChildren(...videos.map((v) => {
-    const a = document.createElement("a");
-    a.href = `#video=${v.id}`;
-    if (current && v.id === current.id) a.setAttribute("aria-current", "true");
-    const strokes = `${v.stroke_count} stroke${v.stroke_count === 1 ? "" : "s"}`;
-    a.innerHTML = `<span class="name"></span><span class="meta"></span>`;
-    a.querySelector(".name").textContent = v.filename;
-    a.querySelector(".meta").textContent = `${v.player || "No player"} · ${strokes}`;
-    if (!v.exists) a.insertAdjacentHTML("beforeend", ' <span class="badge">Missing</span>');
-    const li = document.createElement("li");
-    li.append(a);
-    return li;
-  }));
-}
-
-function selectFromHash() {
-  const id = Number(new URLSearchParams(location.hash.slice(1)).get("video"));
-  const v = videos.find((x) => x.id === id);
+function selectFromUrl() {
+  const id = new URLSearchParams(location.search).get("video");
+  const v = videos.find((x) => x.id === Number(id));
   if (v && v.id !== current?.id) select(v);
+  if (!v && id && videos.length) showPlayer(false, `There is no video ${id}. Pick one from the Video menu.`);
 }
-window.addEventListener("hashchange", selectFromHash);
+window.addEventListener("popstate", selectFromUrl);
+$("video-select").onchange = (e) => {
+  e.target.blur(); // a focused <select> eats the shortcuts and turns ←/→ into video switches
+  // the first pick on a bare /label replaces it, so Back never lands on "/label" with a video still shown
+  history[location.search.includes("video=") ? "pushState" : "replaceState"](null, "", `?video=${e.target.value}`);
+  selectFromUrl();
+};
 
 function select(v) {
   current = v;
-  renderLibrary();
+  $("video-select").value = v.id;
   fillMeta();
   selectedId = null;
   strokes = []; // no stale overlay from the previous video while its strokes load
@@ -216,7 +167,7 @@ function fillMeta() {
   $("details-box").open = !current.player; // out of the way once filled in
   $("m-player").value = current.player || "";
   $("m-hand").value = current.hand || "";
-  $("m-date").value = current.played_on?.split("-").reverse().join("/") || ""; // ISO → dd/mm/yyyy
+  $("m-date").value = dmy(current.played_on);
   $("m-date").removeAttribute("aria-invalid");
   $("m-tournament").value = current.tournament || "";
   say($("meta-msg"), "");
@@ -248,7 +199,7 @@ $("meta").onsubmit = async (e) => {
   };
   try {
     await api("PATCH", `/api/videos/${current.id}`, body);
-    await loadVideos(); // refresh the player list and the library
+    await loadVideos(); // refresh the player list
     say($("meta-msg"), "Details saved.");
   } catch (err) {
     say($("meta-msg"), `Not saved: ${err.message}`, true); // the inputs keep what the user typed
@@ -256,12 +207,6 @@ $("meta").onsubmit = async (e) => {
 };
 
 // --- strokes (TLD-0004) ---
-const TYPES = [ // [API value, label, short label on the timeline]
-  ["serve", "Serve", "S"], ["forehand", "Forehand", "FH"], ["backhand", "Backhand", "BH"],
-  ["forehand_volley", "FH volley", "FV"], ["backhand_volley", "BH volley", "BV"],
-  ["overhead", "Overhead", "OH"], ["other", "Other", "O"],
-];
-const typeInfo = (type) => TYPES.find((x) => x[0] === type) || [type, type, "?"];
 const fmt = (t) => `${t.toFixed(2)} s`;
 let strokes = [];
 let selectedId = null; // stroke highlighted in the list and looped
@@ -339,8 +284,6 @@ async function loadStrokes() {
     say($("stroke-msg"), `Could not load strokes: ${e.message}`, true);
   }
   if (v !== current) return; // another video was selected meanwhile
-  v.stroke_count = strokes.length;
-  renderLibrary();
   renderStrokes();
 }
 

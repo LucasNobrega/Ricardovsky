@@ -30,6 +30,11 @@ def test_api():
         assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) == 1
         assert c.get("/api/videos").json() == []
 
+        # the two pages (TLD-0005)
+        for page, marker in [("/", 'src="/static/home.js"'), ("/label", 'src="/static/label.js"')]:
+            r = c.get(page)
+            assert r.status_code == 200 and r.headers["content-type"].startswith("text/html") and marker in r.text, page
+
         # dropping a video in makes it appear with its metadata
         make_clip(DATA / "test-clip.mp4")
         (DATA / "notes.txt").write_text("not a video")

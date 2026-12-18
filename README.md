@@ -39,7 +39,7 @@ make venv-app  # once: .venv-app for the web app tests (opencv-python-headless c
 make test      # ruff + test_api.py + test_track.py, as CI does
 ```
 
-Open http://localhost:8000, pick a video from the list, and label strokes in the panel beside it ([TLD-0003](docs/tld/0003-video-library-player.md), [TLD-0004](docs/tld/0004-stroke-labeling.md)): pause, step with `,` / `.`, press `Q` at the start, `W` at contact, `E` at the end, a number `1`–`7` for the type, then `Enter`. All shortcuts are under "Keyboard shortcuts" on the page.
+Open http://localhost:8000: **Home** lists the videos with their labelling progress and stroke totals; **Label** on a row opens the **Labelling** page (`/label?video=<id>`), where a menu in the nav bar switches video ([TLD-0003](docs/tld/0003-video-library-player.md), [TLD-0004](docs/tld/0004-stroke-labeling.md), [TLD-0005](docs/tld/0005-home-and-labelling-pages.md)). Label strokes in the panel beside the video: pause, step with `,` / `.`, press `Q` at the start, `W` at contact, `E` at the end, a number `1`–`7` for the type, then `Enter`. All shortcuts are under "Keyboard shortcuts" on the page.
 
 ## CI/CD
 
