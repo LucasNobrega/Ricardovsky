@@ -1,6 +1,6 @@
 # TLD-0009: Architecture and code structure
 
-**Status:** Draft · **Date:** 2026-12-18 · **PR:** —
+**Status:** Approved · **Date:** 2026-12-18 · **PR:** —
 
 ## Goal
 
@@ -135,9 +135,9 @@ The Dockerfile copies `backend/ shared/ frontend/`, never `engines/` or `worker/
 - **Path breakage** in the Dockerfile, compose, CI, Makefile and README. Each step updates them in the same PR. CI's `web` job (build + healthcheck + smoke) catches the image side.
 - **History.** Use `git mv` per file, in a commit with no other edits, so `git log --follow` and blame keep working. Old TLDs keep their old paths as history. `docs/architecture.md` is updated at every step.
 - **The pose output must not change.** Step 5 diffs `contract()` JSON from the old `track.py` and from `python -m worker pose` on the same clip (ignoring `params.commit`), locally on the owner's footage, numbers only in the PR.
-- Open: are the names `frontend/ backend/ engines/ worker/ shared/` right? (Alternatives: `web/`, `core/`. Proposal: keep these, since they name the role.)
-- Open: should step 7 (splitting `label.js` into ES modules) be done now or skipped? (Proposal: do it, since TLD-0007 grows the page further.)
-- Open: should the `engine` CI job drop the CPU torch install, now that `stitch`/`smooth`/`contract` tests no longer need it? It would need its own short pin list. (Proposal: not now.)
+- Decided (owner approved the proposals): keep the names `frontend/ backend/ engines/ worker/ shared/`.
+- Decided: do step 7 (split `label.js` into ES modules).
+- Decided: the `engine` CI job keeps its CPU torch install for now.
 
 ## Acceptance criteria
 
@@ -155,7 +155,7 @@ Each step is its own PR, stacked, and can be reverted alone. Nothing touches `da
 
 ## Tasks
 
-Each step is behaviour-preserving, has its own branch and PR stacked on the previous one, and starts after TLD-0007 is merged.
+Each step is behaviour-preserving and has its own branch and PR, stacked on the previous one. The owner asked to start before TLD-0007 merges, so step 1 stacks on TLD-0007's final branch (`pipeline-ui`, with its review fixes in). Nothing else edits these files meanwhile. One agent does the steps in order.
 
 - [ ] **1: `tests/`.** `git mv` the tests, run them with `python -m tests.<name>`, and update the Makefile and CI.
 - [ ] **2: `shared/`.** Move `db.py` and `schema.sql`. Add `files.py` (the `data/` root and layout, `write_atomic`). Point `main.py` and `worker.py` at it. Move `worker.py` to `worker/__main__.py`.

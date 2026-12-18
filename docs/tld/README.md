@@ -10,5 +10,5 @@
 | [0006](0006-body-skeleton-overlay.md) | Body skeleton overlay | Approved | — |
 | [0007](0007-video-pipeline-runs.md) | Video upload and pipeline runs | Approved | — |
 | [0008](0008-application-configuration.md) | Application configuration | Draft | — |
-| [0009](0009-architecture-and-code-structure.md) | Architecture and code structure | Draft | — |
+| [0009](0009-architecture-and-code-structure.md) | Architecture and code structure | Approved | — |
 | [0010](0010-automatic-stroke-classification.md) | Automatic stroke detection and classification (evaluation) | Draft | — |
