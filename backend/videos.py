@@ -166,3 +166,14 @@ def video_pose(vid: int):
     if not path.is_relative_to(poses) or not path.is_file():  # the filename comes from the DB: never leave poses/
         raise HTTPException(404, f"no pose yet: make pose VIDEO=data/{name}")
     return FileResponse(path, media_type="application/json")
+
+
+@router.get("/api/videos/{vid}/objects")
+def video_objects(vid: int):
+    """The ball (and later racket) file the objects step wrote for this video (TLD-0011)."""
+    with db.session() as con:
+        name = get_video(con, vid)["filename"]
+    path = files.objects_path(name).resolve()
+    if not path.is_relative_to(files.OBJECTS.resolve()) or not path.is_file():  # never leave objects/
+        raise HTTPException(404, "no ball track yet: run Ball and racket in the Pipeline panel")
+    return FileResponse(path, media_type="application/json")

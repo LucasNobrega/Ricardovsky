@@ -10,6 +10,7 @@ from shared import db, files
 
 JOB_SQL = "SELECT id, video_id, step, status, progress, message, created_at, started_at, finished_at FROM jobs"
 WORKER_TIMEOUT_S = 10  # the worker touches files.HEARTBEAT every 2 s
+NEEDS_POSE = {"objects"}  # steps that read the pose file (the strokes step fails in the worker instead, TLD-0012)
 router = APIRouter()
 
 
@@ -27,7 +28,9 @@ def get_job(con, jid):
 @router.post("/api/videos/{vid}/jobs", status_code=201)
 def create_job(vid: int, body: JobCreate):
     with db.session() as con:
-        get_video(con, vid)
+        video = get_video(con, vid)
+        if body.step in NEEDS_POSE and not files.pose_path(video["filename"]).is_file():
+            raise HTTPException(409, f"{body.step} needs the body pose: run Body pose first")
         try:
             cur = con.execute("INSERT INTO jobs (video_id, step) VALUES (?, ?)", (vid, body.step))
         except sqlite3.IntegrityError as e:

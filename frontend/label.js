@@ -2,6 +2,7 @@
 // skeleton.js, strokes.js and pipeline.js read the selected video and the player from here.
 import { $, api, CONFIG, dmy, say, TYPES, typeInfo } from "./common.js";
 import { drawCourt, loadCourt } from "./court.js";
+import { drawObjects, loadObjects } from "./objects.js";
 import { openPipeline } from "./pipeline.js";
 import { drawPose, loadPose } from "./skeleton.js";
 import { clearStrokes, fmt, loadStrokes, mark, renderStrokes, resetMarks, saveStroke, selectedId, setType, strokes } from "./strokes.js";
@@ -53,6 +54,7 @@ function select(v) {
   loadStrokes();
   loadPose();
   loadCourt();
+  loadObjects();
   openPipeline(); // nor the previous video's pipeline state either
   video.pause();
   if (!v.exists) {
@@ -138,12 +140,13 @@ function fitOverlay() { // #overlay = the picture's box inside <video> (object-f
   const W = video.clientWidth, H = video.clientHeight, vw = video.videoWidth || W, vh = video.videoHeight || H;
   const k = Math.min(W / vw, H / vh), w = vw * k, h = vh * k;
   Object.assign($("overlay").style, { left: `${(W - w) / 2}px`, top: `${(H - h) / 2}px`, width: `${w}px`, height: `${h}px` });
-  for (const c of [$("pose"), $("court")]) { // device pixels, so lines stay sharp on HiDPI screens
+  for (const c of [$("pose"), $("court"), $("objects")]) { // device pixels, so lines stay sharp on HiDPI screens
     c.width = Math.round(w * devicePixelRatio);
     c.height = Math.round(h * devicePixelRatio);
   }
   drawPose();
   drawCourt();
+  drawObjects();
 }
 new ResizeObserver(fitOverlay).observe(video);
 video.addEventListener("loadedmetadata", fitOverlay);
@@ -163,10 +166,11 @@ export function renderOverlay(f = shownFrame) {
   $("ov-contact").hidden = !strokes.some((x) => x.contact_s !== null && f >= frameOf(x.contact_s) && f < frameOf(x.contact_s) + n);
   drawPose();
   drawCourt();
+  drawObjects();
 }
 // layer toggles, kept across reloads; [checkbox, localStorage key, first-visit default from [ui] layers]
 const LAYERS = CONFIG.ui.layers;
-for (const [id, key, on] of [["overlay-on", "overlay", LAYERS.overlay], ["skeleton-on", "skeleton", LAYERS.skeleton], ["raw-on", "rawPoints", LAYERS.raw_points], ["court-on", "court", LAYERS.court]]) {
+for (const [id, key, on] of [["overlay-on", "overlay", LAYERS.overlay], ["skeleton-on", "skeleton", LAYERS.skeleton], ["raw-on", "rawPoints", LAYERS.raw_points], ["court-on", "court", LAYERS.court], ["ball-on", "ball", LAYERS.ball]]) {
   $(id).checked = (localStorage.getItem(key) ?? (on ? "1" : "0")) === "1";
   $(id).onchange = (e) => { localStorage.setItem(key, e.target.checked ? "1" : "0"); renderOverlay(); };
 }

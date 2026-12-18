@@ -12,7 +12,7 @@
 | [0008](0008-application-configuration.md) | Application configuration | Implemented | [#12](https://github.com/LucasNobrega/Ricardovsky/pull/12) |
 | [0009](0009-architecture-and-code-structure.md) | Architecture and code structure | Implemented | [#10](https://github.com/LucasNobrega/Ricardovsky/pull/10) |
 | [0010](0010-automatic-stroke-classification.md) | Automatic stroke detection and classification (evaluation) | Implemented | [#13](https://github.com/LucasNobrega/Ricardovsky/pull/13) |
-| [0011](0011-ball-and-racket-tracking.md) | Ball and racket tracking | Draft | — |
+| [0011](0011-ball-and-racket-tracking.md) | Ball and racket tracking | Approved (ball in review) | #25 |
 | [0012](0012-stroke-sets.md) | Stroke sets (several per video) | Implemented | [#14](https://github.com/LucasNobrega/Ricardovsky/pull/14) |
 | [0013](0013-managed-worker.md) | Managed worker (started by deploy, location in the settings) | Implemented (phase 1) | [#16](https://github.com/LucasNobrega/Ricardovsky/pull/16) |
 | [0014](0014-court-geometry.md) | Court geometry (court per camera shot, overlay, hand corrections) | Implemented | [#21](https://github.com/LucasNobrega/Ricardovsky/pull/21) |

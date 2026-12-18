@@ -31,7 +31,7 @@ from engines.pose.params import PoseParams
 from shared import config, db, files
 
 NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
-SCHEMA_VERSION = 5  # court shots and the court step (TLD-0014)
+SCHEMA_VERSION = 6  # the objects step (TLD-0011)
 PROGRESS_EVERY_S = 1.0
 HEARTBEAT_EVERY_S = 2.0
 PARAMS = PoseParams()  # main() and pose_once() set it from ricardovsky.toml (+ flags)
@@ -55,7 +55,7 @@ def recover():
     """Jobs a dead worker left behind (lock() makes sure no other worker is running them)."""
     sql(f"UPDATE jobs SET status = 'failed', message = 'worker restarted', finished_at = {NOW} WHERE status = 'running'")
     sql(f"UPDATE jobs SET status = 'cancelled', finished_at = {NOW} WHERE status = 'cancelling'")
-    for p in files.POSES.glob("*.json.part"):  # a killed worker's half-written file
+    for p in [*files.POSES.glob("*.json.part"), *files.OBJECTS.glob("*.json.part")]:  # a killed worker's half-written file
         p.unlink(missing_ok=True)
 
 
@@ -153,7 +153,50 @@ def court(filename, progress):
     return f"court in {found}/{len(doc['shots'])} shots" + (f", {len(kept)} edited kept" if kept else "")
 
 
-STEPS = {"pose": pose, "strokes": strokes, "court": court}  # step name (jobs.step CHECK) -> fn(filename, progress) -> summary message
+def objects(filename, progress):
+    """The ball (TLD-0011): detected on every frame, cleaned into flights, bounces placed on the court."""
+    import subprocess
+    from dataclasses import asdict
+
+    from engines.objects import ball
+    from engines.objects.track import TrackParams, clean, pick, to_court
+    from shared import court as model
+
+    video = files.video_path(filename)
+    if not video.is_file():
+        raise FileNotFoundError(f"{filename} is no longer in data/")
+    if not files.pose_path(filename).is_file():
+        raise FileNotFoundError("no pose file yet: run Body pose first")
+    weights = ball.fetch(files.DATA / "models" / "racketvision_balltrack.weights.pt")
+    shots = [(s, e, kp and json.loads(kp)) for s, e, kp in sql(
+        "SELECT start_frame, end_frame, keypoints FROM court_shots s JOIN videos v ON v.id = s.video_id"
+        " WHERE v.filename = ? ORDER BY start_frame", filename)]
+    dets, frames, fps, (width, height) = ball.detect(video, weights, cuts=[s for s, _, _ in shots], progress=progress)
+    params = TrackParams()
+    dets = pick(dets, fps, width, params)  # {frame: (x, y, conf)}
+    pose = json.loads(files.pose_path(filename).read_text())["smooth"]
+    court_of = {f: kp for s, e, kp in shots if kp for f in range(s, e)}
+    track, filled, events, dropped = clean(
+        {f: d[:2] for f, d in dets.items()}, frames, fps, width, cuts=[s for s, _, _ in shots], params=params, pose=pose,
+        ground=lambda f, xy: to_court(xy, court_of[f], model.METRES) if f in court_of else None,
+        court=(model.DOUBLES, model.HALF_LENGTH))
+    fill = set(filled)  # a filled frame may hold a dropped detection: its conf is not the ball's
+    commit = subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True,
+                            cwd=Path(__file__).parent).stdout.strip() or None
+    doc = {"version": 1, "video": filename, "fps": fps, "frames": frames, "width": width, "height": height,
+           "ball": [None if p is None else [round(p[0], 1), round(p[1], 1), None if f in fill else dets[f][2]]
+                    for f, p in enumerate(track)],
+           "ball_fill": filled, "events": [{"frame": f, "kind": k, "court": m} for f, k, m in events],
+           "params": {"ball_model": ball.URL, "ball_sha256": ball.SHA256, **asdict(params), "commit": commit}}
+    out = files.objects_path(filename)
+    out.parent.mkdir(exist_ok=True)
+    files.write_atomic(out, json.dumps(doc), lambda: progress(1.0))  # last chance to cancel: the previous file stays
+    seen = sum(p is not None for p in track) - len(filled)
+    return (f"ball in {seen + len(filled)}/{frames} frames ({len(filled)} filled, {len(dropped)} dropped), "
+            f"{sum(k == 'bounce' for _, k, _ in events)} bounces")
+
+
+STEPS = {"pose": pose, "strokes": strokes, "court": court, "objects": objects}  # step name (jobs.step CHECK) -> fn(filename, progress) -> summary message
 
 
 def finish(job_id, status, message):

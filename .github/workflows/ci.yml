@@ -32,6 +32,7 @@ jobs:
       - run: python -m tests.test_worker
       - run: python -m tests.test_strokes
       - run: python -m tests.test_court
+      - run: python -m tests.test_objects
 
   # separate env: ultralytics pulls opencv-python, the app opencv-python-headless (both own cv2/)
   api:
