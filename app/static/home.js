@@ -12,8 +12,8 @@ function row(v) {
   // ponytail: one request per video; fold the latest pose job into GET /api/videos if the library grows past a few dozen
   api("GET", `/api/videos/${v.id}/jobs`).then((r) => {
     const j = r.jobs.pose;
-    pose.textContent = !j ? "—" : j.status === "running" ? `${Math.round(100 * j.progress)} %` : j.status === "cancelling" ? "cancelling…" : j.status;
-    if (j?.status === "done") pose.innerHTML = '✓<span class="sr-only"> done</span>';
+    pose.textContent = !j ? (v.has_pose ? "✓" : "—") : j.status === "running" ? `${Math.round(100 * j.progress)} %` : j.status === "cancelling" ? "cancelling…" : j.status;
+    if (j?.status === "done" || (!j && v.has_pose)) pose.innerHTML = '✓<span class="sr-only"> done</span>';
     pose.classList.toggle("error", j?.status === "failed");
   }).catch(() => (pose.textContent = "?"));
   const status = document.createElement("td"), action = document.createElement("td");

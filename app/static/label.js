@@ -500,7 +500,7 @@ function renderPipeline(online) {
   $("step-video").textContent = v.exists
     ? `✓ ${v.width}×${v.height} · ${v.fps.toFixed(3)} fps · ${v.duration_s.toFixed(1)} s`
     : `missing from data/`;
-  let text = !j ? "not run yet" : { // (a pose file from make pose has no job, but still shows on the video)
+  let text = !j ? (v.has_pose ? "✓ pose file from make pose" : "not run yet") : {
     queued: "queued",
     running: `${Math.round(100 * j.progress)} %`,
     cancelling: "cancelling…",
@@ -514,7 +514,7 @@ function renderPipeline(online) {
   $("pose-progress").value = j?.progress || 0;
   $("pose-run").hidden = ACTIVE.includes(s);
   $("pose-run").disabled = !v.exists;
-  $("pose-run").textContent = s === "done" ? "Re-run" : s === "failed" ? "Retry" : "Run";
+  $("pose-run").textContent = s === "done" || (!j && v.has_pose) ? "Re-run" : s === "failed" ? "Retry" : "Run";
   $("pose-cancel").hidden = s !== "queued" && s !== "running";
   // announce the state, not every percent
   const said = `Body pose ${s === "running" ? "running" : text}`;

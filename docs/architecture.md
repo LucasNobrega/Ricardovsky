@@ -97,7 +97,7 @@ Copied from [TLD-0002](tld/0002-video-database.md) and [TLD-0007](tld/0007-video
 
 | Method | Path | Body / result |
 |---|---|---|
-| GET | `/api/videos` | `[{id, filename, exists, player, hand, played_on, tournament, fps, duration_s, width, height, stroke_count}]` |
+| GET | `/api/videos` | `[{id, filename, exists, player, hand, played_on, tournament, fps, duration_s, width, height, stroke_count, has_pose}]`; `has_pose` is true when `data/poses/<filename>.json` exists, whether from a pipeline run or `make pose` |
 | PATCH | `/api/videos/{id}` | `{player?, hand?, played_on?, tournament?}`. The player is matched by name and created if new. |
 | GET | `/api/videos/{id}/file` | the video bytes; Range requests are supported so the browser can seek |
 | PUT | `/api/videos/upload/{filename}` | raw body (the file's bytes, no multipart) → `201` and the probed video row. `422` unless a plain name ending in `.mp4`/`.webm`/`.mov` (also an unreadable file), `409` if the name exists, `413` above 1 GB |

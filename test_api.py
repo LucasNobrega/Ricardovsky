@@ -96,11 +96,13 @@ def test_api():
         # pose (TLD-0006): 404 with the make hint until track.py has written poses/<filename>.json
         r = c.get(f"/api/videos/{vid}/pose")
         assert r.status_code == 404 and r.json()["detail"] == "no pose yet: make pose VIDEO=data/test-clip.mp4", r.text
+        assert c.get("/api/videos").json()[0]["has_pose"] is False
         (DATA / "poses").mkdir()
         pose = '{"version": 1, "video": "test-clip.mp4", "fps": 10, "frames": 20, "smooth": [[[1.5, 2], null]]}'
         (DATA / "poses" / "test-clip.mp4.json").write_text(pose)
         r = c.get(f"/api/videos/{vid}/pose")
         assert r.status_code == 200 and r.headers["content-type"] == "application/json" and r.text == pose, r.text
+        assert c.get("/api/videos").json()[0]["has_pose"] is True  # make pose leaves no job; Home and the panel still see it
         assert c.get("/api/videos/999/pose").status_code == 404
         # a filename that climbs out of poses/ is refused even when the target exists
         (DATA / "secret.mp4.json").write_text("{}")

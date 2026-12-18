@@ -76,7 +76,9 @@ VIDEO_SQL = """SELECT v.id, v.filename, p.name AS player, p.hand, v.played_on, v
 
 
 def as_video(row):
-    return {**dict(row), "exists": (db.DATA / row["filename"]).is_file()}
+    # has_pose: a pose file exists, from a pipeline run or from make pose (which leaves no job behind)
+    return {**dict(row), "exists": (db.DATA / row["filename"]).is_file(),
+            "has_pose": (db.DATA / "poses" / f"{row['filename']}.json").is_file()}
 
 
 def get_video(con, vid):
