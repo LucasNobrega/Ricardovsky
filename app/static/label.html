@@ -116,6 +116,31 @@
       </div>
     </aside>
 
+    <div class="below">
+    <aside class="panel steps-panel" aria-labelledby="pipeline-h">
+      <details id="pipeline-box" open>
+        <summary><h2 id="pipeline-h">Pipeline</h2></summary>
+        <p id="pipeline-empty" class="hint">Select a video to see its processing steps.</p>
+        <ol id="steps" class="steps" hidden>
+          <li><span class="n" aria-hidden="true">1</span><span class="step-name">Video</span>
+            <span id="step-video"></span></li>
+          <li><span class="n" aria-hidden="true">2</span><span class="step-name">Body pose</span>
+            <span class="step-state">
+              <span id="pose-state"></span>
+              <progress id="pose-progress" max="1" value="0" aria-label="Body pose progress" hidden></progress>
+              <button type="button" id="pose-run">Run</button>
+              <button type="button" id="pose-cancel" hidden>Cancel</button>
+            </span></li>
+          <li class="off"><span class="n" aria-hidden="true">3</span><span class="step-name">Racket</span>
+            <span class="step-state">coming in phase 3 <button type="button" disabled>Run</button></span></li>
+          <li><span class="n" aria-hidden="true">4</span><span class="step-name">Strokes</span>
+            <span id="step-strokes"></span></li>
+        </ol>
+        <p id="pipeline-msg" class="hint" role="alert"></p>
+      </details>
+      <p id="pipeline-live" class="sr-only" aria-live="polite"></p> <!-- outside <details>: still announced when collapsed -->
+    </aside>
+
     <aside class="panel details" aria-labelledby="details-h">
       <details id="details-box" open>
         <summary><h2 id="details-h">Details</h2></summary>
@@ -141,6 +166,7 @@
         </form>
       </details>
     </aside>
+    </div>
   </main>
 
   <footer class="foot"><span id="version">Prototype</span> · Biomechanical analysis comes later.</footer>
