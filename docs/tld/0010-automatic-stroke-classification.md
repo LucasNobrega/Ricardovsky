@@ -1,6 +1,6 @@
 # TLD-0010: Automatic stroke detection and classification (evaluation)
 
-**Status:** Implemented · **Date:** 2026-12-18 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-18 · **PR:** #13
 
 ## Goal
 
