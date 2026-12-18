@@ -17,7 +17,7 @@ flowchart LR
     WK -- "same file through the ./data bind mount" --> DB
     API -- "GET /pose" --> OUT
     subgraph ci["GitHub Actions (ci.yml)"]
-        T["test: ruff + test_track.py + test_worker.py (CPU torch)"] & A["api: test_api.py"] & W["web: make deploy + smoke"] --> P["publish (main only)"] --> GHCR["ghcr.io/lucasnobrega/ricardovsky-web"]
+        T["test: ruff + tests/test_pose.py + test_worker.py (CPU torch)"] & A["api: tests/test_api.py"] & W["web: make deploy + smoke"] --> P["publish (main only)"] --> GHCR["ghcr.io/lucasnobrega/ricardovsky-web"]
     end
 ```
 
@@ -35,7 +35,7 @@ flowchart LR
 | `app/static/common.js`, `style.css` | shared by both pages: health check, `api()` fetch helper, stroke types, date format; one stylesheet |
 | `track.py` | pose detection + tracking, near-player stitching, smoothing, keypoints JSON (contract v1); `run()` is the one pose run, called by its CLI (`make pose`) and by the worker; optional overlay render |
 | `worker.py` | pipeline worker: claims queued jobs, runs the step, writes progress and the result, honours Cancel, recovers after a crash |
-| `test_api.py` / `test_track.py` / `test_worker.py` | API tests on a temporary `data/` / stitching, smoothing and JSON contract on synthetic tracks / the worker's claim, recovery, cancel and atomic write with fake steps (no GPU) |
+| `tests/test_api.py` / `test_pose.py` / `test_worker.py` | API tests on a temporary `data/` / stitching, smoothing and JSON contract on synthetic tracks / the worker's claim, recovery, cancel and atomic write with fake steps (no GPU) |
 | `Dockerfile`, `compose.yaml`, `compose.dev.yaml`, `Makefile` | image, run config, dev override, commands |
 | `.github/workflows/ci.yml` | CI on every PR, image publish on `main` |
 

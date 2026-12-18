@@ -1,4 +1,4 @@
-"""Worker self-check (TLD-0007) on a temporary data dir, with fake steps: no GPU, no weights. python test_worker.py"""
+"""Worker self-check (TLD-0007) on a temporary data dir, with fake steps: no GPU, no weights. python -m tests.test_worker"""
 import os
 import tempfile
 from pathlib import Path

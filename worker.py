@@ -91,7 +91,7 @@ def pose(filename, progress):
     video = db.DATA / filename
     if not video.is_file():
         raise FileNotFoundError(f"{filename} is no longer in data/")
-    import track  # torch + ultralytics: only a real run needs them, so test_worker.py runs without
+    import track  # torch + ultralytics: only a real run needs them, so tests/test_worker.py runs without
 
     doc, raw, _, _ = track.run(str(video), MODEL, progress=progress)  # make pose's defaults: same file
     out = db.DATA / "poses" / f"{filename}.json"

@@ -1,3 +1,4 @@
+"""Pose engine self-check on synthetic tracks: stitching, smoothing, the JSON contract. python -m tests.test_pose"""
 import json
 
 import numpy as np

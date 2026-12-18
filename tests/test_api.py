@@ -1,4 +1,4 @@
-"""API self-check (TLD-0002, 0005, 0006, 0007) on a temporary data dir: python test_api.py"""
+"""API self-check (TLD-0002, 0005, 0006, 0007) on a temporary data dir: python -m tests.test_api"""
 import os
 import sqlite3
 import tempfile

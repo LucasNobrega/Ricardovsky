@@ -28,8 +28,8 @@ jobs:
           pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt ruff==0.17.7
       - run: ruff check .
-      - run: python test_track.py
-      - run: python test_worker.py
+      - run: python -m tests.test_pose
+      - run: python -m tests.test_worker
 
   # separate env: ultralytics pulls opencv-python, the app opencv-python-headless (both own cv2/)
   api:
@@ -42,7 +42,7 @@ jobs:
           cache: pip
           cache-dependency-path: app/requirements.txt
       - run: pip install -r app/requirements.txt httpx2==2.18.1
-      - run: python test_api.py
+      - run: python -m tests.test_api
 
   web:
     runs-on: ubuntu-latest

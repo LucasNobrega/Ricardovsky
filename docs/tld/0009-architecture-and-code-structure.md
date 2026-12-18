@@ -157,7 +157,7 @@ Each step is its own PR, stacked, and can be reverted alone. Nothing touches `da
 
 Each step is behaviour-preserving and has its own branch and PR, stacked on the previous one. The owner asked to start before TLD-0007 merges, so step 1 stacks on TLD-0007's final branch (`pipeline-ui`, with its review fixes in). Nothing else edits these files meanwhile. One agent does the steps in order.
 
-- [ ] **1: `tests/`.** `git mv` the tests, run them with `python -m tests.<name>`, and update the Makefile and CI.
+- [x] **1: `tests/`.** `git mv` the tests, run them with `python -m tests.<name>`, and update the Makefile and CI.
 - [ ] **2: `shared/`.** Move `db.py` and `schema.sql`. Add `files.py` (the `data/` root and layout, `write_atomic`). Point `main.py` and `worker.py` at it. Move `worker.py` to `worker/__main__.py`.
 - [ ] **3: `backend/`.** Rename `app/` to `backend/`, split `main.py` into `videos.py`, `strokes.py` and `jobs.py` (`APIRouter`), and move `app/requirements.txt`. Update the Dockerfile, compose, CI and Makefile.
 - [ ] **4: `frontend/`.** Move `app/static/` to `frontend/` (same URLs), and update the Dockerfile `COPY`.

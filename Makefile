@@ -29,9 +29,9 @@ status: ## container state + health
 
 test: ## the CI checks: ruff, API tests, tracking and worker self-checks
 	$(APP_PY) -m ruff check .
-	$(APP_PY) test_api.py
-	$(PY) test_track.py
-	$(PY) test_worker.py
+	$(APP_PY) -m tests.test_api
+	$(PY) -m tests.test_pose
+	$(PY) -m tests.test_worker
 
 pose: ## pose of the near player: make pose VIDEO=data/clip.mp4 -> data/poses/clip.mp4.json (host .venv, GPU)
 	@test -n "$(VIDEO)" || { echo "usage: make pose VIDEO=data/<clip>"; exit 1; }
