@@ -9,7 +9,7 @@ Find the tennis court in every camera shot of a video, draw it over the video so
 ## Scope
 
 **In:**
-- a `court` pipeline step: cut the video into camera shots, find the court's 14 keypoints in each shot, store them;
+- a `court` pipeline step: cut the video into shots (stretches where the camera holds still), find the court's 14 keypoints in each, store them;
 - the court model (ITF dimensions) in one place;
 - a **Court** overlay layer on the Labelling page: the court lines and keypoints of the shot on screen;
 - **hand corrections:** drag a keypoint, the court re-fits to it; place a court in a shot where none was found; remove a wrong one; reset a shot to the automatic fit.
@@ -17,16 +17,17 @@ Find the tennis court in every camera shot of a video, draw it over the video so
 **Out:**
 - the full camera (net height, 3D): a later phase 4 ticket; this one fits the ground plane only (a homography);
 - using the court for strokes (near/far side, #18): the next ticket, measured with `make eval-strokes`;
-- a camera that moves inside a shot: one fit per shot;
+- a court for every single frame of a moving camera: keyframes every 0.5 s, so a pan becomes a run of short shots;
 - court-level and side views with no line in sight: the shot gets no court, and the owner can place one.
 
 ## Design
 
 ```mermaid
 flowchart LR
-  V[video] --> C[cuts: colour histogram<br/>jump between frames] --> S[shots]
-  V --> F[fit every 2 s and at each cut:<br/>white-line mask, Hough lines,<br/>line pairs → homography, score] --> B[best fit per shot]
-  S --> B --> DB[(court_shots:<br/>auto and edited keypoints)]
+  V[video] --> C[cuts: colour histogram<br/>jump between frames]
+  V --> K[keyframe every 0.5 s and after each cut:<br/>follow the previous court, else full search]
+  C --> K --> S[shots: a cut, or the court moving<br/>more than 1 % of the width, starts one]
+  S --> DB[(court_shots:<br/>auto and edited keypoints)]
   DB --> API[GET /api/videos/id/court] --> UI[Court layer:<br/>lines, handles]
   UI -->|drag, place, remove, reset| PUT[PUT /api/court-shots/id] --> DB
 ```
@@ -38,8 +39,10 @@ flowchart LR
 2. **White lines:** a pixel is on a line when it is bright and brighter than the pixels a line-width away on both sides, horizontally or vertically. That keeps thin bright lines and drops large bright areas (shirts, ads).
 3. **Lines:** probabilistic Hough on that mask, collinear segments merged, split into roughly horizontal (baselines, service lines) and the rest (sidelines, centre line).
 4. **Hypotheses:** every pair of image horizontals × every pair of image sidelines, matched in order to every pair of model horizontals × model sidelines. Each gives 4 points and a homography.
-5. **Score:** project the 9 model lines and count how many of their sample points land on white pixels, minus a penalty for those that don't. The best hypothesis wins if enough of its lines are on white; otherwise the frame has no court.
-6. **Per shot:** fits run every 2 s and on the first frame of each shot; each shot keeps its best-scoring fit.
+5. **Plausible:** the court as a camera behind the near baseline sees it: convex, far baseline above and narrower than the near one, big enough. A court squashed onto the net tape or one line also lies on white pixels; this rules it out.
+6. **Score:** project the 9 model lines; the image length on line pixels minus half the length off them (each sample counts its spacing to the next, capped, so a tiny court or a line running far off-frame does not dominate). The best wins if 75 % of its in-frame lines are on white and they add up to 1.5 frame widths; then each line is re-fitted to its pixels and the court to their crossings (sub-pixel).
+7. **Follow:** keyframes every 0.5 s. A keyframe first re-fits the previous keyframe's court to the line pixels near it (cheap, and consistent from one keyframe to the next); the full search runs only when that fails or after a cut.
+8. **Shots:** a cut, or a court that moved more than 1 % of the frame width (median over its points) between two keyframes, starts a new shot, halfway between them. A shot keeps its best keyframe. A still camera is one shot; a panning one is a shot per keyframe gap. (The first design had one fit per cut-to-cut shot: the broadcast cameras pan and zoom inside a shot, so that court was wrong for most of it.)
 
 **Storage: DB migration 5** (`shared/schema-5-court.sql`): user corrections are labels, so they live in the DB like strokes.
 - `court_shots (id, video_id → videos ON DELETE CASCADE, start_frame, end_frame, auto, keypoints, pinned, score, edited)`. `auto` and `keypoints` are JSON lists of 14 `[x, y]` in source pixels, or NULL (no court). `keypoints` is what is shown and used; `auto` keeps the automatic fit so a shot can be reset. `pinned` lists the points the owner placed. `UNIQUE (video_id, start_frame)`.
@@ -47,13 +50,13 @@ flowchart LR
 - A re-run replaces the shots the owner never edited and keeps the edited ones.
 
 **Hand corrections** (the app image has OpenCV, so the fit runs server-side):
-- `PUT /api/court-shots/{id}` with the 14 points and the pinned ones. The server fits the homography: from the pinned points alone when there are 4 or more, else from all 14 with the pinned ones weighted 10×. It stores the 14 points re-projected from that fit, so the court stays a consistent court.
-- `POST /api/court-shots/{id}/place` puts a default court in the frame to start from; `/reset` restores `auto`; `PUT` with `keypoints: null` removes the court.
+- `PUT /api/court-shots/{id}` with the 14 points and the pinned ones. The server fits the homography: from the pinned points alone when there are 4 or more, else from all 14 with the pinned ones weighted 100× (a dragged point lands within about a pixel of the drop). It stores the 14 points re-projected from that fit, so the court stays a consistent court.
+- `POST /api/court-shots/{id}/reset` restores `auto`; where the step found none, it puts a default court in the frame to drag into place (Place court). `PUT` with `keypoints: null` removes the court.
 
 **Labelling page:**
 - Pipeline step **Court** (Run / Re-run, progress, Cancel) between Body pose and Racket.
 - Layer **Court** beside Skeleton (first-visit default `[ui] layers.court`). Court lines in their own colour over a dark outline, keypoints as dots; a line under the video names the shot: frames, auto or edited, fit score.
-- **Edit court** turns the court canvas into a pointer target: drag a dot, release, the court re-fits; pinned dots are filled, the others hollow (not colour alone). **Place court**, **Remove**, **Reset to auto** act on the shot on screen. While editing, clicks don't play or pause the video.
+- **Edit court** turns the court canvas into a pointer target and pauses the video: drag a dot, release, the court re-fits; pinned dots are filled, the others hollow (not colour alone). **Place court**, **Remove court**, **Reset to auto** act on the shot on screen. While editing, clicks don't play or pause the video.
 
 ## Alternatives considered
 
@@ -68,13 +71,15 @@ flowchart LR
 ## Risks and open questions
 
 - **Footage variety:** close-ups, replays and crowd shots get no court (right). The court-level practice video may have the near baseline out of the frame; the service lines can still anchor it, or the owner places it.
-- **Panning inside a shot** makes one fit per shot drift at the ends of the shot. Measured on our videos; per-frame refinement is the upgrade.
-- **Cross-fades** may not be seen as cuts: the shot after a fade then inherits the court of the one before. Visible on the overlay, fixable by hand.
-- **Speed:** every frame is decoded once (like the pose step); fits run every 2 s.
+- **The net tape as the far baseline.** From a low camera behind the baseline the far lines are seen through the net mesh and are faint, while the tape is bright: the fit can put the far baseline on the tape with the near half right. It is a valid view of a court from another camera height (the implied focal length and right angle check out), so geometry can't reject it. Fix by hand (drag the far corners); the upgrade is a pretrained court-keypoint network (see Alternatives).
+- **Panning:** a moving camera gives many short shots, each corrected on its own; per-frame interpolation between keyframes is the upgrade if that matters for the owner's own (static) footage.
+- **Cross-fades** may not be seen as cuts; the court moving still splits the shot.
+- **Speed:** every frame is decoded once (like the pose step); a full search costs about 0.4 s, a followed keyframe much less.
+- **Keyboard:** dragging is pointer-only; a keyboard way to move a point is left for later (desktop tool, one owner).
 
 ## Acceptance criteria
 
-- [ ] Synthetic test: a court drawn with a known homography on a noisy frame is found, every keypoint within 3 px; a frame without a court gives none; two different scenes give one cut at the right frame.
+- [ ] Synthetic test: a court drawn with a known homography on a noisy frame is found, every keypoint within 3 px; a frame without a court gives none; a clip with a pan and a cut gives three shots at the right frames.
 - [ ] Migration 5 on a v4 DB keeps every job and accepts `court`; the court table cascades with its video.
 - [ ] API tests: the court of a video; an edit with 4 pinned points reproduces them exactly and moves the others consistently; place, remove, reset; bad bodies → 422.
 - [ ] Worker test: the court step on a synthetic video stores its shots; a re-run keeps an edited shot.
