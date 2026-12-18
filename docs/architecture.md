@@ -168,8 +168,9 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 ├── nav           Ricardovsky · Home · Labelling (aria-current="page" on the active one) · server status
 ├── intro         what the project does; pipeline record → label → track (soon) → analyse (soon)
 ├── totals        videos · labelled strokes · strokes per type (GET /api/videos, then the strokes of each labelled video)
-└── videos table  file · player · date dd/mm/yyyy · tournament · duration · strokes · status; "Label" → /label?video=<id>
-                  (missing files get a badge and no link)
+├── upload        "Upload video" → file picker (.mp4 .webm .mov) → <progress> + % → opens /label?video=<new id>
+└── videos table  file · player · date dd/mm/yyyy · tournament · duration · strokes · pose · status; "Label" → /label?video=<id>
+                  (missing files get a badge and no link; pose = latest pose job: — · queued · NN % · ✓ · failed · cancelled)
 
 /label?video=<id> Labelling (label.html + label.js)
 ├── nav           same, "Labelling" active, plus the video switcher <select> (changes ?video= with pushState)
@@ -179,8 +180,10 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
     │             checkboxes Overlay · Skeleton · Raw points (kept in localStorage); pose hint/warning under the timeline
     ├── strokes   right column, sticky beside the video: type picker, Start/Contact/End marks, Save/Cancel,
     │             list of strokes newest first (by id; only the list scrolls)
-    └── details   form under the video (collapsed once the video has a player;
-                  date typed and shown as dd/mm/yyyy, converted to/from ISO only in the browser)
+    └── below     under the video, side by side:
+        ├── pipeline  steps 1 Video · 2 Body pose (Run / progress / Cancel) · 3 Racket (disabled) · 4 Strokes
+        └── details   form (collapsed once the video has a player;
+                      date typed and shown as dd/mm/yyyy, converted to/from ISO only in the browser)
 ```
 
 - **Selection:** the video is `?video=<id>`, so a link from Home, a reload and Back/Forward (`popstate`) all land on it. `/label` with no id shows the switcher and "Pick a video". Old `/#video=<id>` links (before TLD-0005) reach Home, which forwards them to `/label?video=<id>` with `location.replace`.
@@ -188,6 +191,8 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 - **Frames:** frame `i` covers `[i/fps, (i+1)/fps)`; the clock shows `floor(t × fps)`. Frame steps, jumps to a mark and clicks on a stroke seek to the frame's **midpoint** `(i + 0.5) / fps`, because a seek to the exact boundary can show the previous frame. Pausing (`Space`, Play, click) also seeks to the midpoint of the frame on screen (rVFC's), because after a pause `currentTime` can sit one frame before or after the picture. Marks store the frame start `i / fps`.
 - **Overlay:** `#overlay` is sized to the picture inside `<video>` (`ResizeObserver`), ignores the pointer and is `aria-hidden`. It is keyed to the frame on screen: `requestVideoFrameCallback`'s `mediaTime` (rounded to a frame index), plus `seeked`. The stroke badge covers start to end frame; `● CONTACT` lasts 0.2 s from the contact frame.
 - **Skeleton** ([TLD-0006](tld/0006-body-skeleton-overlay.md)): a `<canvas>` in `#overlay`, its pixels sized to the picture × `devicePixelRatio`. Each presented frame draws `smooth[i]` from the pose file, scaled from source pixels by one factor per axis. Every tracked joint also gets a dot, so you can see exactly which points the model found. A `null` joint draws nothing. Left side blue, right side orange and dashed (not colour alone), head white, each over a dark outline; "Raw points" adds the unsmoothed detections as green dots. Switching video clears the canvas before the new file loads. A pose file whose frame count or fps disagrees with the video (by more than one frame) gets a warning and is still drawn.
+- **Upload** ([TLD-0007](tld/0007-video-pipeline-runs.md)): the file goes as the raw body of an `XMLHttpRequest` `PUT` (not `fetch`, which has no upload progress), so the bar shows real bytes sent. A file over 1 GB is refused in the browser before any request; the server checks the name, duplicates and the size again, and its `detail` is shown on `409`/`413`/`422`.
+- **Pipeline panel** ([TLD-0007](tld/0007-video-pipeline-runs.md)): shows the latest job per step from `GET /api/videos/{id}/jobs`. Body pose reads: not run yet [Run] → queued [Cancel] → `<progress>` NN % [Cancel] → cancelling… → ✓ dd/mm/yyyy HH:MM · summary [Re-run], or failed: message [Retry], or cancelled [Run]; while a job is active and `worker_online` is false it adds "worker offline: run make worker". The page polls every 1 s **only** while the job is queued, running or cancelling. Each refresh carries a sequence number, so switching video drops the previous video's in-flight answer and its timer. When the job turns done, `loadPose()` reloads the skeleton without a page reload. State changes (not every percent) are announced in an `aria-live` region kept outside the collapsible `<details>`. Run and Cancel blur themselves after a click, so `Space`/`Enter` go back to the labelling shortcuts.
 - **Keys** (ignored while typing in a text field): `Space` play/pause, `,`/`.` frame, `←`/`→` ±1 s, `[`/`]` speed, `Q`/`W`/`E` mark start/contact/end, `1`–`7` type, `Enter` save, `Esc` cancel. Every key has a button too. Known gap: the single-key shortcuts can't be turned off or remapped (WCAG 2.1.4).
 
 ## Key flows
@@ -216,6 +221,18 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 1. On the host: Run on the Pipeline panel (with `make worker`), or `make pose VIDEO=data/clip.mp4`, writes `data/poses/clip.mp4.json` (see Pipeline). The container sees it through the `./data` mount; nothing restarts.
 2. Selecting the video calls `GET /api/videos/{id}/pose`. `404` shows the hint; `200` loads the file once.
 3. Every presented frame (`requestVideoFrameCallback`, and `seeked` when paused) draws that frame's skeleton.
+
+**Upload a video** (UI side; the route is under API)
+
+1. Home: "Upload video" opens the file picker. Over 1 GB → a message, no request.
+2. `PUT /api/videos/upload/{encodeURIComponent(name)}` with the file as the body; `xhr.upload.onprogress` fills the bar.
+3. `201` → `location.assign('/label?video=<id>')`. An error keeps you on Home with the API's `detail` (e.g. the name already exists).
+
+**Run body pose from the Pipeline panel** (UI side; the worker is under Pipeline)
+
+1. Run → `POST /api/videos/{id}/jobs {step: "pose"}`. `409` (already active) just refreshes the state.
+2. The panel polls `GET /api/videos/{id}/jobs` every 1 s while the job is active and redraws the step; Cancel → `POST /api/jobs/{id}/cancel`.
+3. On `done` the panel calls `loadPose()`; the skeleton appears on the video. Polling stops.
 
 **Label a stroke**
 
