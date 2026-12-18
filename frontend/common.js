@@ -48,8 +48,9 @@ export function say(el, text, error = false) {
 
 export const TYPES = [ // [API value, label, short label on the timeline]
   ["serve", "Serve", "S"], ["forehand", "Forehand", "FH"], ["backhand", "Backhand", "BH"],
+  ["forehand_slice", "FH slice", "FS"], ["backhand_slice", "BH slice", "BS"],
   ["forehand_volley", "FH volley", "FV"], ["backhand_volley", "BH volley", "BV"],
-  ["overhead", "Overhead", "OH"], ["other", "Other", "O"],
+  ["overhead", "Overhead", "OH"], ["unknown", "Unknown", "?"],
 ];
 export const typeInfo = (type) => TYPES.find((x) => x[0] === type) || [type, type, "?"];
 export const dmy = (iso) => iso?.split("-").reverse().join("/") || ""; // ISO date (what the API stores) → dd/mm/yyyy

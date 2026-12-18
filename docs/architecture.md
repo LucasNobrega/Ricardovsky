@@ -77,14 +77,16 @@ The two environments exist because `ultralytics` pulls `opencv-python` and the a
 | `shared/db.py` | `connect()` (foreign keys on, WAL, 5 s busy timeout), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version`; stdlib only, so the worker imports it too |
 | `shared/files.py` | the `data/` root (`RICARDOVSKY_DATA`) and layout: `video_path()`, `pose_path()` (`poses/<filename>.json`), the heartbeat file; `write_atomic()` (`.part` + `os.replace`); stdlib only |
 | `shared/config.py` | settings ([TLD-0008](tld/0008-application-configuration.md)): code defaults < `ricardovsky.toml` < `RICARDOVSKY_<SECTION>_<KEY>`, checked, read once per process (`load()`); `[pose]` passes through to the engine's `PoseParams`; stdlib only |
-| `shared/schema.sql`, `shared/schema-2-jobs.sql` | migration steps 1 (players, videos, strokes) and 2 (jobs): tables, `CHECK` constraints, indexes |
+| `shared/schema.sql`, `schema-2-jobs.sql`, `schema-3-stroke-types.sql` | migration steps 1 (players, videos, strokes), 2 (jobs) and 3 (stroke types for TLD-0010: the slices and `unknown`, a table rebuild): tables, `CHECK` constraints, indexes |
 | `worker/__main__.py` | pipeline worker (`python -m worker`; `python -m worker pose VIDEO` runs the engine once on a file, no DB): claims queued jobs, runs the step, writes progress and the result, honours Cancel, recovers after a crash |
 | `engines/pose/params.py` | `PoseParams`: the pose run's settings, defaults and range checks (stdlib only) |
 | `engines/pose/pipeline.py` | `run(video, params, progress)`: detect → stitch → smooth → contract, and the `params` record; the one pose run, called by the worker's job loop and its one-shot CLI (`make pose`). No DB, no `data/` layout |
+| `engines/strokes/detect.py`, `evaluate.py` | stroke spotting, stage 1 ([TLD-0010](tld/0010-automatic-stroke-classification.md)): contacts at wrist-speed peaks, rules for the class, start (split step or toss) and end (follow-through); scoring against the labels (one-to-one contact matching, per-class F1, confusion matrix, start/end error) into a markdown report. `make eval-strokes` (`python -m worker eval-strokes`) reads the labels read-only |
 | `engines/pose/detect.py` | YOLO pose + BoT-SORT per frame, progress callback; the only module importing `ultralytics` (torch) |
 | `engines/pose/stitch.py`, `smooth.py` | near-player identity across id switches and cuts; gap fill + Savitzky-Golay |
 | `engines/pose/contract.py` | contract v1: `VERSION`, `NAMES`, `SKELETON`, `contract()` |
 | `engines/pose/render.py` | debug video with the skeleton burned in (`--render`) |
+| `tests/test_strokes.py` | stroke spotting on synthetic keypoint tracks: contact frame, forehand vs two-handed backhand, slice, serve and toss start, split-step start, mirroring, no stroke across a cut, the report's numbers |
 | `tests/test_config.py` | settings: layering, every error message, the example file naming every key (stdlib) |
 | `tests/test_api.py` / `test_pose.py` / `test_worker.py` | API tests on a temporary `data/` / stitching, smoothing, JSON contract on synthetic tracks and the engines import rule / the worker's claim, recovery, cancel and atomic write with fake steps (no GPU). Run from the repo root: `python -m tests.<name>` |
 | `backend/requirements.txt`, `engines/requirements.txt` | pins of the app image (`.venv-app`) / of the host `.venv` (plus torch cu126) |
@@ -190,7 +192,7 @@ erDiagram
     strokes {
         INTEGER id PK
         INTEGER video_id FK "NOT NULL, ON DELETE CASCADE"
-        TEXT type "serve | forehand | backhand | forehand_volley | backhand_volley | overhead | other"
+        TEXT type "serve | forehand | backhand | forehand_slice | backhand_slice | forehand_volley | backhand_volley | overhead | unknown"
         REAL start_s "NOT NULL"
         REAL end_s "NOT NULL, start_s < end_s"
         REAL contact_s "NULL, between start_s and end_s"
@@ -246,7 +248,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 - **Skeleton** ([TLD-0006](tld/0006-body-skeleton-overlay.md)): a `<canvas>` in `#overlay`, its pixels sized to the picture × `devicePixelRatio`. Each presented frame draws `smooth[i]` from the pose file, scaled from source pixels by one factor per axis. Every tracked joint also gets a dot, so you can see exactly which points the model found. A `null` joint draws nothing. Left side blue, right side orange and dashed (not colour alone), head white, each over a dark outline; "Raw points" adds the unsmoothed detections as green dots. Switching video clears the canvas before the new file loads. A pose file whose frame count or fps disagrees with the video (by more than one frame) gets a warning and is still drawn.
 - **Upload** ([TLD-0007](tld/0007-video-pipeline-runs.md)): the file goes as the raw body of an `XMLHttpRequest` `PUT` (not `fetch`, which has no upload progress), so the bar shows real bytes sent. A file over `[upload] max_mb` (1 GB by default) is refused in the browser before any request; the server checks the name, duplicates and the size again, and its `detail` is shown on `409`/`413`/`422`.
 - **Pipeline panel** ([TLD-0007](tld/0007-video-pipeline-runs.md)): shows the latest job per step from `GET /api/videos/{id}/jobs`. Body pose reads: not run yet [Run] → queued [Cancel] → `<progress>` NN % [Cancel] → cancelling… → ✓ dd/mm/yyyy HH:MM · summary [Re-run], or failed: message [Retry], or cancelled [Run]; while a job is active and `worker_online` is false it adds "worker offline: run make worker". The page polls every 1 s **only** while the job is queued, running or cancelling. Each refresh carries a sequence number, so switching video drops the previous video's in-flight answer and its timer. When the job turns done, `loadPose()` reloads the skeleton without a page reload. State changes (not every percent) are announced in an `aria-live` region kept outside the collapsible `<details>`. Run and Cancel blur themselves after a click, so `Space`/`Enter` go back to the labelling shortcuts.
-- **Keys** (ignored while typing in a text field): `Space` play/pause, `,`/`.` frame, `←`/`→` ±1 s, `[`/`]` speed, `Q`/`W`/`E` mark start/contact/end, `1`–`7` type, `Enter` save, `Esc` cancel. Every key has a button too. Known gap: the single-key shortcuts can't be turned off or remapped (WCAG 2.1.4).
+- **Keys** (ignored while typing in a text field): `Space` play/pause, `,`/`.` frame, `←`/`→` ±1 s, `[`/`]` speed, `Q`/`W`/`E` mark start/contact/end, `1`–`9` type, `Enter` save, `Esc` cancel. Every key has a button too. Known gap: the single-key shortcuts can't be turned off or remapped (WCAG 2.1.4).
 
 ## Key flows
 
@@ -289,7 +291,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 
 **Label a stroke**
 
-1. The user marks start `Q`, contact `W`, and end `E`, picks a type `1`–`7`, and presses `Enter`.
+1. The user marks start `Q`, contact `W`, and end `E`, picks a type `1`–`9`, and presses `Enter`.
 2. `validate()` in `strokes.js` mirrors the `CHECK` constraints. It catches `start < end` and the contact window before any request is sent.
 3. `POST /api/videos/{id}/strokes` → `INSERT`. SQLite enforces the type enum, the time order, and the foreign key.
 4. `201` returns the stroke and the list reloads with it on top. A violated constraint returns `422` with its name (e.g. `end_after_start`). The UI shows it and keeps the marks.

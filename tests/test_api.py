@@ -31,7 +31,7 @@ def test_api():
     with TestClient(app) as c:
         # empty data dir: schema created, version 2, no videos
         assert DATA.is_dir()
-        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) == 2
+        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) == 3
         assert c.get("/api/videos").json() == []
 
         # the two pages (TLD-0005)
@@ -131,7 +131,7 @@ def test_api():
     # restart: migration is a no-op, data kept
     db.migrate()
     con = db.connect()
-    assert con.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert con.execute("PRAGMA user_version").fetchone()[0] == 3
     assert con.execute("SELECT count(*) FROM strokes").fetchone()[0] == 1
 
     # FK rules: a player with videos can't be deleted; deleting a video deletes its strokes
@@ -282,7 +282,7 @@ def test_migrate_from_v1():
         db.MIGRATIONS = full
         db.migrate()
         con = db.connect()
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 3
         with con:
             con.execute("INSERT INTO jobs (video_id, step) SELECT id, 'pose' FROM videos WHERE filename = 'old.mp4'")
         assert tuple(con.execute("SELECT status, progress FROM jobs").fetchone()) == ("queued", 0)
@@ -292,7 +292,44 @@ def test_migrate_from_v1():
         db.MIGRATIONS, db.DB = full, path
 
 
+def test_migrate_stroke_types():
+    """Migration 3 (TLD-0010) rebuilds strokes: rows and ids kept, other -> unknown, the slices accepted."""
+    full, path = db.MIGRATIONS, db.DB
+    db.DB = Path(tempfile.mkdtemp()) / "v2.db"
+    try:
+        db.MIGRATIONS = full[:2]
+        db.migrate()
+        with db.connect() as con:
+            vid = con.execute("INSERT INTO videos (filename, fps, duration_s, width, height)"
+                              " VALUES ('old.mp4', 25, 9, 64, 48) RETURNING id").fetchone()[0]
+            con.executemany("INSERT INTO strokes (id, video_id, type, start_s, end_s, contact_s) VALUES (?, ?, ?, 1, 2, 1.5)",
+                            [(7, vid, "forehand"), (9, vid, "other")])
+        db.MIGRATIONS = full
+        db.migrate()
+        con = db.connect()
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert [tuple(r) for r in con.execute("SELECT id, type, contact_s FROM strokes ORDER BY id")] == \
+            [(7, "forehand", 1.5), (9, "unknown", 1.5)]
+        with con:
+            con.execute("INSERT INTO strokes (video_id, type, start_s, end_s) VALUES (?, 'backhand_slice', 3, 4)", (vid,))
+        try:
+            with con:
+                con.execute("INSERT INTO strokes (video_id, type, start_s, end_s) VALUES (?, 'other', 3, 4)", (vid,))
+            raise AssertionError("other still accepted")
+        except sqlite3.IntegrityError as e:
+            assert "unknown_stroke_type" in str(e)
+        with con:
+            con.execute("DELETE FROM videos")  # the cascade survived the rebuild
+        assert con.execute("SELECT count(*) FROM strokes").fetchone()[0] == 0
+        assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and not con.execute("PRAGMA foreign_key_check").fetchall()
+        assert con.execute("SELECT name FROM sqlite_master WHERE name = 'strokes_video_start'").fetchone()
+        con.close()
+    finally:
+        db.MIGRATIONS, db.DB = full, path
+
+
 if __name__ == "__main__":
     test_api()  # first: it checks that startup creates the missing data dir
     test_migrate_from_v1()
+    test_migrate_stroke_types()
     print("ok")

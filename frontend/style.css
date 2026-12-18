@@ -17,10 +17,12 @@
   --stroke-serve: #f6c945;           /* stroke types, always paired with a text label; */
   --stroke-forehand: #4fc3f7;        /* --bg text on them >= 7.9:1, they on --surface >= 7.2:1 */
   --stroke-backhand: #f48fb1;
+  --stroke-forehand_slice: #80cbc4;
+  --stroke-backhand_slice: #bcaaa4;
   --stroke-forehand_volley: #81c784;
   --stroke-backhand_volley: #ce93d8;
   --stroke-overhead: #ffab91;
-  --stroke-other: #b0bec5;
+  --stroke-unknown: #b0bec5;
   --overlay-shade: rgb(14 17 22 / 0.85); /* --bg at 85%: --text on it stays >= 10:1 even over white court lines */
   --radius: 12px;
   --space-1: 0.5rem;

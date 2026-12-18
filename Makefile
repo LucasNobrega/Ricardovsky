@@ -9,7 +9,7 @@ URL := http://localhost:$(or $(RICARDOVSKY_PORT),8000)
 PY ?= .venv/bin/python
 APP_PY ?= .venv-app/bin/python
 
-.PHONY: deploy dev down restart logs status test venv-app pose worker
+.PHONY: deploy dev down restart logs status test venv-app pose worker eval-strokes
 
 deploy: ## build and start the web app, wait until healthy
 	mkdir -p $(DATA)  # else docker creates it as root and the app can't write the DB
@@ -41,11 +41,15 @@ test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 	$(APP_PY) -m tests.test_config
 	$(PY) -m tests.test_pose
 	$(PY) -m tests.test_worker
+	$(PY) -m tests.test_strokes
 
 pose: ## pose of the near player: make pose VIDEO=data/clip.mp4 -> data/poses/clip.mp4.json (host .venv, GPU)
 	@test -n "$(VIDEO)" || { echo "usage: make pose VIDEO=data/<clip>"; exit 1; }
 	mkdir -p $(DATA)/poses
 	$(PY) -m worker pose $(VIDEO) -o $(DATA)/poses/$(notdir $(VIDEO)).json
+
+eval-strokes: ## stroke spotting (TLD-0010) on every labelled video with a pose file, scored against the labels (host .venv)
+	$(PY) -m worker eval-strokes
 
 worker: ## run the jobs queued from the web app (Pipeline panel) on the GPU; host .venv, foreground, Ctrl-C stops
 	$(PY) -m worker
