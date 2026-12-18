@@ -6,7 +6,7 @@ from pathlib import Path
 from shared import files
 
 DB = files.DATA / "ricardovsky.db"
-STEPS = ("schema.sql", "schema-2-jobs.sql", "schema-3-stroke-types.sql", "schema-4-stroke-sets.sql", "schema-5-court.sql")
+STEPS = ("schema.sql", "schema-2-jobs.sql", "schema-3-stroke-types.sql", "schema-4-stroke-sets.sql", "schema-5-court.sql", "schema-6-objects.sql")
 MIGRATIONS = [(Path(__file__).parent / f).read_text() for f in STEPS]  # index i -> user_version i+1
 
 

@@ -31,7 +31,7 @@ def test_api():
     with TestClient(app) as c:
         # empty data dir: schema created, latest version, no videos
         assert DATA.is_dir()
-        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) == 5
+        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) == 6
         assert c.get("/api/videos").json() == []
 
         # the two pages (TLD-0005)
@@ -137,7 +137,7 @@ def test_api():
     # restart: migration is a no-op, data kept
     db.migrate()
     con = db.connect()
-    assert con.execute("PRAGMA user_version").fetchone()[0] == 5
+    assert con.execute("PRAGMA user_version").fetchone()[0] == 6
     assert con.execute("SELECT count(*) FROM strokes").fetchone()[0] == 1
 
     # FK rules: a player with videos can't be deleted; deleting a video deletes its strokes
@@ -273,6 +273,18 @@ def check_jobs(c, vid):
     r = c.post(url, json={"step": "racket"})
     assert r.status_code == 422 and "unknown_step" in r.json()["detail"], r.text
     assert c.post("/api/videos/999/jobs", json={"step": "pose"}).status_code == 404
+    # the ball step reads the pose file: refused before one exists, served once the step wrote its file
+    name = next(v["filename"] for v in c.get("/api/videos").json() if v["id"] == vid)
+    pose = files.pose_path(name)
+    pose.rename(pose.with_suffix(".hidden"))
+    r = c.post(url, json={"step": "objects"})
+    assert r.status_code == 409 and "Body pose" in r.json()["detail"], r.text
+    pose.with_suffix(".hidden").rename(pose)
+    assert c.get(f"/api/videos/{vid}/objects").status_code == 404
+    files.OBJECTS.mkdir(exist_ok=True)
+    files.objects_path(name).write_text('{"version": 1}')
+    assert c.get(f"/api/videos/{vid}/objects").json() == {"version": 1}
+    files.objects_path(name).unlink()
     assert c.get("/api/videos/999/jobs").status_code == 404
 
     # cancel a queued job: cancelled at once, and the slot is free again
@@ -386,7 +398,7 @@ def test_migrate_from_v1():
         db.MIGRATIONS = full
         db.migrate()
         con = db.connect()
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 6
         with con:
             con.execute("INSERT INTO jobs (video_id, step) SELECT id, 'pose' FROM videos WHERE filename = 'old.mp4'")
         assert tuple(con.execute("SELECT status, progress FROM jobs").fetchone()) == ("queued", 0)
@@ -451,7 +463,7 @@ def test_migrate_stroke_sets():
         db.MIGRATIONS = full
         db.migrate()
         con = db.connect()
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 6
         assert [tuple(r) for r in con.execute("SELECT ss.video_id, name, source, params, is_best FROM stroke_sets ss ORDER BY video_id")] \
             == [(a, "Manual", "manual", None, 1), (b, "Manual", "manual", None, 1)]  # no set for a video without strokes
         after = [tuple(r) for r in con.execute("SELECT s.id, ss.video_id, type, start_s, end_s, contact_s, notes, s.created_at"
@@ -477,6 +489,7 @@ def test_migrate_stroke_sets():
         with con:
             con.execute("INSERT INTO jobs (video_id, step) VALUES (?, 'strokes')", (empty,))  # the new steps
             con.execute("INSERT INTO jobs (video_id, step) VALUES (?, 'court')", (empty,))
+            con.execute("INSERT INTO jobs (video_id, step) VALUES (?, 'objects')", (empty,))
             con.execute("DELETE FROM videos WHERE id = ?", (a,))  # video -> sets -> strokes
         assert [r[0] for r in con.execute("SELECT id FROM strokes")] == [8]
         con.close()

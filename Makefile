@@ -47,6 +47,7 @@ test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 	$(PY) -m tests.test_worker
 	$(PY) -m tests.test_strokes
 	$(PY) -m tests.test_court
+	$(PY) -m tests.test_objects
 
 pose: ## pose of the near player: make pose VIDEO=data/clip.mp4 -> data/poses/clip.mp4.json (host .venv, GPU)
 	@test -n "$(VIDEO)" || { echo "usage: make pose VIDEO=data/<clip>"; exit 1; }

@@ -49,7 +49,7 @@ flowchart LR
 | 2 · Web app | ✅ done | CI/CD, SQLite, library and player, labelling, Home, upload, pipeline jobs, settings, code structure, worker started by `make deploy` | TLD-[0001](tld/0001-ci-cd.md)–[0005](tld/0005-home-and-labelling-pages.md), [0007](tld/0007-video-pipeline-runs.md)–[0009](tld/0009-architecture-and-code-structure.md), [0013](tld/0013-managed-worker.md) |
 | 3 · Strokes v1 | ✅ done | contact at wrist-speed peaks, rules for the class, `make eval-strokes`, stroke sets to keep and compare runs | [TLD-0010](tld/0010-automatic-stroke-classification.md), [TLD-0012](tld/0012-stroke-sets.md) |
 | 4 · Court geometry | 🔨 in progress | court lines and net → the camera of each shot; positions in metres; near/far side as a court fact | [TLD-0014](tld/0014-court-geometry.md) (court per shot, overlay, corrections); next: metres, near/far, fixes #18 |
-| 5 · Ball + racket 2D | 📝 drafted | ball track (heatmap model), racket box near the racket hand, overlay layers | [TLD-0011](tld/0011-ball-and-racket-tracking.md) (draft) |
+| 5 · Ball + racket 2D | 🔨 in progress | ball track (heatmap model) and bounces in metres, racket keypoints near the racket hand, overlay layers | [TLD-0011](tld/0011-ball-and-racket-tracking.md) (ball in; next: racket) |
 | 6 · Fusion: strokes v2 | 🔜 planned | precise contact from pose + ball + racket; class from racket and ball side, racket path; learned model if it beats the rules; learning from corrections | #19 |
 | 7 · 3D | 🔜 planned | ball flight and bounces in 3D, ball height at contact; body lifted to 3D | — |
 | 8 · Biomechanics | 🔜 planned | technique measures per stroke (contact point, swing path, footwork, timing), comparison across strokes and players | — |
@@ -88,10 +88,10 @@ The court is a standard object (23.77 × 10.97 m; net 0.914 m at the centre, 1.0
 
 Exit: the court fits on most frames of every labelled video, far-player strokes drop to zero in `make eval-strokes`.
 
-### 5 · Ball + racket 2D 📝
+### 5 · Ball + racket 2D 🔨 in progress
 [TLD-0011](tld/0011-ball-and-racket-tracking.md), with one change: its output feeds the stroke classifier.
-- **Ball:** a heatmap model on 3 frames (TrackNet / WASB), outliers dropped, short gaps filled, never across a cut.
-- **Racket:** a box per frame near the racket-hand wrist; racket keypoints (head, throat) later, with a fine-tuned model.
+- **Ball:** a heatmap model (RacketVision's TrackNetV3: background + 4 frames), outliers dropped, short gaps filled, never across a cut; bounces in court metres ✅.
+- **Racket:** 5 keypoints per racket (YOLO26-pose fine-tuned on RacketVision tennis), the one nearest the racket-hand wrist.
 - **What it adds to strokes:** the side of the body where the racket and the ball meet decides forehand vs backhand; the racket's path (high to low, low to high) decides slice vs topspin.
 
 ### 6 · Fusion: strokes v2 🔜

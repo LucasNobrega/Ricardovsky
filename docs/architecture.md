@@ -32,7 +32,7 @@ frontend/   the pages: HTML, CSS, native ES modules, no build step; served at /s
 backend/    FastAPI app (image env): main.py + one module per resource (videos, strokes, jobs, court)
 shared/     stdlib only, imported by both processes: the DB (db.py, schema), the data/ layout (files.py), the court model (court.py)
 worker/     python -m worker: the job loop, and python -m worker pose VIDEO (one run, no DB)
-engines/    pure engines (host env): engines/pose/ = video path + params in, contract v1 dict out; engines/strokes/, engines/court/
+engines/    pure engines (host env): engines/pose/ = video path + params in, contract v1 dict out; engines/strokes/, engines/court/, engines/objects/
 tests/      one file per part, run as python -m tests.<name> from the repo root
 ```
 
@@ -69,29 +69,33 @@ The two environments exist because `ultralytics` pulls `opencv-python` and the a
 | `frontend/skeleton.js` | loads the pose file (contract v1) and draws the skeleton on the overlay canvas |
 | `frontend/strokes.js` | stroke labelling: the stroke set shown (New, Copy, Rename, Set as best, Delete) and the one compared with, type picker, marks, save/edit/delete, the list and the timeline bars (a thin second lane for the compared set) |
 | `frontend/court.js` | the Court layer ([TLD-0014](tld/0014-court-geometry.md)): the court of the shot on screen on its own canvas under the skeleton, the shot line under the timeline, and Edit court (drag a point, the server re-fits), Place, Reset to auto, Remove |
-| `frontend/pipeline.js` | Pipeline panel: Run / Cancel / progress for Body pose, Court and Strokes, polls only while a job is active |
+| `frontend/objects.js` | the Ball layer ([TLD-0011](tld/0011-ball-and-racket-tracking.md)): the ball on its own canvas over the skeleton, a dot with a fading 0.3 s trail, filled points hollow, a ring for a moment at each bounce (solid) or hit (dashed) |
+| `frontend/pipeline.js` | Pipeline panel: Run / Cancel / progress for Body pose, Court, Ball and Strokes, polls only while a job is active |
 | `frontend/common.js`, `style.css` | shared by both pages (`common.js` is imported by `home.js` and the Labelling modules): health check, `CONFIG` (`GET /api/config`, fetched once, top-level `await`), `api()` fetch helper, stroke types, date format; one stylesheet |
 | `backend/main.py` | FastAPI app (`backend.main:app`): serves the two pages and health/info, includes the resource routers; maps `IntegrityError` to `422`; sends `Cache-Control: no-cache` on the pages and `/static/*`, so a deploy reaches the browser on the next load; `GET /api/config`; on startup checks the settings, migrates the DB and deletes `.upload-*.part` left by a restart mid-upload. No SQL here |
-| `backend/videos.py` | `/api/videos*`: the `data/` scan + OpenCV probe, metadata, the file (Range), the pose file, upload; their SQL and bodies |
+| `backend/videos.py` | `/api/videos*`: the `data/` scan + OpenCV probe, metadata, the file (Range), the pose file, the objects file, upload; their SQL and bodies |
 | `backend/strokes.py` | `/api/videos/{id}/stroke-sets`, `/api/stroke-sets/{id}[/strokes]`, `/api/strokes/{id}`; their SQL and bodies |
 | `backend/court.py` | `/api/videos/{id}/court`, `/api/court-shots/{id}[/reset]`: a video's court shots, and the owner's edits, each re-fitted to a whole court with OpenCV (`findHomography`) |
-| `backend/jobs.py` | `/api/videos/{id}/jobs`, `/api/jobs/{id}/cancel`, the worker's heartbeat age |
+| `backend/jobs.py` | `/api/videos/{id}/jobs`, `/api/jobs/{id}/cancel`, the worker's heartbeat age; refuses the `objects` step before a pose file exists |
 | `shared/db.py` | `connect()` (foreign keys on, WAL, 5 s busy timeout), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version`; stdlib only, so the worker imports it too |
-| `shared/files.py` | the `data/` root (`RICARDOVSKY_DATA`) and layout: `video_path()`, `pose_path()` (`poses/<filename>.json`), the heartbeat file; `write_atomic()` (`.part` + `os.replace`); stdlib only |
+| `shared/files.py` | the `data/` root (`RICARDOVSKY_DATA`) and layout: `video_path()`, `pose_path()` (`poses/<filename>.json`), `objects_path()` (`objects/<filename>.json`), the heartbeat file; `write_atomic()` (`.part` + `os.replace`); stdlib only |
 | `shared/config.py` | settings ([TLD-0008](tld/0008-application-configuration.md)): code defaults < `ricardovsky.toml` < `RICARDOVSKY_<SECTION>_<KEY>`, checked, read once per process (`load()`); `[pose]` passes through to the engine's `PoseParams`; stdlib only |
-| `shared/schema.sql`, `schema-2-jobs.sql` … `schema-5-court.sql` | migration steps 1 (players, videos, strokes), 2 (jobs), 3 (stroke types for TLD-0010: the slices and `unknown`, a table rebuild), 4 (stroke sets for TLD-0012: each video's strokes move into a `Manual` set, `strokes` and `jobs` rebuilt) and 5 (`court_shots` for TLD-0014, `jobs` rebuilt for the `court` step): tables, `CHECK` constraints, indexes |
+| `shared/schema.sql`, `schema-2-jobs.sql` … `schema-6-objects.sql` | migration steps 1 (players, videos, strokes), 2 (jobs), 3 (stroke types for TLD-0010: the slices and `unknown`, a table rebuild), 4 (stroke sets for TLD-0012: each video's strokes move into a `Manual` set, `strokes` and `jobs` rebuilt) 5 (`court_shots` for TLD-0014, `jobs` rebuilt for the `court` step) and 6 (`jobs` rebuilt for the `objects` step, TLD-0011): tables, `CHECK` constraints, indexes |
 | `shared/court.py` | the court model: ITF dimensions in metres (origin at the centre of the net, y towards the far baseline), the 14 keypoints in their stored order, the 9 painted lines; stdlib only |
-| `worker/__main__.py` | pipeline worker (`python -m worker`; `python -m worker pose VIDEO` runs the engine once on a file, no DB; `python -m worker service` installs and restarts it as the systemd user service, TLD-0013): claims queued jobs, runs the step (`pose`; `court`: the court per shot, keeping the shots the owner edited; or `strokes`: stage 1 spotting saved as a new auto stroke set), writes progress and the result, honours Cancel, recovers after a crash |
+| `worker/__main__.py` | pipeline worker (`python -m worker`; `python -m worker pose VIDEO` runs the engine once on a file, no DB; `python -m worker service` installs and restarts it as the systemd user service, TLD-0013): claims queued jobs, runs the step (`pose`; `court`: the court per shot, keeping the shots the owner edited; `objects`: the ball track and its bounces; or `strokes`: stage 1 spotting saved as a new auto stroke set), writes progress and the result, honours Cancel, recovers after a crash |
 | `engines/pose/params.py` | `PoseParams`: the pose run's settings, defaults and range checks (stdlib only) |
 | `engines/pose/pipeline.py` | `run(video, params, progress)`: detect → stitch → smooth → contract, and the `params` record; the one pose run, called by the worker's job loop and its one-shot CLI (`make pose`). No DB, no `data/` layout |
 | `engines/strokes/detect.py`, `evaluate.py` | stroke spotting, stage 1 ([TLD-0010](tld/0010-automatic-stroke-classification.md)): contacts at wrist-speed peaks, rules for the class, start (split step or toss) and end (follow-through); scoring against the labels (one-to-one contact matching, per-class F1, confusion matrix, start/end error) into a markdown report. `make eval-strokes` (`python -m worker eval-strokes`) reads the labels read-only: per video, the best stroke set if it is manual, else the newest manual one; a video with no manual set is skipped |
 | `engines/court/detect.py` | court geometry ([TLD-0014](tld/0014-court-geometry.md)): `run(video, metres, lines)` → shots, each a stretch where the camera holds still, with the court's 14 keypoints or none. Keyframes every 0.5 s: the previous court re-fitted to the line pixels near it, else the full search (white-line mask, Hough lines, every line pair matched to the model, Farin scoring, plausibility checks); a cut or a court that moved 1 % of the width starts a shot. OpenCV + numpy, no weights |
+| `engines/objects/ball.py` | ball detection ([TLD-0011](tld/0011-ball-and-racket-tracking.md)): TrackNetV3 as trained by RacketVision (MIT), a U-Net over a median background + the last 4 frames at 512×288 → a heatmap, its biggest blob above 0.5 is the ball. `fetch()` downloads the pinned checkpoint, checks its SHA-256 and keeps only its tensors (read with torch's weights-only loader, the training log's classes bound to inert stubs) |
+| `engines/objects/track.py` | ball clean-up, numpy: detections chained at a ball's speed (never across a cut), each chain cut into flights where one quadratic in time stops fitting; a lone point off its flight is dropped, gaps up to 0.2 s inside a flight filled from its fit; where two flights meet, a bounce (down the screen, then up, out of the near player's reach) or a hit; `to_court()` maps a bounce to metres through its shot's court |
 | `engines/pose/detect.py` | YOLO pose + BoT-SORT per frame, progress callback; the only module importing `ultralytics` (torch) |
 | `engines/pose/stitch.py`, `smooth.py` | near-player identity across id switches and cuts; gap fill + Savitzky-Golay |
 | `engines/pose/contract.py` | contract v1: `VERSION`, `NAMES`, `SKELETON`, `contract()` |
 | `engines/pose/render.py` | debug video with the skeleton burned in (`--render`) |
 | `tests/test_strokes.py` | stroke spotting on synthetic keypoint tracks: contact frame, forehand vs two-handed backhand, slice, serve and toss start, split-step start, mirroring, no stroke across a cut, the report's numbers |
 | `tests/test_court.py` | court geometry on synthetic frames: the court found within 3 px under distractors (net tape, an ad board, a player), none on a frame without one, shots split by a pan and by a cut |
+| `tests/test_objects.py` | ball clean-up on synthetic throws: a false detection dropped, an occlusion filled, the bounce found; no fill across a cut; a near-player hit is not a bounce; a bounce in metres through a known homography |
 | `tests/test_config.py` | settings: layering, every error message, the example file naming every key (stdlib) |
 | `tests/test_api.py` / `test_pose.py` / `test_worker.py` | API tests on a temporary `data/` / stitching, smoothing, JSON contract on synthetic tracks and the engines import rule / the worker's claim, recovery, cancel and atomic write with fake steps (no GPU). Run from the repo root: `python -m tests.<name>` |
 | `backend/requirements.txt`, `engines/requirements.txt` | pins of the app image (`.venv-app`) / of the host `.venv` (plus torch cu126) |
@@ -149,7 +153,7 @@ stateDiagram-v2
 - **Progress:** `detect()` calls back after every frame; the worker writes `UPDATE jobs SET progress = ? WHERE id = ? AND status = 'running'` at most once a second, and always at 1 just before the result is renamed in. When that write touches no row, the job was cancelled: the step stops, the `.part` file is deleted, any previous pose file stays, and the job becomes `cancelled`. Cancel latency is under a second on the GTX 1060.
 - **Result:** `data/poses/<file>.json.part`, then `os.replace`, so the page never reads half a file. `done` carries a summary ("1341/1741 frames, 3 id switches"); a cancel that lands after the last write is too late, and the job ends `done`.
 - **Heartbeat:** a thread touches `data/.worker` every 2 s, even while a step holds the main thread; the API reports `worker_online` while the file is less than 10 s old. Ctrl-C and SIGTERM mark the running job `failed` "worker stopped" and remove the file.
-- **Steps:** `STEPS = {"pose": pose, "court": court, "strokes": strokes}`; a new step (feet, racket) is one function `fn(filename, progress) -> summary` plus a value in the `unknown_step` `CHECK`.
+- **Steps:** `STEPS = {"pose": pose, "court": court, "strokes": strokes, "objects": objects}`; a new step (feet, racket) is one function `fn(filename, progress) -> summary` plus a value in the `unknown_step` `CHECK`.
 
 ## API
 
@@ -162,7 +166,8 @@ Copied from [TLD-0002](tld/0002-video-database.md) and [TLD-0007](tld/0007-video
 | GET | `/api/videos/{id}/file` | the video bytes; Range requests are supported so the browser can seek |
 | PUT | `/api/videos/upload/{filename}` | raw body (the file's bytes, no multipart) → `201` and the probed video row. `422` unless a plain name ending in one of `[upload] extensions` (also an unreadable file), `409` if the name exists, `413` above `[upload] max_mb` |
 | GET | `/api/videos/{id}/pose` | `data/poses/<filename>.json` (contract v1); `404` with the `make pose` hint when it is not there yet |
-| POST | `/api/videos/{id}/jobs` | `{step: "pose" \| "court" \| "strokes"}` → `201` and the job; `409` (`one_active_job`) while one is queued, running or cancelling; `422` (`unknown_step`) |
+| GET | `/api/videos/{id}/objects` | `data/objects/<filename>.json` ([TLD-0011](tld/0011-ball-and-racket-tracking.md), contract v1: `{version, video, fps, frames, width, height, ball: [[x, y, conf] \| null], ball_fill: [frame], events: [{frame, kind: "bounce" \| "hit", court: [x_m, y_m] \| null}], params}`; `conf` is `null` on a filled frame); `404` until the step ran |
+| POST | `/api/videos/{id}/jobs` | `{step: "pose" \| "court" \| "objects" \| "strokes"}` → `201` and the job; `409` (`one_active_job`) while one is queued, running or cancelling, and for `objects` before a pose file exists; `422` (`unknown_step`) |
 | GET | `/api/videos/{id}/jobs` | `{worker_online, jobs: {step: job}}`, the latest job of each step. A job is `{id, video_id, step, status, progress, message, created_at, started_at, finished_at}` |
 | POST | `/api/jobs/{id}/cancel` | queued → `cancelled`; running → `cancelling` (the worker stops it); `200` and the job, `409` once finished |
 | GET | `/api/videos/{id}/stroke-sets` | `[{id, video_id, name, source, params, is_best, stroke_count, created_at}]`, newest first ([TLD-0012](tld/0012-stroke-sets.md)); `params` is the auto run's `StrokeParams`, `null` by hand |
@@ -236,7 +241,7 @@ erDiagram
     jobs {
         INTEGER id PK
         INTEGER video_id FK "NOT NULL, ON DELETE CASCADE"
-        TEXT step "pose | court | strokes"
+        TEXT step "pose | court | objects | strokes"
         TEXT status "queued | running | cancelling | done | failed | cancelled"
         REAL progress "0..1"
         TEXT message "summary when done, error when failed"
@@ -250,7 +255,7 @@ Index `strokes_set_start (set_id, start_s)` serves "strokes of a set in time ord
 
 ## UI
 
-Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-video-library-player.md), [TLD-0004](tld/0004-stroke-labeling.md), [TLD-0005](tld/0005-home-and-labelling-pages.md)). Desktop only (≥1280 px; checked at 1366×768 and 1920×1080). Both pages share the nav bar (markup duplicated in the two HTML files), `common.js` and `style.css`. The scripts are native ES modules (`<script type="module">`, `import`/`export` between files, no bundler): `home.js` on Home; `label.js` on Labelling, which imports `skeleton.js`, `court.js`, `strokes.js` and `pipeline.js`. Those four read the selected video and the player (`current`, `frameOf`, `seekFrame`…) from `label.js`; ES modules allow that import cycle because none of them reads it while the modules load.
+Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-video-library-player.md), [TLD-0004](tld/0004-stroke-labeling.md), [TLD-0005](tld/0005-home-and-labelling-pages.md)). Desktop only (≥1280 px; checked at 1366×768 and 1920×1080). Both pages share the nav bar (markup duplicated in the two HTML files), `common.js` and `style.css`. The scripts are native ES modules (`<script type="module">`, `import`/`export` between files, no bundler): `home.js` on Home; `label.js` on Labelling, which imports `skeleton.js`, `court.js`, `objects.js`, `strokes.js` and `pipeline.js`. Those five read the selected video and the player (`current`, `frameOf`, `seekFrame`…) from `label.js`; ES modules allow that import cycle because none of them reads it while the modules load.
 
 ```
 /                 Home (index.html + home.js)
@@ -265,8 +270,8 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 ├── nav           same, "Labelling" active, plus the video switcher <select> (changes ?video= with pushState)
 └── main.layout   [viewer | strokes]
     ├── viewer    <video> (max-height keeps controls + timeline on screen at 1366×768), controls, timeline with stroke bars;
-    │             #overlay over the picture: current stroke badge + "● CONTACT", court canvas, skeleton canvas + legend;
-    │             checkboxes Overlay · Skeleton · Raw points · Court (kept in localStorage); pose hint/warning under the timeline;
+    │             #overlay over the picture: current stroke badge + "● CONTACT", court canvas, skeleton canvas, ball canvas + legend;
+    │             checkboxes Overlay · Skeleton · Raw points · Court · Ball (kept in localStorage); pose hint/warning under the timeline;
     │             the court line ("Court · shot 3 of 12 (frames …) · automatic, fit 91 %") with Edit court · Place court ·
     │             Reset to auto · Remove court; while editing the court canvas takes the pointer and the video pauses
     ├── strokes   right column, sticky beside the video, two collapsible <details> panes whose bodies resize

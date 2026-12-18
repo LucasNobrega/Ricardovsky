@@ -1,0 +1,95 @@
+"""Ball and racket self-check (TLD-0011) on synthetic tracks, no GPU, no weights: python -m tests.test_objects"""
+import numpy as np
+
+from engines.objects.track import TrackParams, clean, in_reach, pick, to_court
+from shared.court import METRES
+
+FPS, W = 50, 1280
+
+
+def throw(f0, f1, p0, v, g=900.0):
+    """Image positions of a ball thrown from p0 with velocity v (px/s), screen gravity g (px/s², down)."""
+    t = (np.arange(f0, f1) - f0) / FPS
+    return {f: (p0[0] + v[0] * s, p0[1] + v[1] * s + 0.5 * g * s * s) for f, s in zip(range(f0, f1), t)}
+
+
+def test_flight_outlier_gap_bounce():
+    # down the screen for 20 frames, bounce at frame 20, back up the screen for 20
+    down = throw(0, 21, (200, 300), (600, 200))
+    x20, y20 = down[20]
+    up = throw(20, 40, (x20, y20), (600, -400))
+    dets = {**down, **up}
+    dets[10] = (dets[10][0] + 80, dets[10][1] - 60)  # a false detection mid-flight
+    for f in (25, 26, 27):  # occluded
+        del dets[f]
+    dets[60] = (900, 100)  # a lone blob later on: no ball
+    track, filled, events, dropped = clean(dets, 70, FPS, W)
+    assert dropped == [10, 60], dropped
+    assert filled == [10, 25, 26, 27], filled
+    truth = {**down, **up}
+    for f in (10, 25, 26, 27):
+        assert np.hypot(*np.subtract(track[f], truth[f])) < 2, (f, track[f], truth[f])
+    assert events == [(20, "bounce", None)], events
+    assert track[60] is None and track[45] is None
+
+
+def test_pick_skips_a_fixed_spot():
+    ball = throw(0, 40, (200, 300), (600, 200))
+    spot = (1000.0, 200.0, 0.9)  # a bright fixed spot (a logo, a line crossing), the biggest blob on odd frames
+    cands = {f: [spot, (*xy, 0.8)] if f % 2 else [(*xy, 0.8), spot] for f, xy in ball.items()}
+    picked = pick(cands, FPS, W, TrackParams())
+    assert all(np.allclose(picked[f][:2], ball[f]) for f in ball), "followed the spot"
+
+
+def test_never_across_a_cut():
+    dets = throw(0, 30, (200, 300), (600, 0), g=0)
+    del dets[15]
+    track, filled, _, _ = clean(dets, 30, FPS, W, cuts=[15])
+    assert 15 not in filled and track[15] is None  # the gap sits on a cut: no fill
+    track, filled, _, _ = clean(dets, 30, FPS, W)
+    assert filled == [15]
+
+
+def test_too_fast_is_two_objects():
+    a = throw(0, 10, (100, 300), (300, 0), g=0)
+    b = throw(10, 20, (1100, 300), (300, 0), g=0)  # 1000 px in one frame: not the same ball
+    track, _, events, dropped = clean({**a, **b}, 20, FPS, W)
+    assert not dropped and not events and all(track[f] is not None for f in range(20))
+
+
+def test_near_player_hit_is_not_a_bounce():
+    down = throw(0, 21, (200, 300), (600, 200))
+    up = throw(20, 40, down[20], (600, -400))
+    joints = [None] * 17
+    joints[8], joints[10] = (down[20][0], down[20][1] - 90), (down[20][0] + 10, down[20][1] - 40)  # elbow, wrist
+    pose = [joints] * 40
+    _, _, events, _ = clean({**down, **up}, 40, FPS, W, pose=pose)
+    assert events == [(20, "hit", None)], events
+    assert not in_reach(joints, (down[20][0] + 300, down[20][1]), 3.5)
+
+
+def test_court_decides_bounce_or_hit():
+    # the same turn: a bounce where its ground point is on the court, a hit (the ball is in the air) where it is not
+    down = throw(0, 21, (200, 300), (600, 200))
+    up = throw(20, 40, down[20], (600, -400))
+    for metres, kind in [((2.0, 8.0), "bounce"), ((1.0, 18.0), "hit")]:
+        _, _, events, _ = clean({**down, **up}, 40, FPS, W, ground=lambda f, xy, m=metres: m)
+        assert events == [(20, kind, metres if kind == "bounce" else None)], events
+
+
+def test_bounce_to_court_metres():
+    h = np.array([[40.0, 0, 640], [0, 20, 360], [0, 0.001, 1]])  # some homography metres -> pixels
+    px = lambda m: (h @ [*m, 1])[:2] / (h @ [*m, 1])[2]
+    kps = [px(m) for m in METRES]
+    assert np.allclose(to_court(px((1.5, -7.0)), kps, METRES), (1.5, -7.0), atol=0.01)
+
+
+if __name__ == "__main__":
+    test_near_player_hit_is_not_a_bounce()
+    test_court_decides_bounce_or_hit()
+    test_bounce_to_court_metres()
+    test_flight_outlier_gap_bounce()
+    test_pick_skips_a_fixed_spot()
+    test_never_across_a_cut()
+    test_too_fast_is_two_objects()
+    print("ok")

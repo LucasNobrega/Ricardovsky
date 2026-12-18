@@ -33,6 +33,7 @@
           <div id="overlay" class="overlay" aria-hidden="true">
             <canvas id="court"></canvas> <!-- under the skeleton; takes the pointer only while editing the court -->
             <canvas id="pose"></canvas>
+            <canvas id="objects"></canvas> <!-- ball over the skeleton -->
             <div id="ov-info" class="ov-info">
               <span id="ov-stroke" class="ov-stroke" hidden></span>
               <span id="ov-contact" class="ov-contact" hidden>● CONTACT</span>
@@ -58,6 +59,7 @@
           <label class="inline"><input type="checkbox" id="skeleton-on" checked> Skeleton</label>
           <label class="inline"><input type="checkbox" id="raw-on"> Raw points</label>
           <label class="inline"><input type="checkbox" id="court-on" checked> Court</label>
+          <label class="inline"><input type="checkbox" id="ball-on" checked> Ball</label>
           <output id="clock" aria-live="off">0.00 s · frame 0</output>
         </div>
         <div class="timeline">
@@ -66,6 +68,7 @@
           <input type="range" id="seek" min="0" max="0" step="any" value="0" aria-label="Seek">
         </div>
         <p id="pose-msg" class="hint" role="status" aria-live="polite"></p>
+        <p id="objects-msg" class="hint" role="status" aria-live="polite"></p>
         <div class="court-bar">
           <p id="court-msg" class="hint"></p> <!-- not live: it changes with every shot while a panning video plays -->
           <div id="court-tools" class="court-tools" role="group" aria-label="Court of this shot" hidden>
@@ -175,8 +178,13 @@
               <button type="button" id="court-run">Run</button>
               <button type="button" id="court-cancel" hidden>Cancel</button>
             </span></li>
-          <li class="off"><span class="n" aria-hidden="true">4</span><span class="step-name">Racket</span>
-            <span class="step-state">coming in phase 5 <button type="button" disabled>Run</button></span></li>
+          <li><span class="n" aria-hidden="true">4</span><span class="step-name">Ball</span>
+            <span class="step-state">
+              <progress id="objects-progress" max="1" value="0" aria-label="Ball progress" hidden></progress>
+              <span id="objects-state"></span>
+              <button type="button" id="objects-run">Run</button>
+              <button type="button" id="objects-cancel" hidden>Cancel</button>
+            </span></li>
           <li><span class="n" aria-hidden="true">5</span><span class="step-name">Strokes</span>
             <span class="step-state">
               <progress id="strokes-progress" max="1" value="0" aria-label="Strokes progress" hidden></progress>
