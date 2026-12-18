@@ -1,48 +1,54 @@
 # Architecture
 
-Ricardovsky has two halves: a **web app** for browsing local tennis videos and labelling strokes, and an **offline tracking CLI** that writes the near player's keypoints per frame. They meet in `data/poses/`: the Labelling page draws those keypoints as a skeleton over the video. Labels from the web app become the ground truth for the tracking/biomechanics work later.
+Ricardovsky has two halves: a **web app** for uploading and browsing local tennis videos and labelling strokes, and the **tracking pipeline** that writes the near player's keypoints per frame. The pipeline runs on the host GPU, either from the browser (the app queues a job, `worker.py` runs it) or by hand with `make pose`. Both halves meet in `data/`: the jobs table in the shared SQLite file, and the keypoints in `data/poses/`, which the Labelling page draws as a skeleton over the video. Labels from the web app become the ground truth for the tracking/biomechanics work later.
 
 ```mermaid
 flowchart LR
     subgraph host["Workstation (Docker)"]
         UI["Browser UI: Home + Labelling<br/>app/static (vanilla JS)"] -- "fetch JSON / Range GET" --> API["FastAPI + uvicorn<br/>app/main.py"]
-        API --> DB[("SQLite<br/>data/ricardovsky.db")]
-        API -- "scan + probe (OpenCV headless)<br/>stream bytes" --> FILES["data/*.mp4|webm|mov"]
+        API -- "jobs: queue, cancel, read" --> DB[("SQLite (WAL)<br/>data/ricardovsky.db")]
+        API -- "upload, scan + probe (OpenCV headless)<br/>stream bytes" --> FILES["data/*.mp4|webm|mov"]
     end
-    subgraph cli["Offline CLI (not wired to the web app)"]
-        IN["data/clip.mp4"] --> POSE["YOLO pose<br/>yolo26m-pose.pt"] --> TRACK["BoT-SORT +<br/>near-player stitching"] --> SMOOTH["gap fill +<br/>Savitzky-Golay"] --> OUT["data/poses/clip.mp4.json<br/>(out.mp4 with --render)"]
+    subgraph gpu["Host .venv, GPU (make worker / make pose)"]
+        WK["worker.py<br/>claim, progress, finish"] --> RUN["track.run()"]
+        IN["data/clip.mp4"] --> RUN
+        RUN --> POSE["YOLO pose<br/>yolo26m-pose.pt"] --> TRACK["BoT-SORT +<br/>near-player stitching"] --> SMOOTH["gap fill +<br/>Savitzky-Golay"] --> OUT["data/poses/clip.mp4.json<br/>(out.mp4 with --render)"]
     end
+    WK -- "same file through the ./data bind mount" --> DB
+    API -- "GET /pose" --> OUT
     subgraph ci["GitHub Actions (ci.yml)"]
-        T["test: ruff + test_track.py (CPU torch)"] & A["api: test_api.py"] & W["web: make deploy + smoke"] --> P["publish (main only)"] --> GHCR["ghcr.io/lucasnobrega/ricardovsky-web"]
+        T["test: ruff + test_track.py + test_worker.py (CPU torch)"] & A["api: test_api.py"] & W["web: make deploy + smoke"] --> P["publish (main only)"] --> GHCR["ghcr.io/lucasnobrega/ricardovsky-web"]
     end
 ```
 
-**Runtime:** `compose.yaml` runs one container, `ricardovsky-web`, on `127.0.0.1:8000`, with `./data` bind-mounted to `/srv/data`. The image (`python:3.12-slim`, non-root uid 1000, `HEALTHCHECK` on `/api/health`) has no torch. `compose.dev.yaml` adds a read-only `./app` mount and `uvicorn --reload` for `make dev`.
+**Runtime:** `compose.yaml` runs one container, `ricardovsky-web`, on `127.0.0.1:8000`, with `./data` bind-mounted to `/srv/data`. The image (`python:3.12-slim`, non-root uid 1000, `HEALTHCHECK` on `/api/health`) has no torch. `compose.dev.yaml` adds a read-only `./app` mount and `uvicorn --reload` for `make dev`. The **worker** is not in a container: Docker here has no GPU runtime, so `make worker` runs `worker.py` in the host `.venv`, in the foreground, beside `make deploy` ([TLD-0007](tld/0007-video-pipeline-runs.md)). Both processes open the same SQLite file through the bind mount (same kernel, same uid 1000), so WAL locking works between them.
 
 ## Module map
 
 | File | Responsibility |
 |---|---|
-| `app/main.py` | FastAPI app: serves the two pages, health/info, video and stroke endpoints; maps `IntegrityError` to `422` |
-| `app/db.py` | `connect()` (foreign keys on, WAL), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version` |
-| `app/schema.sql` | the whole schema (version 1): tables, `CHECK` constraints, index |
+| `app/main.py` | FastAPI app: serves the two pages, health/info, video, upload, job and stroke endpoints; maps `IntegrityError` to `422` |
+| `app/db.py` | `connect()` (foreign keys on, WAL, 5 s busy timeout), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version`, the heartbeat path; stdlib only, so the worker imports it too |
+| `app/schema.sql`, `app/schema-2-jobs.sql` | migration steps 1 (players, videos, strokes) and 2 (jobs): tables, `CHECK` constraints, indexes |
 | `app/static/index.html`, `home.js` | Home page: intro, totals per stroke type, video table with a "Label" link per video |
 | `app/static/label.html`, `label.js` | Labelling page: video switcher, player with frame stepping and timeline, stroke labelling, details form |
 | `app/static/common.js`, `style.css` | shared by both pages: health check, `api()` fetch helper, stroke types, date format; one stylesheet |
-| `track.py` | CLI: pose detection + tracking, near-player stitching, smoothing, keypoints JSON (contract v1), optional overlay render |
-| `test_api.py` / `test_track.py` | API tests on a temporary `data/` / stitching, smoothing and JSON contract on synthetic tracks |
+| `track.py` | pose detection + tracking, near-player stitching, smoothing, keypoints JSON (contract v1); `run()` is the one pose run, called by its CLI (`make pose`) and by the worker; optional overlay render |
+| `worker.py` | pipeline worker: claims queued jobs, runs the step, writes progress and the result, honours Cancel, recovers after a crash |
+| `test_api.py` / `test_track.py` / `test_worker.py` | API tests on a temporary `data/` / stitching, smoothing and JSON contract on synthetic tracks / the worker's claim, recovery, cancel and atomic write with fake steps (no GPU) |
 | `Dockerfile`, `compose.yaml`, `compose.dev.yaml`, `Makefile` | image, run config, dev override, commands |
 | `.github/workflows/ci.yml` | CI on every PR, image publish on `main` |
 
 ## Pipeline
 
-Pose extraction runs on the host, in `.venv` (torch CUDA 12.6 build, GPU), never in the app container ([TLD-0006](tld/0006-body-skeleton-overlay.md)):
+Pose extraction runs on the host, in `.venv` (torch CUDA 12.6 build, GPU), never in the app container ([TLD-0006](tld/0006-body-skeleton-overlay.md)). It starts from the browser (Run on the Pipeline panel, with `make worker` running) or by hand; both call `track.run()` with the same defaults and write the same file:
 
 ```bash
+make worker                     # runs the jobs queued from the web app, until Ctrl-C
 make pose VIDEO=data/clip.mp4   # -> data/poses/clip.mp4.json; prints frame count, id switches, coverage per joint
 ```
 
-`track.py` runs in four steps:
+`track.run()` runs in four steps:
 
 1. **Detect and track.** YOLO26m-pose (COCO-17 keypoints) plus BoT-SORT (`botsort.yaml`) on every decoded frame, which gives boxes and keypoints per tracker id.
 2. **Stitch the near player** (`stitch()`). Seed with the id that has the biggest summed box area. When that id ends, continue with the first id that starts within 0.5 s and whose box centre is within one box-width of the last box. The same rule runs backwards from the seed's first frame. Anything else is left as a gap, because a gap is better than a jump to another person. Edited footage cuts between camera shots and the player reappears elsewhere, so when a chain stops, the biggest unused id that shares no frame with the chosen ones, lasts at least 1 s and is at least half the first seed's height starts a new chain (the far player and ball kids are much smaller). The frames where the id changed, both same-shot bridges and new chains after a cut, are listed in `id_switches`.
@@ -63,16 +69,42 @@ make pose VIDEO=data/clip.mp4   # -> data/poses/clip.mp4.json; prints frame coun
 
 Points are in source pixels (x right, y down, origin top-left). Frame `i` is shown from `i/fps` to `(i+1)/fps`.
 
+### Worker
+
+`worker.py` ([TLD-0007](tld/0007-video-pipeline-runs.md)) is a single foreground process. Its states and moves:
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: Run (POST jobs)
+    queued --> running: worker claims, oldest first
+    queued --> cancelled: Cancel
+    running --> cancelling: Cancel
+    cancelling --> cancelled: next progress write touches no row, or found at startup
+    running --> done: result renamed into place
+    running --> failed: exception, worker stopped (Ctrl-C) or worker restarted (crash)
+```
+
+- **Start:** it refuses to run when the DB's `user_version` is older than 2 (the app owns migrations: start it once), or when another worker holds the `flock` on `data/.worker` (a second worker's recovery would fail the first one's job; the kernel drops the lock on a crash). Then it recovers: `running` → `failed` "worker restarted", `cancelling` → `cancelled`.
+- **Claim:** one `UPDATE jobs SET status = 'running' … WHERE id = (SELECT … WHERE status = 'queued' ORDER BY id LIMIT 1) RETURNING …`, so a job is claimed once even if the app writes at the same moment. Idle: sleep 1 s.
+- **Progress:** `detect()` calls back after every frame; the worker writes `UPDATE jobs SET progress = ? WHERE id = ? AND status = 'running'` at most once a second, and always at 1 just before the result is renamed in. When that write touches no row, the job was cancelled: the step stops, the `.part` file is deleted, any previous pose file stays, and the job becomes `cancelled`. Cancel latency is under a second on the GTX 1060.
+- **Result:** `data/poses/<file>.json.part`, then `os.replace`, so the page never reads half a file. `done` carries a summary ("1341/1741 frames, 3 id switches"); a cancel that lands after the last write is too late, and the job ends `done`.
+- **Heartbeat:** a thread touches `data/.worker` every 2 s, even while a step holds the main thread; the API reports `worker_online` while the file is less than 10 s old. Ctrl-C and SIGTERM mark the running job `failed` "worker stopped" and remove the file.
+- **Steps:** `STEPS = {"pose": pose}`; a new step (feet, racket, court) is one function `fn(filename, progress) -> summary` plus a value in the `unknown_step` `CHECK`.
+
 ## API
 
-Copied from [TLD-0002](tld/0002-video-database.md); keep the two in sync. Also: `GET /` (Home), `GET /label` (Labelling), `/static/*`, `GET /api/health`, `GET /api/info`.
+Copied from [TLD-0002](tld/0002-video-database.md) and [TLD-0007](tld/0007-video-pipeline-runs.md); keep them in sync. Also: `GET /` (Home), `GET /label` (Labelling), `/static/*`, `GET /api/health`, `GET /api/info`.
 
 | Method | Path | Body / result |
 |---|---|---|
 | GET | `/api/videos` | `[{id, filename, exists, player, hand, played_on, tournament, fps, duration_s, width, height, stroke_count}]` |
 | PATCH | `/api/videos/{id}` | `{player?, hand?, played_on?, tournament?}`. The player is matched by name and created if new. |
 | GET | `/api/videos/{id}/file` | the video bytes; Range requests are supported so the browser can seek |
+| PUT | `/api/videos/upload/{filename}` | raw body (the file's bytes, no multipart) → `201` and the probed video row. `422` unless a plain name ending in `.mp4`/`.webm`/`.mov` (also an unreadable file), `409` if the name exists, `413` above 1 GB |
 | GET | `/api/videos/{id}/pose` | `data/poses/<filename>.json` (contract v1); `404` with the `make pose` hint when it is not there yet |
+| POST | `/api/videos/{id}/jobs` | `{step: "pose"}` → `201` and the job; `409` (`one_active_job`) while one is queued, running or cancelling; `422` (`unknown_step`) |
+| GET | `/api/videos/{id}/jobs` | `{worker_online, jobs: {step: job}}`, the latest job of each step. A job is `{id, video_id, step, status, progress, message, created_at, started_at, finished_at}` |
+| POST | `/api/jobs/{id}/cancel` | queued → `cancelled`; running → `cancelling` (the worker stops it); `200` and the job, `409` once finished |
 | GET | `/api/videos/{id}/strokes` | `[{id, type, start_s, end_s, contact_s, notes}]` ordered by `start_s` |
 | POST | `/api/videos/{id}/strokes` | `{type, start_s, end_s, contact_s?, notes?}` → `201` and the stroke |
 | PATCH / DELETE | `/api/strokes/{id}` | partial update / `204` |
@@ -85,6 +117,7 @@ From `app/schema.sql` (it wins on any disagreement). All tables are `STRICT`; ti
 erDiagram
     players ||--o{ videos : "plays in"
     videos  ||--o{ strokes : "contains"
+    videos  ||--o{ jobs : "runs of"
     players {
         INTEGER id PK
         TEXT name "UNIQUE NOT NULL"
@@ -111,9 +144,20 @@ erDiagram
         TEXT notes
         TEXT created_at "UTC, default now"
     }
+    jobs {
+        INTEGER id PK
+        INTEGER video_id FK "NOT NULL, ON DELETE CASCADE"
+        TEXT step "pose"
+        TEXT status "queued | running | cancelling | done | failed | cancelled"
+        REAL progress "0..1"
+        TEXT message "summary when done, error when failed"
+        TEXT created_at "UTC, default now"
+        TEXT started_at "NULL until claimed"
+        TEXT finished_at "NULL while active"
+    }
 ```
 
-Index `strokes_video_start (video_id, start_s)` serves "strokes of a video in time order".
+Index `strokes_video_start (video_id, start_s)` serves "strokes of a video in time order". The partial unique index `one_active_job (video_id, step) WHERE status IN ('queued', 'running', 'cancelling')` allows one active run per video and step; finished jobs stay as the run history and are deleted with their video.
 
 ## UI
 
@@ -154,9 +198,22 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 2. "Label" opens `/label?video=<id>`. The Labelling page loads the list again for its switcher and points `<video>` at `/api/videos/{id}/file`. Picking another video in the switcher pushes `?video=<id>` and swaps the video without reloading the page.
 3. On a seek, the browser sends `Range: bytes=…`. Starlette's `FileResponse` answers `206 Partial Content`, so the whole file is never downloaded.
 
+**Upload a video**
+
+1. `PUT /api/videos/upload/<name>` with the file as the raw body. The name is checked first (plain basename, video suffix, not already in `data/` or the DB), and a `Content-Length` above 1 GB is refused before any byte is read.
+2. The body streams to `data/.upload-<random>.part` (hidden and not a video suffix, so the library scan skips it), counting bytes: a chunked body that passes 1 GB stops with `413`. Any error or a dropped connection deletes the `.part` file.
+3. `os.link` puts it at `data/<name>` (it fails, rather than overwrite, if the name appeared meanwhile), then the `.part` is removed. OpenCV probes it as the scan does; an unreadable file is deleted again (`422`). The new row comes back with `201`.
+
+**Run a pipeline step**
+
+1. Run → `POST /api/videos/{id}/jobs {step: "pose"}` inserts a `queued` row. A second click while one is active hits `one_active_job` → `409`.
+2. The worker (`make worker`) claims it within a second, runs `track.run()` and writes progress about once a second. The page polls `GET /api/videos/{id}/jobs` every second while a job is active; without a fresh heartbeat it shows "run `make worker`".
+3. The worker writes `data/poses/<file>.json.part`, renames it into place and marks the job `done` with its summary; the page then loads the new skeleton. An exception marks it `failed` with its last line.
+4. Cancel → `POST /api/jobs/{id}/cancel`: a queued job is `cancelled` at once; a running one turns `cancelling`, and the worker's next progress write finds it, stops, keeps the previous pose file and sets `cancelled`.
+
 **See the skeleton**
 
-1. On the host: `make pose VIDEO=data/clip.mp4` writes `data/poses/clip.mp4.json` (see Pipeline). The container sees it through the `./data` mount; nothing restarts.
+1. On the host: Run on the Pipeline panel (with `make worker`), or `make pose VIDEO=data/clip.mp4`, writes `data/poses/clip.mp4.json` (see Pipeline). The container sees it through the `./data` mount; nothing restarts.
 2. Selecting the video calls `GET /api/videos/{id}/pose`. `404` shows the hint; `200` loads the file once.
 3. Every presented frame (`requestVideoFrameCallback`, and `seeked` when paused) draws that frame's skeleton.
 
@@ -180,3 +237,5 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 - [TLD-0003](tld/0003-video-library-player.md): video library and player in vanilla JS, with no build step.
 - [TLD-0004](tld/0004-stroke-labeling.md): keyboard-first stroke labelling, with client validation mirroring the DB checks.
 - [TLD-0005](tld/0005-home-and-labelling-pages.md): Home and Labelling as two static pages (no SPA router, no templates), selection in `?video=`, desktop only.
+- [TLD-0006](tld/0006-body-skeleton-overlay.md): the skeleton overlay reads a stored pose file (contract v1), never runs the model on the fly.
+- [TLD-0007](tld/0007-video-pipeline-runs.md): uploads as a raw `PUT` body (no `python-multipart`); a `jobs` table in the same SQLite file as the queue (no Redis/Celery); a host worker because Docker here has no GPU runtime; polling instead of server-sent events.
