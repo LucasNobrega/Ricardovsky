@@ -1,6 +1,8 @@
+import json
+
 import numpy as np
 
-from track import smooth
+from track import NAMES, contract, smooth, stitch
 
 
 def test_smooth():
@@ -24,6 +26,99 @@ def test_smooth():
     assert sm_err < raw_err * 0.7, (raw_err, sm_err)
 
 
+def test_smooth_keeps_wrist_peak():
+    # the wrist at contact: a 300 px swing peaking at frame 60, about 0.25 s wide at 23.976 fps
+    fps, t = 23.976, np.arange(120)
+    kps = np.zeros((120, 17, 3))
+    kps[:, :, 0] = 500 + 300 * np.exp(-(((t - 60) / 3) ** 2))[:, None]
+    kps[:, :, 1], kps[:, :, 2] = 400, 0.9
+    out = smooth(kps, fps)
+    assert abs(out[60, 9, 0] - kps[60, 9, 0]) <= 5, out[58:63, 9, 0]
+    assert np.abs(out[:, 9] - kps[:, 9, :2]).max() <= 5
+
+
+def box_track(frames, cx, cy, w=100, h=200):
+    return {f: (cx, cy, w, h) for f in frames}
+
+
+def test_smooth_never_crosses_a_cut():
+    fps = 25
+    raw = np.full((60, 17, 3), np.nan)
+    raw[:30] = [1150, 400, 0.9]  # the player before the cut ...
+    raw[31:] = [650, 400, 0.9]  # ... and 500 px away after it; frame 30 is the 1-frame hole at the cut
+    sm = smooth(raw, fps, cuts=[31])
+    assert np.isnan(sm[30]).all()  # the hole stays a hole, not a point in the middle of the court
+    assert np.abs(sm[:30, :, 0] - 1150).max() < 1 and np.abs(sm[31:, :, 0] - 650).max() < 1  # no blending at the edges
+
+
+def test_stitch_ignores_a_blip_in_a_hole():
+    fps = 25
+    boxes = {1: box_track([*range(40), *range(46, 100)], 500, 600),
+             2: box_track([41, 42], 1100, 600)}  # full-size false positive, 2 frames, inside the player's own hole
+    chosen, switches = stitch(boxes, fps)
+    assert set(chosen.values()) == {1} and switches == []
+
+
+def test_stitch_bridges_id_switch():
+    fps = 25  # max wait 0.5 s = 12.5 frames
+    boxes = {
+        1: box_track(range(50), 500, 600),  # near player, lost at frame 49
+        2: box_track(range(55, 100), 540, 600),  # same player, new id 5 frames later, 40 px away
+        3: box_track(range(52, 100), 1500, 300, 40, 80),  # ball kid starting first, but far away
+        4: box_track(range(100), 900, 200, 30, 60),  # far player, there all along
+    }
+    chosen, switches = stitch(boxes, fps)
+    assert chosen == {**dict.fromkeys(range(50), 1), **dict.fromkeys(range(55, 100), 2)}
+    assert switches == [55]
+
+    # an id that starts before the seed is stitched backwards with the same rule
+    boxes[5] = box_track(range(-20, -3), 520, 600)
+    chosen, switches = stitch(boxes, fps)
+    assert chosen[-20] == 5 and switches == [0, 55]
+
+
+def test_stitch_rejects_far_or_late_id():
+    fps = 25
+    boxes = {1: box_track(range(50), 500, 600),
+             2: box_track(range(55, 100), 650, 600, 40, 80),  # 150 px > one box-width: another person
+             3: box_track(range(70, 100), 500, 600, 40, 80)}  # right place, but 20 frames (0.8 s) later
+    chosen, switches = stitch(boxes, fps)
+    assert set(chosen.values()) == {1} and switches == []
+
+
+def test_stitch_reseeds_after_a_cut():
+    fps = 25
+    boxes = {1: box_track(range(50), 500, 600),
+             2: box_track(range(52, 100), 1200, 500),  # camera cut: the player, same size, somewhere else
+             3: box_track(range(52, 100), 900, 200, 40, 80),  # far player in the new shot: too small to seed
+             4: box_track(range(40, 60), 300, 600, 90, 190)}  # big but overlaps the chosen frames: never taken
+    chosen, switches = stitch(boxes, fps)
+    assert chosen == {**dict.fromkeys(range(50), 1), **dict.fromkeys(range(52, 100), 2)}
+    assert switches == [52]
+
+
+def test_contract():
+    fps, n = 23.976, 10
+    raw = np.full((n, 17, 3), np.nan)
+    raw[:5] = [100.123, 200.456, 0.9]
+    raw[2, 9, 2] = 0.3  # below conf -> null in raw
+    sm = smooth(raw, fps)
+    params = {"model": "yolo26m-pose.pt", "ultralytics": "8.4.244", "tracker": "botsort.yaml", "conf": 0.5,
+              "max_gap_s": 0.25, "window_s": 0.15, "polyorder": 2, "commit": "abc1234"}
+    d = json.loads(json.dumps(contract("data/clip.mp4", fps, 1920, 1080, raw, sm, params, [3])))
+    assert list(d) == ["version", "video", "fps", "frames", "width", "height", "keypoints", "skeleton",
+                       "params", "id_switches", "raw", "smooth"]
+    assert (d["version"], d["video"], d["frames"], d["id_switches"]) == (1, "clip.mp4", n, [3])
+    assert d["keypoints"] == NAMES and all(len(e) == 2 for e in d["skeleton"])
+    assert list(d["params"]) == list(params)
+    assert len(d["raw"]) == len(d["smooth"]) == n
+    assert all(len(f) == 17 for f in d["raw"] + d["smooth"])
+    assert d["raw"][0][0] == [100.12, 200.46, 0.9] and d["smooth"][0][0] == [100.12, 200.46]
+    assert d["raw"][2][9] is None and d["raw"][7][0] is None and d["smooth"][7][0] is None
+
+
 if __name__ == "__main__":
-    test_smooth()
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
     print("ok")

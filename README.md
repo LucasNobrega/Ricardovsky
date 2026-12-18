@@ -18,11 +18,12 @@ python3 -m venv .venv
 ## Usage
 
 ```bash
-.venv/bin/python track.py match.mp4 -o out.mp4   # -> out.mp4 (overlay) + out.json (keypoints)
-.venv/bin/python test_track.py                   # smoothing self-check
+make pose VIDEO=data/match.mp4                   # -> data/poses/match.mp4.json (near player's keypoints)
+.venv/bin/python track.py match.mp4 -o out.json --render out.mp4   # same, plus a video with the skeleton burned in
+.venv/bin/python test_track.py                   # stitching, smoothing and JSON contract self-check
 ```
 
-Overlay: blue = player's left side, orange = right, green dots = raw detections (before smoothing).
+The JSON format and the near-player rule are described in [docs/architecture.md](docs/architecture.md#pipeline). In the rendered video, blue is the player's left side, orange the right side, and the green dots are the raw detections before smoothing.
 
 ## Web prototype
 

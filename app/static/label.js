@@ -46,6 +46,7 @@ function select(v) {
   resetMarks();
   $("stroke-form").disabled = !v.exists;
   loadStrokes();
+  loadPose();
   video.pause();
   if (!v.exists) {
     video.removeAttribute("src");
@@ -122,7 +123,7 @@ if ("requestVideoFrameCallback" in video) {
   video.addEventListener("timeupdate", () => renderOverlay(frameOf(video.currentTime)));
 }
 
-// --- overlay over the picture (stroke + contact now; the skeleton canvas goes in the same #overlay later) ---
+// --- overlay over the picture: stroke + contact badges, skeleton canvas ---
 const CONTACT_SHOW_S = 0.2; // long enough to see at 1×; frame-stepping shows it exactly from the contact frame
 let shownFrame = 0;
 
@@ -130,6 +131,10 @@ function fitOverlay() { // #overlay = the picture's box inside <video> (object-f
   const W = video.clientWidth, H = video.clientHeight, vw = video.videoWidth || W, vh = video.videoHeight || H;
   const k = Math.min(W / vw, H / vh), w = vw * k, h = vh * k;
   Object.assign($("overlay").style, { left: `${(W - w) / 2}px`, top: `${(H - h) / 2}px`, width: `${w}px`, height: `${h}px` });
+  const c = $("pose"); // device pixels, so lines stay sharp on HiDPI screens
+  c.width = Math.round(w * devicePixelRatio);
+  c.height = Math.round(h * devicePixelRatio);
+  drawPose();
 }
 new ResizeObserver(fitOverlay).observe(video);
 video.addEventListener("loadedmetadata", fitOverlay);
@@ -147,9 +152,97 @@ function renderOverlay(f = shownFrame) {
   }
   const n = Math.max(1, Math.round(CONTACT_SHOW_S * fps()));
   $("ov-contact").hidden = !strokes.some((x) => x.contact_s !== null && f >= frameOf(x.contact_s) && f < frameOf(x.contact_s) + n);
+  drawPose();
 }
-$("overlay-on").checked = localStorage.getItem("overlay") !== "0";
-$("overlay-on").onchange = (e) => { localStorage.setItem("overlay", e.target.checked ? "1" : "0"); renderOverlay(); };
+// layer toggles, kept across reloads; [checkbox, localStorage key, default]
+for (const [id, key, on] of [["overlay-on", "overlay", true], ["skeleton-on", "skeleton", true], ["raw-on", "rawPoints", false]]) {
+  $(id).checked = (localStorage.getItem(key) ?? (on ? "1" : "0")) === "1";
+  $(id).onchange = (e) => { localStorage.setItem(key, e.target.checked ? "1" : "0"); renderOverlay(); };
+}
+
+// --- skeleton (TLD-0006): data/poses/<file>.json from track.py, contract v1 ---
+let pose = null; // the current video's pose file, or null
+const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const sideOf = (name) => (name.startsWith("l_") ? "left" : name.startsWith("r_") ? "right" : "center");
+
+async function loadPose() {
+  const v = current;
+  pose = null; // never draw the previous video's skeleton
+  drawPose();
+  say($("pose-msg"), "");
+  if (!v.exists) return;
+  let p = null, msg = "", warn = false;
+  try {
+    const r = await fetch(`/api/videos/${v.id}/pose`, { cache: "no-cache" }); // a re-run of make pose shows on reload
+    if (r.status === 404) msg = `No skeleton for this video yet: run make pose VIDEO=data/${v.filename} on the host, then reload.`;
+    else if (!r.ok) [msg, warn] = [`Could not load the skeleton (${r.status}).`, true];
+    else p = await r.json();
+  } catch (e) {
+    [msg, warn] = [`Could not load the skeleton: ${e.message}`, true];
+  }
+  if (v.id !== current?.id) return; // another video was selected meanwhile (Save details swaps in a new object for the same id)
+  if (p && p.version !== 1) [p, msg, warn] = [null, `The pose file is version ${p.version}; this page reads version 1.`, true];
+  const frames = Math.round(v.duration_s * v.fps);
+  if (p && (Math.abs(p.frames - frames) > 1 || Math.abs(p.fps - v.fps) > 0.01)) {
+    [msg, warn] = [`Warning: the pose file has ${p.frames} frames at ${p.fps.toFixed(3)} fps, the video ${frames} at ` +
+      `${v.fps.toFixed(3)} fps. The skeleton may drift; re-run make pose.`, true];
+  }
+  pose = p;
+  say($("pose-msg"), msg, warn);
+  drawPose();
+}
+
+function drawPose(f = shownFrame) {
+  const c = $("pose"), g = c.getContext("2d"), skel = $("skeleton-on").checked;
+  g.clearRect(0, 0, c.width, c.height);
+  $("pose-legend").hidden = !pose || !skel;
+  if (!pose) return;
+  // source pixels -> canvas pixels, one factor per axis
+  const sx = c.width / pose.width, sy = c.height / pose.height; // keypoints are in the decoder's pixels
+  const lw = Math.max(2 * devicePixelRatio, c.height / 180), pts = pose.smooth[f];
+  g.lineCap = "round";
+  if (skel && pts) {
+    for (const outline of [true, false]) { // a dark stroke under each line holds contrast on any court
+      for (const [a, b] of pose.skeleton) {
+        const p = pts[a], q = pts[b];
+        if (!p || !q) continue; // a joint not seen: draw nothing rather than guess
+        const sa = sideOf(pose.keypoints[a]), side = sa === sideOf(pose.keypoints[b]) ? sa : "center";
+        g.setLineDash(!outline && side === "right" ? [2 * lw, 1.5 * lw] : []); // dashed right: not colour alone
+        g.strokeStyle = token(outline ? "--outline" : `--${side}`);
+        g.lineWidth = outline ? lw + 2 * devicePixelRatio : lw;
+        g.beginPath();
+        g.moveTo(p[0] * sx, p[1] * sy);
+        g.lineTo(q[0] * sx, q[1] * sy);
+        g.stroke();
+      }
+    }
+    // a dot on every tracked joint, in its side's colour: shows exactly which points the model found
+    g.setLineDash([]);
+    g.lineWidth = devicePixelRatio;
+    g.strokeStyle = token("--outline");
+    pts.forEach((p, k) => {
+      if (!p) return;
+      g.fillStyle = token(`--${sideOf(pose.keypoints[k])}`);
+      g.beginPath();
+      g.arc(p[0] * sx, p[1] * sy, lw * 1.6, 0, 2 * Math.PI);
+      g.fill();
+      g.stroke();
+    });
+  }
+  if ($("raw-on").checked) {
+    g.fillStyle = token("--raw-point");
+    g.strokeStyle = token("--outline");
+    g.lineWidth = devicePixelRatio;
+    g.setLineDash([]);
+    for (const p of pose.raw[f] || []) {
+      if (!p) continue;
+      g.beginPath();
+      g.arc(p[0] * sx, p[1] * sy, lw * 0.8, 0, 2 * Math.PI);
+      g.fill();
+      g.stroke();
+    }
+  }
+}
 
 $("play").onclick = togglePlay;
 video.onclick = togglePlay;
@@ -283,7 +376,7 @@ async function loadStrokes() {
     strokes = [];
     say($("stroke-msg"), `Could not load strokes: ${e.message}`, true);
   }
-  if (v !== current) return; // another video was selected meanwhile
+  if (v.id !== current?.id) return; // another video was selected meanwhile (Save details swaps in a new object for the same id)
   renderStrokes();
 }
 

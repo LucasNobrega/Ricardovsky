@@ -92,6 +92,24 @@ def test_api():
         r = c.get(f"/api/videos/{vid}/file", headers={"Range": "bytes=0-9"})
         assert r.status_code == 206 and len(r.content) == 10 and r.headers["content-range"] == f"bytes 0-9/{size}"
 
+        # pose (TLD-0006): 404 with the make hint until track.py has written poses/<filename>.json
+        r = c.get(f"/api/videos/{vid}/pose")
+        assert r.status_code == 404 and r.json()["detail"] == "no pose yet: make pose VIDEO=data/test-clip.mp4", r.text
+        (DATA / "poses").mkdir()
+        pose = '{"version": 1, "video": "test-clip.mp4", "fps": 10, "frames": 20, "smooth": [[[1.5, 2], null]]}'
+        (DATA / "poses" / "test-clip.mp4.json").write_text(pose)
+        r = c.get(f"/api/videos/{vid}/pose")
+        assert r.status_code == 200 and r.headers["content-type"] == "application/json" and r.text == pose, r.text
+        assert c.get("/api/videos/999/pose").status_code == 404
+        # a filename that climbs out of poses/ is refused even when the target exists
+        (DATA / "secret.mp4.json").write_text("{}")
+        with db.connect() as con:
+            bad = con.execute("INSERT INTO videos (filename, fps, duration_s, width, height) VALUES ('../secret.mp4', 10, 2, 64, 48)").lastrowid
+        r = c.get(f"/api/videos/{bad}/pose")
+        assert r.status_code == 404 and "no pose yet" in r.json()["detail"], r.text
+        with db.connect() as con:
+            con.execute("DELETE FROM videos WHERE id = ?", (bad,))
+
         # file gone from disk: row and labels stay, exists=false
         (DATA / "test-clip.mp4").rename(DATA / "moved.bin")
         v = c.get("/api/videos").json()[0]
