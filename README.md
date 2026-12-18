@@ -4,6 +4,8 @@
 
 Biomechanical analysis of tennis player's techniques
 
+Where the project stands and what comes next: [docs/roadmap.md](docs/roadmap.md).
+
 Architecture: [docs/architecture.md](docs/architecture.md).
 
 | Directory | What | Runs in |
