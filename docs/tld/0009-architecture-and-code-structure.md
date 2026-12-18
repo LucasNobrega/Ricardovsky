@@ -1,6 +1,6 @@
 # TLD-0009: Architecture and code structure
 
-**Status:** Approved · **Date:** 2026-12-18 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-18 · **PR:** #10
 
 ## Goal
 

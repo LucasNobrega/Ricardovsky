@@ -3,7 +3,7 @@ import itertools
 import math
 
 
-def stitch(boxes, fps, max_wait_s=0.5, min_height=0.5, min_seed_s=1.0):
+def stitch(boxes, fps, max_wait_s=0.5, min_height=0.5, min_seed_s=1.0, max_overlap_s=0.5):
     """Follow the near player across tracker id switches and camera cuts.
 
     boxes: {track id: {frame: (cx, cy, w, h)}} in source pixels.
@@ -12,22 +12,26 @@ def stitch(boxes, fps, max_wait_s=0.5, min_height=0.5, min_seed_s=1.0):
     centre is within one box-width of the last box; otherwise stop (a gap beats a jump to another person).
     The same rule runs backwards from the seed's first frame, for ids that ended before the seed began.
     Edited footage cuts between shots and the player reappears elsewhere, so when a chain stops, the
-    biggest id left that shares no frame with the chosen ones seeds a new chain, if its mean box height is
+    biggest id left that overlaps the chosen frames by at most max_overlap_s seeds a new chain, if its mean box height is
     at least min_height of the first seed's (the far player and ball kids are much smaller) and it lasts
     min_seed_s or more (a 1-2 frame false positive in a hole of the player's own track is not a new shot).
+    A cross-fade between shots shows the player twice, so the old and the new id overlap for a few frames:
+    a track may overlap the chosen frames by up to max_overlap_s, and those frames stay with the id already
+    chosen.
     Returns ({frame: id}, sorted frames where the id changed).
     """
     area = {t: sum(w * h for _, _, w, h in b.values()) for t, b in boxes.items()}
     height = {t: sum(b[3] for b in v.values()) / len(v) for t, v in boxes.items()}
     chosen, used = {}, set()
+    overlap = int(max_overlap_s * fps)
 
     def free(t):
-        # ponytail: no frame overlap allowed, so an id switch where both boxes exist for a frame drops the later id
-        return t not in used and chosen.keys().isdisjoint(boxes[t])
+        return t not in used and len(chosen.keys() & boxes[t].keys()) <= overlap
 
     def take(t):
         used.add(t)
-        chosen.update(dict.fromkeys(boxes[t], t))
+        for f in boxes[t]:
+            chosen.setdefault(f, t)  # overlapping frames keep the id chosen first
 
     first = max(area, key=area.get)
     for seed in sorted(area, key=area.get, reverse=True):
@@ -45,7 +49,7 @@ def stitch(boxes, fps, max_wait_s=0.5, min_height=0.5, min_seed_s=1.0):
                     start = min(b, key=lambda f: d * f)
                     x, y = b[start][:2]
                     # ponytail: centre distance without velocity; a lunge across the gap can fail the gate (-> gap)
-                    if free(t) and 0 < d * (start - end) <= max_wait_s * fps and math.hypot(x - cx, y - cy) <= w:
+                    if free(t) and -overlap <= d * (start - end) <= max_wait_s * fps and math.hypot(x - cx, y - cy) <= w:
                         cands.append((d * start, t))
                 if not cands:
                     break

@@ -1,6 +1,6 @@
 # TLD-0007: Video upload and pipeline runs
 
-**Status:** Approved · **Date:** 2026-12-18 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-18 · **PR:** #9
 
 ## Goal
 

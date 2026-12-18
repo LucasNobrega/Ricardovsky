@@ -82,6 +82,21 @@ def test_stitch_bridges_id_switch():
     assert chosen[-20] == 5 and switches == [0, 55]
 
 
+def test_stitch_keeps_both_sides_of_a_crossfade():
+    fps = 25  # the US Open clip: the old and the new id overlap by 8-9 frames at every transition
+    boxes = {1: box_track(range(233), 1200, 630, 150, 380),
+             13: box_track(range(224, 800), 1110, 690, 150, 460),  # starts 9 frames before 1 ends
+             23: box_track(range(790, 3313), 1100, 680, 150, 450),  # the seed; 10 frames over 13's end
+             3: box_track(range(800), 300, 500, 60, 150)}  # the far player, always there, too small
+    chosen, switches = stitch(boxes, fps)
+    assert set(chosen) == set(range(3313)) and set(chosen.values()) == {1, 13, 23}
+    assert chosen[228] == 13 and chosen[795] == 23  # overlap frames stay with the id chosen first
+    assert switches == [224, 790]
+    boxes[99] = box_track(range(700, 900), 1105, 685, 150, 450)  # 100 frames of overlap: another person, not a fade
+    chosen, _ = stitch(boxes, fps)
+    assert 99 not in chosen.values()
+
+
 def test_stitch_rejects_far_or_late_id():
     fps = 25
     boxes = {1: box_track(range(50), 500, 600),
