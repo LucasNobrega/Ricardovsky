@@ -163,7 +163,7 @@ Each step is behaviour-preserving and has its own branch and PR, stacked on the 
 - [x] **4: `frontend/`.** Move `app/static/` to `frontend/` (same URLs), and update the Dockerfile `COPY`.
 - [x] **5: `engines/pose/`.** Split `track.py`. The worker calls `pipeline.run`. `python -m worker pose` replaces the CLI, and `make pose` calls it. Move `requirements.txt` to `engines/`. Add the import-rule test and run the JSON diff.
 - [x] **6: docs.** A final `docs/architecture.md` pass, including the dependency diagram. (Each step also updates the lines it moved.)
-- [ ] **7 (open question): `frontend/` ES modules.** Split `label.js` into `label.js` (page wiring, player, keys), `skeleton.js`, `strokes.js` and TLD-0007's `pipeline.js`, with `common.js` as a module.
+- [x] **7 (open question): `frontend/` ES modules.** Split `label.js` into `label.js` (page wiring, player, keys), `skeleton.js`, `strokes.js` and TLD-0007's `pipeline.js`, with `common.js` as a module.
 - Steps 1–3 are sequential: they share the Makefile, CI and the Dockerfile. After step 3, **4+7** and **5** can run as parallel agents on separate branches (disjoint files).
 
 ## Skills

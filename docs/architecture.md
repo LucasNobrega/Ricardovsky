@@ -28,7 +28,7 @@ flowchart LR
 Five parts, each a top-level directory with one reason to exist ([TLD-0009](tld/0009-architecture-and-code-structure.md)):
 
 ```
-frontend/   the pages: HTML, CSS, JS, no build step; served at /static/
+frontend/   the pages: HTML, CSS, native ES modules, no build step; served at /static/
 backend/    FastAPI app (image env): main.py + one module per resource (videos, strokes, jobs)
 shared/     stdlib only, imported by both processes: the DB (db.py, schema) and the data/ layout (files.py)
 worker/     python -m worker: the job loop, and python -m worker pose VIDEO (one run, no DB)
@@ -65,8 +65,11 @@ The two environments exist because `ultralytics` pulls `opencv-python` and the a
 | File | Responsibility |
 |---|---|
 | `frontend/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, 1 GB checked first), video table with a Pose column and a "Label" link per video |
-| `frontend/label.html`, `label.js` | Labelling page: video switcher, player with frame stepping and timeline, skeleton overlay, stroke labelling, details form, Pipeline panel (Run / Cancel / progress, polls only while a job is active) |
-| `frontend/common.js`, `style.css` | shared by both pages: health check, `api()` fetch helper, stroke types, date format; one stylesheet |
+| `frontend/label.html`, `label.js` | Labelling page, entry module: video switcher and the selected video, player with frame stepping and timeline, the overlay's stroke/contact badges and layer toggles, details form, keys |
+| `frontend/skeleton.js` | loads the pose file (contract v1) and draws the skeleton on the overlay canvas |
+| `frontend/strokes.js` | stroke labelling: type picker, marks, save/edit/delete, the list and the timeline bars |
+| `frontend/pipeline.js` | Pipeline panel: Run / Cancel / progress, polls only while a job is active |
+| `frontend/common.js`, `style.css` | shared by both pages (`common.js` is imported by `home.js` and the Labelling modules): health check, `api()` fetch helper, stroke types, date format; one stylesheet |
 | `backend/main.py` | FastAPI app (`backend.main:app`): serves the two pages and health/info, includes the resource routers; maps `IntegrityError` to `422`; on startup migrates the DB and deletes `.upload-*.part` left by a restart mid-upload. No SQL here |
 | `backend/videos.py` | `/api/videos*`: the `data/` scan + OpenCV probe, metadata, the file (Range), the pose file, upload; their SQL and bodies |
 | `backend/strokes.py` | `/api/videos/{id}/strokes`, `/api/strokes/{id}`; their SQL and bodies |
@@ -207,7 +210,7 @@ Index `strokes_video_start (video_id, start_s)` serves "strokes of a video in ti
 
 ## UI
 
-Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-video-library-player.md), [TLD-0004](tld/0004-stroke-labeling.md), [TLD-0005](tld/0005-home-and-labelling-pages.md)). Desktop only (≥1280 px; checked at 1366×768 and 1920×1080). Both pages share the nav bar (markup duplicated in the two HTML files), `common.js` and `style.css`.
+Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-video-library-player.md), [TLD-0004](tld/0004-stroke-labeling.md), [TLD-0005](tld/0005-home-and-labelling-pages.md)). Desktop only (≥1280 px; checked at 1366×768 and 1920×1080). Both pages share the nav bar (markup duplicated in the two HTML files), `common.js` and `style.css`. The scripts are native ES modules (`<script type="module">`, `import`/`export` between files, no bundler): `home.js` on Home; `label.js` on Labelling, which imports `skeleton.js`, `strokes.js` and `pipeline.js`. Those three read the selected video and the player (`current`, `frameOf`, `seekFrame`…) from `label.js`; ES modules allow that import cycle because none of them reads it while the modules load.
 
 ```
 /                 Home (index.html + home.js)
@@ -283,7 +286,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 **Label a stroke**
 
 1. The user marks start `Q`, contact `W`, and end `E`, picks a type `1`–`7`, and presses `Enter`.
-2. `validate()` in `label.js` mirrors the `CHECK` constraints. It catches `start < end` and the contact window before any request is sent.
+2. `validate()` in `strokes.js` mirrors the `CHECK` constraints. It catches `start < end` and the contact window before any request is sent.
 3. `POST /api/videos/{id}/strokes` → `INSERT`. SQLite enforces the type enum, the time order, and the foreign key.
 4. `201` returns the stroke and the list reloads with it on top. A violated constraint returns `422` with its name (e.g. `end_after_start`). The UI shows it and keeps the marks.
 
