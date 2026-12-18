@@ -11,7 +11,8 @@
   --right: #ff8c00;        /* player's right side */
   --center: #ffffff;
   --raw-point: #00ff00;    /* raw detections, as engines/pose/render.py draws them */
-  --outline: #000000;      /* under every skeleton line: keeps contrast on any court */
+  --court: #ffe14d;        /* court lines and points (TLD-0014): apart from the white paint, the skeleton and the ball */
+--outline: #000000;      /* under every skeleton line: keeps contrast on any court */
   --ok: #3fd27f;
   --down: #ff6b6b;
   --stroke-serve: #f6c945;           /* stroke types, always paired with a text label; */
@@ -115,7 +116,12 @@ video { display: block; width: 100%; max-height: calc(100vh - 16rem); /* leaves 
 .ov-stroke, .ov-contact { padding: 0.1rem 0.5rem; border-radius: 4px; box-shadow: 0 0 0 2px var(--overlay-shade); }
 .ov-stroke { background: var(--c); color: var(--bg); } /* same pairing as .chip: >= 7.9:1 */
 .ov-contact { background: var(--overlay-shade); color: var(--text); }
-#pose { position: absolute; inset: 0; width: 100%; height: 100%; } /* label.js sizes its pixels (devicePixelRatio) */
+#pose, #court { position: absolute; inset: 0; width: 100%; height: 100%; } /* label.js sizes their pixels (devicePixelRatio) */
+#court.editing { pointer-events: auto; cursor: crosshair; } /* the overlay lets clicks through to the video otherwise */
+.court-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.court-bar .hint { margin: 0; }
+.court-tools { display: flex; gap: var(--space-1); }
+#court-edit[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
 .ov-legend { position: absolute; top: var(--space-1); right: var(--space-1); display: flex; gap: var(--space-1);
   padding: 0.1rem 0.5rem; border-radius: 4px; background: var(--overlay-shade); font-size: 0.8rem; }
 .key::before { content: ""; display: inline-block; width: 1.2rem; margin-right: 0.3rem; vertical-align: middle;

@@ -31,7 +31,7 @@ def test_api():
     with TestClient(app) as c:
         # empty data dir: schema created, latest version, no videos
         assert DATA.is_dir()
-        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) == 4
+        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) == 5
         assert c.get("/api/videos").json() == []
 
         # the two pages (TLD-0005)
@@ -125,6 +125,7 @@ def test_api():
             con.execute("DELETE FROM videos WHERE id = ?", (bad,))
 
         check_jobs(c, vid)
+        check_court(c, vid)
         check_upload(c)
 
         # file gone from disk: row and labels stay, exists=false
@@ -136,7 +137,7 @@ def test_api():
     # restart: migration is a no-op, data kept
     db.migrate()
     con = db.connect()
-    assert con.execute("PRAGMA user_version").fetchone()[0] == 4
+    assert con.execute("PRAGMA user_version").fetchone()[0] == 5
     assert con.execute("SELECT count(*) FROM strokes").fetchone()[0] == 1
 
     # FK rules: a player with videos can't be deleted; deleting a video deletes its strokes
@@ -151,8 +152,57 @@ def test_api():
     assert con.execute("SELECT count(*) FROM strokes").fetchone()[0] == 0  # through its stroke sets
     assert con.execute("SELECT count(*) FROM stroke_sets WHERE video_id = ?", (vid,)).fetchone()[0] == 0
     assert con.execute("SELECT count(*) FROM jobs WHERE video_id = ?", (vid,)).fetchone()[0] == 0  # run history goes too
+    assert con.execute("SELECT count(*) FROM court_shots WHERE video_id = ?", (vid,)).fetchone()[0] == 0
     assert con.execute("PRAGMA foreign_key_check").fetchall() == []
     assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+def check_court(c, vid):
+    """TLD-0014: the shots the court step stored; an edit re-fits a whole court; reset, place, remove; bad bodies."""
+    import json
+
+    from backend.court import default_court
+    from shared import court
+    r = c.get(f"/api/videos/{vid}/court")
+    assert r.status_code == 200 and r.json() == {"points": [n for n, _, _ in court.POINTS], "lines": [list(x) for x in court.LINES], "shots": []}
+    auto = default_court(64, 48)
+    with db.connect() as con:
+        con.execute("INSERT INTO court_shots (video_id, start_frame, end_frame, auto, keypoints, score) VALUES (?, 0, 12, ?, ?, 0.9)",
+                    (vid, json.dumps(auto), json.dumps(auto)))
+        con.execute("INSERT INTO court_shots (video_id, start_frame, end_frame, score) VALUES (?, 12, 20, 0.3)", (vid,))
+    first, none = c.get(f"/api/videos/{vid}/court").json()["shots"]
+    assert (first["start_frame"], first["end_frame"], first["keypoints"], first["pinned"], first["edited"]) == (0, 12, auto, [], False)
+    assert none["keypoints"] is None and none["auto"] is None
+
+    # 4 pinned points: the court goes exactly through them, the others follow as one court
+    moved = [list(p) for p in auto]
+    for i, (dx, dy) in zip((0, 1, 2, 3), ((2, 1), (-1, 2), (3, -2), (-2, -1))):
+        moved[i] = [auto[i][0] + dx, auto[i][1] + dy]
+    r = c.put(f"/api/court-shots/{first['id']}", json={"keypoints": moved, "pinned": [3, 1, 0, 2, 2]})
+    assert r.status_code == 200, r.text
+    shot = r.json()
+    assert shot["edited"] and shot["pinned"] == [0, 1, 2, 3] and shot["auto"] == auto
+    assert np.abs(np.array(shot["keypoints"][:4]) - moved[:4]).max() <= 0.05  # rounded to 0.1 px
+    assert shot["keypoints"][4:] != auto[4:]
+    # one pinned point: the court moves towards it, as a court
+    r = c.put(f"/api/court-shots/{first['id']}", json={"keypoints": [auto[0][:1] + [auto[0][1] + 5]] + auto[1:], "pinned": [0]})
+    assert r.status_code == 200 and 0 < r.json()["keypoints"][0][1] - auto[0][1] <= 5, r.text
+
+    r = c.post(f"/api/court-shots/{first['id']}/reset")
+    assert (r.json()["keypoints"], r.json()["pinned"], r.json()["edited"]) == (auto, [], False)
+    r = c.post(f"/api/court-shots/{none['id']}/reset")  # no auto court: a default one to drag into place
+    assert r.json()["keypoints"] == auto and r.json()["edited"], r.text
+    r = c.put(f"/api/court-shots/{none['id']}", json={"keypoints": None})  # remove
+    assert r.json()["keypoints"] is None and r.json()["edited"] and r.json()["pinned"] == []
+
+    collapsed = [[10, 10]] * len(auto)
+    for bad, status in [({"keypoints": auto[:3]}, 422), ({"keypoints": auto, "pinned": [14]}, 422), ({"pinned": [0]}, 422),
+                        ({"keypoints": collapsed, "pinned": [0, 1, 2, 3]}, 422)]:
+        r = c.put(f"/api/court-shots/{first['id']}", json=bad)
+        assert r.status_code == status, (bad, r.text)
+    assert c.put("/api/court-shots/999", json={"keypoints": None}).status_code == 404
+    assert c.post("/api/court-shots/999/reset").status_code == 404
+    assert c.get("/api/videos/999/court").status_code == 404
 
 
 def check_stroke_sets(c, vid):
@@ -336,7 +386,7 @@ def test_migrate_from_v1():
         db.MIGRATIONS = full
         db.migrate()
         con = db.connect()
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 5
         with con:
             con.execute("INSERT INTO jobs (video_id, step) SELECT id, 'pose' FROM videos WHERE filename = 'old.mp4'")
         assert tuple(con.execute("SELECT status, progress FROM jobs").fetchone()) == ("queued", 0)
@@ -401,7 +451,7 @@ def test_migrate_stroke_sets():
         db.MIGRATIONS = full
         db.migrate()
         con = db.connect()
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 5
         assert [tuple(r) for r in con.execute("SELECT ss.video_id, name, source, params, is_best FROM stroke_sets ss ORDER BY video_id")] \
             == [(a, "Manual", "manual", None, 1), (b, "Manual", "manual", None, 1)]  # no set for a video without strokes
         after = [tuple(r) for r in con.execute("SELECT s.id, ss.video_id, type, start_s, end_s, contact_s, notes, s.created_at"
@@ -425,7 +475,8 @@ def test_migrate_stroke_sets():
             except sqlite3.IntegrityError as e:
                 assert msg in str(e), (bad, e)
         with con:
-            con.execute("INSERT INTO jobs (video_id, step) VALUES (?, 'strokes')", (empty,))  # the new step
+            con.execute("INSERT INTO jobs (video_id, step) VALUES (?, 'strokes')", (empty,))  # the new steps
+            con.execute("INSERT INTO jobs (video_id, step) VALUES (?, 'court')", (empty,))
             con.execute("DELETE FROM videos WHERE id = ?", (a,))  # video -> sets -> strokes
         assert [r[0] for r in con.execute("SELECT id FROM strokes")] == [8]
         con.close()

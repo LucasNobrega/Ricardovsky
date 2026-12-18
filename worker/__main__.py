@@ -31,7 +31,7 @@ from engines.pose.params import PoseParams
 from shared import config, db, files
 
 NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
-SCHEMA_VERSION = 4  # stroke sets and the strokes step (TLD-0012)
+SCHEMA_VERSION = 5  # court shots and the court step (TLD-0014)
 PROGRESS_EVERY_S = 1.0
 HEARTBEAT_EVERY_S = 2.0
 PARAMS = PoseParams()  # main() and pose_once() set it from ricardovsky.toml (+ flags)
@@ -123,7 +123,37 @@ def strokes(filename, progress):
     return f"{len(pred)} stroke{'s' * (len(pred) != 1)} in {name}"
 
 
-STEPS = {"pose": pose, "strokes": strokes}  # step name (jobs.step CHECK) -> fn(filename, progress) -> summary message
+def court(filename, progress):
+    """The court in each camera shot (TLD-0014). A re-run replaces the shots the owner never edited and keeps the rest."""
+    from engines.court.detect import run
+    from shared import court as model
+
+    video = files.video_path(filename)
+    if not video.is_file():
+        raise FileNotFoundError(f"{filename} is no longer in data/")
+    doc = run(video, model.METRES, model.LINES, progress=progress)
+    progress(1.0)  # last chance to cancel: nothing is written yet
+    con = db.connect()
+    try:
+        with con:  # the old shots go and the new ones land together
+            [(vid,)] = con.execute("SELECT id FROM videos WHERE filename = ?", (filename,)).fetchall()
+            con.execute("DELETE FROM court_shots WHERE video_id = ? AND NOT edited", (vid,))
+            kept = con.execute("SELECT start_frame, end_frame FROM court_shots WHERE video_id = ?", (vid,)).fetchall()
+            # same video, same settings: the same shots, so an edited shot stands where its new twin would.
+            # ponytail: after an engine change a new shot overlapping an edited one is dropped, leaving frames with no
+            # shot (no court, no Place court); split the new shot around the edited one if that ever matters
+            new = [s for s in doc["shots"] if not any(s["start"] < e and b < s["end"] for b, e in kept)]
+            con.executemany("INSERT INTO court_shots (video_id, start_frame, end_frame, auto, keypoints, score)"
+                            " VALUES (?, ?, ?, ?, ?, ?)",
+                            [(vid, s["start"], s["end"], s["keypoints"] and json.dumps(s["keypoints"]),
+                              s["keypoints"] and json.dumps(s["keypoints"]), s["score"]) for s in new])
+    finally:
+        con.close()
+    found = sum(s["keypoints"] is not None for s in doc["shots"])
+    return f"court in {found}/{len(doc['shots'])} shots" + (f", {len(kept)} edited kept" if kept else "")
+
+
+STEPS = {"pose": pose, "strokes": strokes, "court": court}  # step name (jobs.step CHECK) -> fn(filename, progress) -> summary message
 
 
 def finish(job_id, status, message):

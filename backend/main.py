@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend import jobs, strokes, videos
+from backend import court, jobs, strokes, videos
 from shared import config, db, files
 
 STATIC = Path(__file__).parent.parent / "frontend"  # served at /static/, same URLs as before the move
@@ -80,3 +80,4 @@ def settings():
 app.include_router(videos.router)
 app.include_router(jobs.router)
 app.include_router(strokes.router)
+app.include_router(court.router)
