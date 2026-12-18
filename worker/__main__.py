@@ -1,6 +1,7 @@
 """Pipeline worker (TLD-0007): runs the jobs the web app queues, one at a time, on the host GPU.
 
-usage: make worker   (python worker.py [--model yolo26m-pose.pt]; RICARDOVSKY_DATA like the app, default data/)
+usage: make worker   (python -m worker [--model yolo26m-pose.pt]; RICARDOVSKY_DATA like the app, default data/)
+       make pose     (python -m worker pose VIDEO [-o OUT] [--render MP4] [--model ...]: one run, no DB, no queue)
 
 The app (in Docker, no torch) and this process (host .venv) share data/ricardovsky.db through the bind mount.
 The app queues and cancels; the worker claims, reports progress, and finishes. It never migrates the DB:
@@ -17,10 +18,11 @@ import sys
 import threading
 import time
 import traceback
+from pathlib import Path
 
 import numpy as np
 
-from app import db
+from shared import db, files
 
 NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 SCHEMA_VERSION = 2  # the jobs table
@@ -47,7 +49,7 @@ def recover():
     """Jobs a dead worker left behind (lock() makes sure no other worker is running them)."""
     sql(f"UPDATE jobs SET status = 'failed', message = 'worker restarted', finished_at = {NOW} WHERE status = 'running'")
     sql(f"UPDATE jobs SET status = 'cancelled', finished_at = {NOW} WHERE status = 'cancelling'")
-    for p in (db.DATA / "poses").glob("*.json.part"):  # a killed worker's half-written file
+    for p in files.POSES.glob("*.json.part"):  # a killed worker's half-written file
         p.unlink(missing_ok=True)
 
 
@@ -62,7 +64,7 @@ def claim():
 def reporter(job_id):
     """progress(fraction) for a step: written about once a second, and always at 1 (just before the result lands).
     A write that touches no row means the job is no longer running (cancelled): raise to stop the step."""
-    last = 0.0
+    last = float("-inf")  # monotonic() can be under PROGRESS_EVERY_S on a fresh boot
 
     def progress(fraction):
         nonlocal last
@@ -74,29 +76,19 @@ def reporter(job_id):
     return progress
 
 
-def write_atomic(path, doc, progress):
-    """path.part, then os.replace: the page never reads a half-written file, and a cancel keeps the previous one."""
-    part = path.with_name(path.name + ".part")
-    try:
-        part.write_text(json.dumps(doc))
-        progress(1.0)  # last chance to cancel: the previous file is still in place
-        os.replace(part, path)
-    finally:
-        part.unlink(missing_ok=True)
-
-
 def pose(filename, progress):
     if os.path.basename(filename) != filename:  # the name comes from the DB; never write outside poses/
         raise ValueError(f"not a plain file name: {filename}")
-    video = db.DATA / filename
+    video = files.video_path(filename)
     if not video.is_file():
         raise FileNotFoundError(f"{filename} is no longer in data/")
-    import track  # torch + ultralytics: only a real run needs them, so test_worker.py runs without
+    # torch + ultralytics: only a real run needs them, so tests/test_worker.py runs without
+    from engines.pose import pipeline
 
-    doc, raw, _, _ = track.run(str(video), MODEL, progress=progress)  # make pose's defaults: same file
-    out = db.DATA / "poses" / f"{filename}.json"
+    doc, raw, _, _ = pipeline.run(str(video), MODEL, progress=progress)  # make pose's defaults: same file
+    out = files.pose_path(filename)
     out.parent.mkdir(exist_ok=True)
-    write_atomic(out, doc, progress)
+    files.write_atomic(out, json.dumps(doc), lambda: progress(1.0))  # last chance to cancel: the previous file stays
     seen = int((~np.isnan(raw[:, 0, 0])).sum())  # frames with the stitched player, as make pose prints
     return f"{seen}/{len(raw)} frames, {len(doc['id_switches'])} id switches"
 
@@ -131,25 +123,56 @@ def run_job(job):
 
 def heartbeat(stop):
     while not stop.is_set():  # a thread, so it keeps beating while a step holds the main thread for minutes
-        db.HEARTBEAT.touch()
+        files.HEARTBEAT.touch()
         stop.wait(HEARTBEAT_EVERY_S)
 
 
 def lock():
     """One worker per data dir: recover() would fail another worker's running job. The kernel drops the lock on a crash."""
-    f = open(db.HEARTBEAT, "a")  # noqa: SIM115 - held open while the worker runs
+    f = open(files.HEARTBEAT, "a")  # noqa: SIM115 - held open while the worker runs
     try:
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         f.close()
-        sys.exit(f"another worker is already running on {db.DATA}")
+        sys.exit(f"another worker is already running on {files.DATA}")
     return f
+
+
+def pose_once(args):
+    """python -m worker pose VIDEO: the same engine run as a pose job, on any file, writing -o; no DB (make pose)."""
+    p = argparse.ArgumentParser(prog="python -m worker pose", description="Track the near player's body: contract v1 JSON.")
+    p.add_argument("video")
+    p.add_argument("-o", "--out", default="out.json", help="keypoints JSON path")
+    p.add_argument("--render", metavar="MP4", help="also write a video with the skeleton burned in")
+    p.add_argument("--model", default=MODEL)
+    p.add_argument("--conf", type=float, default=0.5, help="min keypoint confidence to trust")
+    p.add_argument("--max-gap", type=float, default=0.25, help="longest gap to fill, seconds")
+    p.add_argument("--window", type=float, default=0.15, help="smoothing window, seconds")
+    a = p.parse_args(args)
+    from engines.pose import pipeline, render
+
+    doc, raw, sm, meta_frames = pipeline.run(a.video, a.model, a.conf, a.max_gap, a.window)
+    files.write_atomic(Path(a.out), json.dumps(doc))
+    if a.render:
+        render.render(a.video, a.render, raw, sm, a.conf)
+
+    fps, switches = doc["fps"], doc["id_switches"]
+    print(f"{len(raw)} frames decoded ({meta_frames} in metadata), {fps:.3f} fps, "
+          f"{(~np.isnan(raw[:, 0, 0])).sum()} with the player -> {a.out}")
+    if len(raw) != meta_frames:
+        print("WARNING: decoded frame count != metadata; the overlay may drift")
+    print(f"id switches: {len(switches)}", switches)
+    found = (~np.isnan(sm[:, :, 0])).mean(axis=0)
+    print("coverage per joint:", ", ".join(f"{n} {c:.0%}" for n, c in zip(doc["keypoints"], found)))
 
 
 def main():
     global MODEL
-    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--model", default=MODEL, help="pose weights, as for track.py")
+    if sys.argv[1:2] == ["pose"]:
+        return pose_once(sys.argv[2:])
+    p = argparse.ArgumentParser(prog="python -m worker", description=__doc__.split("\n")[0],
+                                epilog="python -m worker pose -h: one run on a file, no DB")
+    p.add_argument("--model", default=MODEL, help="pose weights")
     MODEL = p.parse_args().model
 
     version = sql("PRAGMA user_version")[0][0]
@@ -179,7 +202,7 @@ def main():
     finally:
         stop.set()
         beat.join()
-        os.utime(db.HEARTBEAT, (0, 0))  # offline at once; the file stays, so the lock is never on a deleted file
+        os.utime(files.HEARTBEAT, (0, 0))  # offline at once; the file stays, so the lock is never on a deleted file
         held.close()
 
 

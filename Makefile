@@ -10,7 +10,7 @@ deploy: ## build and start the web app, wait until healthy
 	docker compose up -d --build --wait
 	@curl -fsS $(URL)/api/health && echo "  -> $(URL)"
 
-dev: ## like deploy, but app/ is bind-mounted and uvicorn reloads on every edit
+dev: ## like deploy, but backend/, shared/ and frontend/ are bind-mounted and uvicorn reloads on every edit
 	mkdir -p data
 	docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait
 	@curl -fsS $(URL)/api/health && echo "  -> $(URL) (live reload)"
@@ -27,20 +27,20 @@ status: ## container state + health
 	@docker compose ps
 	@curl -fsS $(URL)/api/health || echo "not responding"
 
-test: ## the CI checks: ruff, API tests, tracking and worker self-checks
+test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 	$(APP_PY) -m ruff check .
-	$(APP_PY) test_api.py
-	$(PY) test_track.py
-	$(PY) test_worker.py
+	$(APP_PY) -m tests.test_api
+	$(PY) -m tests.test_pose
+	$(PY) -m tests.test_worker
 
 pose: ## pose of the near player: make pose VIDEO=data/clip.mp4 -> data/poses/clip.mp4.json (host .venv, GPU)
 	@test -n "$(VIDEO)" || { echo "usage: make pose VIDEO=data/<clip>"; exit 1; }
 	mkdir -p data/poses
-	$(PY) track.py $(VIDEO) -o data/poses/$(notdir $(VIDEO)).json
+	$(PY) -m worker pose $(VIDEO) -o data/poses/$(notdir $(VIDEO)).json
 
 worker: ## run the jobs queued from the web app (Pipeline panel) on the GPU; host .venv, foreground, Ctrl-C stops
-	$(PY) worker.py
+	$(PY) -m worker
 
 venv-app: ## create .venv-app for the web app tests (same pins as CI)
 	python3 -m venv .venv-app
-	.venv-app/bin/pip install -r app/requirements.txt httpx2==2.18.1 ruff==0.17.7
+	.venv-app/bin/pip install -r backend/requirements.txt httpx2==2.18.1 ruff==0.17.7

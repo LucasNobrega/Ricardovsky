@@ -1,4 +1,4 @@
-"""API self-check (TLD-0002, 0005, 0006, 0007) on a temporary data dir: python test_api.py"""
+"""API self-check (TLD-0002, 0005, 0006, 0007) on a temporary data dir: python -m tests.test_api"""
 import os
 import sqlite3
 import tempfile
@@ -13,8 +13,9 @@ os.environ["RICARDOVSKY_DATA"] = str(DATA)
 
 from fastapi.testclient import TestClient
 
-from app import db, main
-from app.main import app
+from backend import jobs, videos
+from backend.main import app
+from shared import db, files
 
 
 def make_clip(path, fps=10, frames=20, size=(64, 48)):
@@ -93,7 +94,7 @@ def test_api():
         r = c.get(f"/api/videos/{vid}/file", headers={"Range": "bytes=0-9"})
         assert r.status_code == 206 and len(r.content) == 10 and r.headers["content-range"] == f"bytes 0-9/{size}"
 
-        # pose (TLD-0006): 404 with the make hint until track.py has written poses/<filename>.json
+        # pose (TLD-0006): 404 with the make hint until the pose engine has written poses/<filename>.json
         r = c.get(f"/api/videos/{vid}/pose")
         assert r.status_code == 404 and r.json()["detail"] == "no pose yet: make pose VIDEO=data/test-clip.mp4", r.text
         assert c.get("/api/videos").json()[0]["has_pose"] is False
@@ -144,7 +145,7 @@ def test_api():
 
 
 def set_status(jid, status):
-    """Stand-in for worker.py, which owns the queued -> running -> done/failed/cancelled moves."""
+    """Stand-in for the worker, which owns the queued -> running -> done/failed/cancelled moves."""
     with db.connect() as con:
         con.execute("UPDATE jobs SET status = ? WHERE id = ?", (status, jid))
 
@@ -190,12 +191,12 @@ def check_jobs(c, vid):
     assert c.post("/api/jobs/999/cancel").status_code == 404
 
     # worker_online follows the heartbeat file's age
-    db.HEARTBEAT.touch()
+    files.HEARTBEAT.touch()
     assert c.get(url).json()["worker_online"] is True
-    old = time.time() - main.WORKER_TIMEOUT_S - 1
-    os.utime(db.HEARTBEAT, (old, old))
+    old = time.time() - jobs.WORKER_TIMEOUT_S - 1
+    os.utime(files.HEARTBEAT, (old, old))
     assert c.get(url).json()["worker_online"] is False
-    db.HEARTBEAT.unlink()
+    files.HEARTBEAT.unlink()
 
 
 def check_upload(c):
@@ -231,14 +232,14 @@ def check_upload(c):
     assert not (DATA / "notes.mp4").exists()
 
     # over the limit -> 413 and nothing left behind, whether Content-Length says so or the stream does
-    limit, main.MAX_UPLOAD_BYTES = main.MAX_UPLOAD_BYTES, 1000
+    limit, videos.MAX_UPLOAD_BYTES = videos.MAX_UPLOAD_BYTES, 1000
     try:
         r = c.put("/api/videos/upload/big.mp4", content=b"x" * 1001)
         assert r.status_code == 413 and "limit" in r.json()["detail"], r.text
         r = c.put("/api/videos/upload/big.mp4", content=iter([b"x" * 600, b"x" * 600]))  # chunked, no length
         assert r.status_code == 413, r.text
     finally:
-        main.MAX_UPLOAD_BYTES = limit
+        videos.MAX_UPLOAD_BYTES = limit
     assert not (DATA / "big.mp4").exists() and leftovers() == []
 
 

@@ -141,12 +141,12 @@ The Dockerfile copies `backend/ shared/ frontend/`, never `engines/` or `worker/
 
 ## Acceptance criteria
 
-- [ ] The tree matches **Target**, and `app/`, `track.py` and the root `test_*.py` files are gone.
-- [ ] Every module in the table holds only what its row says. `backend/main.py` has no SQL and no resource routes.
-- [ ] The import-rule test passes and fails when a `from shared import …` is added to an engine file (checked once by hand).
+- [x] The tree matches **Target**, and `app/`, `track.py` and the root `test_*.py` files are gone.
+- [x] Every module in the table holds only what its row says. `backend/main.py` has no SQL and no resource routes.
+- [x] The import-rule test passes and fails when a `from shared import …` is added to an engine file (checked once by hand).
 - [ ] `make test` and CI (`engine`, `api`, `web`) are green after **every** step, not just the last.
-- [ ] `test_api.py` passes unchanged except for imports. All pages, `/api/*` responses and the DB schema are unchanged.
-- [ ] `python -m worker pose` on the owner's clip gives the same JSON as the old `track.py` (minus `params.commit`), and the worker loop produces the same file.
+- [x] `test_api.py` passes unchanged except for imports. All pages, `/api/*` responses and the DB schema are unchanged.
+- [x] `python -m worker pose` on the owner's clip gives the same JSON as the old `track.py` (minus `params.commit`), and the worker loop produces the same file.
 - [ ] `make deploy | dev | pose | worker` work. `docs/architecture.md` (module map, diagram, rules) and the README describe the new layout.
 
 ## Rollout and rollback
@@ -157,13 +157,13 @@ Each step is its own PR, stacked, and can be reverted alone. Nothing touches `da
 
 Each step is behaviour-preserving and has its own branch and PR, stacked on the previous one. The owner asked to start before TLD-0007 merges, so step 1 stacks on TLD-0007's final branch (`pipeline-ui`, with its review fixes in). Nothing else edits these files meanwhile. One agent does the steps in order.
 
-- [ ] **1: `tests/`.** `git mv` the tests, run them with `python -m tests.<name>`, and update the Makefile and CI.
-- [ ] **2: `shared/`.** Move `db.py` and `schema.sql`. Add `files.py` (the `data/` root and layout, `write_atomic`). Point `main.py` and `worker.py` at it. Move `worker.py` to `worker/__main__.py`.
-- [ ] **3: `backend/`.** Rename `app/` to `backend/`, split `main.py` into `videos.py`, `strokes.py` and `jobs.py` (`APIRouter`), and move `app/requirements.txt`. Update the Dockerfile, compose, CI and Makefile.
-- [ ] **4: `frontend/`.** Move `app/static/` to `frontend/` (same URLs), and update the Dockerfile `COPY`.
-- [ ] **5: `engines/pose/`.** Split `track.py`. The worker calls `pipeline.run`. `python -m worker pose` replaces the CLI, and `make pose` calls it. Move `requirements.txt` to `engines/`. Add the import-rule test and run the JSON diff.
-- [ ] **6: docs.** A final `docs/architecture.md` pass, including the dependency diagram. (Each step also updates the lines it moved.)
-- [ ] **7 (open question): `frontend/` ES modules.** Split `label.js` into `label.js` (page wiring, player, keys), `skeleton.js`, `strokes.js` and TLD-0007's `pipeline.js`, with `common.js` as a module.
+- [x] **1: `tests/`.** `git mv` the tests, run them with `python -m tests.<name>`, and update the Makefile and CI.
+- [x] **2: `shared/`.** Move `db.py` and `schema.sql`. Add `files.py` (the `data/` root and layout, `write_atomic`). Point `main.py` and `worker.py` at it. Move `worker.py` to `worker/__main__.py`.
+- [x] **3: `backend/`.** Rename `app/` to `backend/`, split `main.py` into `videos.py`, `strokes.py` and `jobs.py` (`APIRouter`), and move `app/requirements.txt`. Update the Dockerfile, compose, CI and Makefile.
+- [x] **4: `frontend/`.** Move `app/static/` to `frontend/` (same URLs), and update the Dockerfile `COPY`.
+- [x] **5: `engines/pose/`.** Split `track.py`. The worker calls `pipeline.run`. `python -m worker pose` replaces the CLI, and `make pose` calls it. Move `requirements.txt` to `engines/`. Add the import-rule test and run the JSON diff.
+- [x] **6: docs.** A final `docs/architecture.md` pass, including the dependency diagram. (Each step also updates the lines it moved.)
+- [x] **7 (open question): `frontend/` ES modules.** Split `label.js` into `label.js` (page wiring, player, keys), `skeleton.js`, `strokes.js` and TLD-0007's `pipeline.js`, with `common.js` as a module.
 - Steps 1–3 are sequential: they share the Makefile, CI and the Dockerfile. After step 3, **4+7** and **5** can run as parallel agents on separate branches (disjoint files).
 
 ## Skills

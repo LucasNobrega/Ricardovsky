@@ -1,6 +1,5 @@
-"use strict";
-// Shared by both pages (TLD-0005): server status, API helper, stroke types, dates.
-const $ = (id) => document.getElementById(id);
+// Shared by both pages (TLD-0005), an ES module: server status, API helper, stroke types, dates.
+export const $ = (id) => document.getElementById(id);
 
 async function checkHealth() {
   const status = document.querySelector(".status"), text = $("status-text");
@@ -21,9 +20,9 @@ fetch("/api/info").then((r) => r.json())
   .catch(() => {});
 
 // FastAPI error body → text: a string detail, or a validation error's list of {msg}
-const detail = (body) => (Array.isArray(body.detail) ? body.detail.map((x) => x.msg).join("; ") : String(body.detail));
+export const detail = (body) => (Array.isArray(body.detail) ? body.detail.map((x) => x.msg).join("; ") : String(body.detail));
 
-async function api(method, path, body) {
+export async function api(method, path, body) {
   const r = await fetch(path, {
     method,
     headers: body ? { "Content-Type": "application/json" } : {},
@@ -39,15 +38,15 @@ async function api(method, path, body) {
   return r.status === 204 ? null : r.json();
 }
 
-function say(el, text, error = false) {
+export function say(el, text, error = false) {
   el.textContent = text;
   el.classList.toggle("error", error);
 }
 
-const TYPES = [ // [API value, label, short label on the timeline]
+export const TYPES = [ // [API value, label, short label on the timeline]
   ["serve", "Serve", "S"], ["forehand", "Forehand", "FH"], ["backhand", "Backhand", "BH"],
   ["forehand_volley", "FH volley", "FV"], ["backhand_volley", "BH volley", "BV"],
   ["overhead", "Overhead", "OH"], ["other", "Other", "O"],
 ];
-const typeInfo = (type) => TYPES.find((x) => x[0] === type) || [type, type, "?"];
-const dmy = (iso) => iso?.split("-").reverse().join("/") || ""; // ISO date (what the API stores) → dd/mm/yyyy
+export const typeInfo = (type) => TYPES.find((x) => x[0] === type) || [type, type, "?"];
+export const dmy = (iso) => iso?.split("-").reverse().join("/") || ""; // ISO date (what the API stores) → dd/mm/yyyy

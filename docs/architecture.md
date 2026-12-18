@@ -1,59 +1,108 @@
 # Architecture
 
-Ricardovsky has two halves: a **web app** for uploading and browsing local tennis videos and labelling strokes, and the **tracking pipeline** that writes the near player's keypoints per frame. The pipeline runs on the host GPU, either from the browser (the app queues a job, `worker.py` runs it) or by hand with `make pose`. Both halves meet in `data/`: the jobs table in the shared SQLite file, and the keypoints in `data/poses/`, which the Labelling page draws as a skeleton over the video. Labels from the web app become the ground truth for the tracking/biomechanics work later.
+Ricardovsky has two halves: a **web app** for uploading and browsing local tennis videos and labelling strokes, and the **tracking pipeline** that writes the near player's keypoints per frame. The pipeline runs on the host GPU, either from the browser (the app queues a job, the worker runs it) or by hand with `make pose`. Both halves meet in `data/`: the jobs table in the shared SQLite file, and the keypoints in `data/poses/`, which the Labelling page draws as a skeleton over the video. Labels from the web app become the ground truth for the tracking/biomechanics work later.
 
 ```mermaid
 flowchart LR
     subgraph host["Workstation (Docker)"]
-        UI["Browser UI: Home + Labelling<br/>app/static (vanilla JS)"] -- "fetch JSON / Range GET" --> API["FastAPI + uvicorn<br/>app/main.py"]
+        UI["Browser UI: Home + Labelling<br/>frontend/ (vanilla JS)"] -- "fetch JSON / Range GET" --> API["FastAPI + uvicorn<br/>backend/"]
         API -- "jobs: queue, cancel, read" --> DB[("SQLite (WAL)<br/>data/ricardovsky.db")]
         API -- "upload, scan + probe (OpenCV headless)<br/>stream bytes" --> FILES["data/*.mp4|webm|mov"]
     end
     subgraph gpu["Host .venv, GPU (make worker / make pose)"]
-        WK["worker.py<br/>claim, progress, finish"] --> RUN["track.run()"]
+        WK["worker/<br/>claim, progress, finish"] --> RUN["engines/pose<br/>pipeline.run()"]
         IN["data/clip.mp4"] --> RUN
         RUN --> POSE["YOLO pose<br/>yolo26m-pose.pt"] --> TRACK["BoT-SORT +<br/>near-player stitching"] --> SMOOTH["gap fill +<br/>Savitzky-Golay"] --> OUT["data/poses/clip.mp4.json<br/>(out.mp4 with --render)"]
     end
     WK -- "same file through the ./data bind mount" --> DB
     API -- "GET /pose" --> OUT
     subgraph ci["GitHub Actions (ci.yml)"]
-        T["test: ruff + test_track.py + test_worker.py (CPU torch)"] & A["api: test_api.py"] & W["web: make deploy + smoke"] --> P["publish (main only)"] --> GHCR["ghcr.io/lucasnobrega/ricardovsky-web"]
+        T["engine: ruff + tests/test_pose.py + test_worker.py (CPU torch)"] & A["api: tests/test_api.py"] & W["web: make deploy + smoke"] --> P["publish (main only)"] --> GHCR["ghcr.io/lucasnobrega/ricardovsky-web"]
     end
 ```
 
-**Runtime:** `compose.yaml` runs one container, `ricardovsky-web`, on `127.0.0.1:8000`, with `./data` bind-mounted to `/srv/data`. The image (`python:3.12-slim`, non-root uid 1000, `HEALTHCHECK` on `/api/health`) has no torch. `compose.dev.yaml` adds a read-only `./app` mount and `uvicorn --reload` for `make dev`. The **worker** is not in a container: Docker here has no GPU runtime, so `make worker` runs `worker.py` in the host `.venv`, in the foreground, beside `make deploy` ([TLD-0007](tld/0007-video-pipeline-runs.md)). Both processes open the same SQLite file through the bind mount (same kernel, same uid 1000), so WAL locking works between them.
+**Runtime:** `compose.yaml` runs one container, `ricardovsky-web`, on `127.0.0.1:8000`, with `./data` bind-mounted to `/srv/data`. The image (`python:3.12-slim`, non-root uid 1000, `HEALTHCHECK` on `/api/health`) has no torch. `compose.dev.yaml` adds read-only `./backend`, `./shared` and `./frontend` mounts and `uvicorn --reload` for `make dev`. The **worker** is not in a container: Docker here has no GPU runtime, so `make worker` runs `python -m worker` in the host `.venv`, in the foreground, beside `make deploy` ([TLD-0007](tld/0007-video-pipeline-runs.md)). Both processes open the same SQLite file through the bind mount (same kernel, same uid 1000), so WAL locking works between them.
+
+## Layout and dependency rules
+
+Five parts, each a top-level directory with one reason to exist ([TLD-0009](tld/0009-architecture-and-code-structure.md)):
+
+```
+frontend/   the pages: HTML, CSS, native ES modules, no build step; served at /static/
+backend/    FastAPI app (image env): main.py + one module per resource (videos, strokes, jobs)
+shared/     stdlib only, imported by both processes: the DB (db.py, schema) and the data/ layout (files.py)
+worker/     python -m worker: the job loop, and python -m worker pose VIDEO (one run, no DB)
+engines/    pure engines (host env): engines/pose/ = video path + params in, contract v1 dict out
+tests/      one file per part, run as python -m tests.<name> from the repo root
+```
+
+```mermaid
+flowchart LR
+  FE[frontend/<br/>browser] -- "HTTP /api/*, pose file contract v1" --> BE[backend/<br/>image env]
+  BE --> SH[shared/<br/>stdlib only]
+  WK[worker/<br/>host .venv] --> SH
+  WK --> EN[engines/pose<br/>numpy, scipy, cv2, ultralytics]
+  BE -. never .-> EN
+  EN -. never .-> SH
+```
+
+- `frontend/` reaches the backend only over HTTP: the API table below and contract v1.
+- `backend/` imports `shared/`, never `engines/` or `worker/`. The image has no torch, so the rule is also physical.
+- `worker/` imports `shared/` and `engines/`; it is the only bridge between them.
+- `engines/` imports no project package (`backend`, `worker`, `shared`): no DB, no `data/` layout, no config. `tests/test_pose.py` checks this with `ast`.
+- `shared/` uses the stdlib only, since both environments import it.
+- Job statuses and stroke types are `CHECK` constraints in the schema, their single definition.
+
+| Environment | Installs | Runs | Imports |
+|---|---|---|---|
+| App image (`Dockerfile`), `.venv-app` | `backend/requirements.txt` | uvicorn `backend.main:app`; `tests/test_api.py` | `backend/`, `shared/`; serves `frontend/` |
+| Host `.venv` (torch cu126, GPU) | `engines/requirements.txt` + torch | `make worker`, `make pose`; `tests/test_pose.py`, `tests/test_worker.py` | `worker/`, `engines/`, `shared/` |
+
+The two environments exist because `ultralytics` pulls `opencv-python` and the app pins `opencv-python-headless`, and both own `cv2/`. No `pyproject.toml`: everything runs from the repo root, so imports resolve with no install step.
 
 ## Module map
 
 | File | Responsibility |
 |---|---|
-| `app/main.py` | FastAPI app: serves the two pages, health/info, video, upload, job and stroke endpoints; maps `IntegrityError` to `422`; on startup deletes `.upload-*.part` left by a restart mid-upload |
-| `app/db.py` | `connect()` (foreign keys on, WAL, 5 s busy timeout), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version`, the heartbeat path; stdlib only, so the worker imports it too |
-| `app/schema.sql`, `app/schema-2-jobs.sql` | migration steps 1 (players, videos, strokes) and 2 (jobs): tables, `CHECK` constraints, indexes |
-| `app/static/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, 1 GB checked first), video table with a Pose column and a "Label" link per video |
-| `app/static/label.html`, `label.js` | Labelling page: video switcher, player with frame stepping and timeline, skeleton overlay, stroke labelling, details form, Pipeline panel (Run / Cancel / progress, polls only while a job is active) |
-| `app/static/common.js`, `style.css` | shared by both pages: health check, `api()` fetch helper, stroke types, date format; one stylesheet |
-| `track.py` | pose detection + tracking, near-player stitching, smoothing, keypoints JSON (contract v1); `run()` is the one pose run, called by its CLI (`make pose`) and by the worker; optional overlay render |
-| `worker.py` | pipeline worker: claims queued jobs, runs the step, writes progress and the result, honours Cancel, recovers after a crash |
-| `test_api.py` / `test_track.py` / `test_worker.py` | API tests on a temporary `data/` / stitching, smoothing and JSON contract on synthetic tracks / the worker's claim, recovery, cancel and atomic write with fake steps (no GPU) |
+| `frontend/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, 1 GB checked first), video table with a Pose column and a "Label" link per video |
+| `frontend/label.html`, `label.js` | Labelling page, entry module: video switcher and the selected video, player with frame stepping and timeline, the overlay's stroke/contact badges and layer toggles, details form, keys |
+| `frontend/skeleton.js` | loads the pose file (contract v1) and draws the skeleton on the overlay canvas |
+| `frontend/strokes.js` | stroke labelling: type picker, marks, save/edit/delete, the list and the timeline bars |
+| `frontend/pipeline.js` | Pipeline panel: Run / Cancel / progress, polls only while a job is active |
+| `frontend/common.js`, `style.css` | shared by both pages (`common.js` is imported by `home.js` and the Labelling modules): health check, `api()` fetch helper, stroke types, date format; one stylesheet |
+| `backend/main.py` | FastAPI app (`backend.main:app`): serves the two pages and health/info, includes the resource routers; maps `IntegrityError` to `422`; on startup migrates the DB and deletes `.upload-*.part` left by a restart mid-upload. No SQL here |
+| `backend/videos.py` | `/api/videos*`: the `data/` scan + OpenCV probe, metadata, the file (Range), the pose file, upload; their SQL and bodies |
+| `backend/strokes.py` | `/api/videos/{id}/strokes`, `/api/strokes/{id}`; their SQL and bodies |
+| `backend/jobs.py` | `/api/videos/{id}/jobs`, `/api/jobs/{id}/cancel`, the worker's heartbeat age |
+| `shared/db.py` | `connect()` (foreign keys on, WAL, 5 s busy timeout), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version`; stdlib only, so the worker imports it too |
+| `shared/files.py` | the `data/` root (`RICARDOVSKY_DATA`) and layout: `video_path()`, `pose_path()` (`poses/<filename>.json`), the heartbeat file; `write_atomic()` (`.part` + `os.replace`); stdlib only |
+| `shared/schema.sql`, `shared/schema-2-jobs.sql` | migration steps 1 (players, videos, strokes) and 2 (jobs): tables, `CHECK` constraints, indexes |
+| `worker/__main__.py` | pipeline worker (`python -m worker`; `python -m worker pose VIDEO` runs the engine once on a file, no DB): claims queued jobs, runs the step, writes progress and the result, honours Cancel, recovers after a crash |
+| `engines/pose/pipeline.py` | `run(video, model, conf, max_gap, window, progress)`: detect → stitch → smooth → contract, and the `params` record; the one pose run, called by the worker's job loop and its one-shot CLI (`make pose`). No DB, no `data/` layout |
+| `engines/pose/detect.py` | YOLO pose + BoT-SORT per frame, progress callback; the only module importing `ultralytics` (torch) |
+| `engines/pose/stitch.py`, `smooth.py` | near-player identity across id switches and cuts; gap fill + Savitzky-Golay |
+| `engines/pose/contract.py` | contract v1: `VERSION`, `NAMES`, `SKELETON`, `contract()` |
+| `engines/pose/render.py` | debug video with the skeleton burned in (`--render`) |
+| `tests/test_api.py` / `test_pose.py` / `test_worker.py` | API tests on a temporary `data/` / stitching, smoothing, JSON contract on synthetic tracks and the engines import rule / the worker's claim, recovery, cancel and atomic write with fake steps (no GPU). Run from the repo root: `python -m tests.<name>` |
+| `backend/requirements.txt`, `engines/requirements.txt` | pins of the app image (`.venv-app`) / of the host `.venv` (plus torch cu126) |
 | `Dockerfile`, `compose.yaml`, `compose.dev.yaml`, `Makefile` | image, run config, dev override, commands |
 | `.github/workflows/ci.yml` | CI on every PR, image publish on `main` |
 
 ## Pipeline
 
-Pose extraction runs on the host, in `.venv` (torch CUDA 12.6 build, GPU), never in the app container ([TLD-0006](tld/0006-body-skeleton-overlay.md)). It starts from the browser (Run on the Pipeline panel, with `make worker` running) or by hand; both call `track.run()` with the same defaults and write the same file:
+Pose extraction runs on the host, in `.venv` (torch CUDA 12.6 build, GPU), never in the app container ([TLD-0006](tld/0006-body-skeleton-overlay.md)). It starts from the browser (Run on the Pipeline panel, with `make worker` running) or by hand; both call `engines/pose/pipeline.run()` with the same defaults and write the same file:
 
 ```bash
 make worker                     # runs the jobs queued from the web app, until Ctrl-C
 make pose VIDEO=data/clip.mp4   # -> data/poses/clip.mp4.json; prints frame count, id switches, coverage per joint
 ```
 
-`track.run()` runs in four steps:
+`pipeline.run()` runs in four steps:
 
-1. **Detect and track.** YOLO26m-pose (COCO-17 keypoints) plus BoT-SORT (`botsort.yaml`) on every decoded frame, which gives boxes and keypoints per tracker id.
-2. **Stitch the near player** (`stitch()`). Seed with the id that has the biggest summed box area. When that id ends, continue with the first id that starts within 0.5 s and whose box centre is within one box-width of the last box. The same rule runs backwards from the seed's first frame. Anything else is left as a gap, because a gap is better than a jump to another person. Edited footage cuts between camera shots and the player reappears elsewhere, so when a chain stops, the biggest unused id that shares no frame with the chosen ones, lasts at least 1 s and is at least half the first seed's height starts a new chain (the far player and ball kids are much smaller). The frames where the id changed, both same-shot bridges and new chains after a cut, are listed in `id_switches`.
-3. **Smooth** (`smooth()`). Points below `conf` are dropped, gaps up to `max_gap_s` are filled linearly, and each contiguous run gets a Savitzky-Golay filter (`window_s`, `polyorder`). The filter is zero-lag, and longer gaps stay gaps. Each segment between two `id_switches` is smoothed on its own, so nothing is interpolated or blended across a camera cut.
-4. **Write** (`contract()`). The output is the keypoints file below; `--render out.mp4` also burns the skeleton into a video for debugging.
+1. **Detect and track** (`detect.py`). YOLO26m-pose (COCO-17 keypoints) plus BoT-SORT (`botsort.yaml`) on every decoded frame, which gives boxes and keypoints per tracker id.
+2. **Stitch the near player** (`stitch.py`). Seed with the id that has the biggest summed box area. When that id ends, continue with the first id that starts within 0.5 s and whose box centre is within one box-width of the last box. The same rule runs backwards from the seed's first frame. Anything else is left as a gap, because a gap is better than a jump to another person. Edited footage cuts between camera shots and the player reappears elsewhere, so when a chain stops, the biggest unused id that shares no frame with the chosen ones, lasts at least 1 s and is at least half the first seed's height starts a new chain (the far player and ball kids are much smaller). The frames where the id changed, both same-shot bridges and new chains after a cut, are listed in `id_switches`.
+3. **Smooth** (`smooth.py`). Points below `conf` are dropped, gaps up to `max_gap_s` are filled linearly, and each contiguous run gets a Savitzky-Golay filter (`window_s`, `polyorder`). The filter is zero-lag, and longer gaps stay gaps. Each segment between two `id_switches` is smoothed on its own, so nothing is interpolated or blended across a camera cut.
+4. **Write** (`contract.py`). The output is the keypoints file below; `python -m worker pose VIDEO --render out.mp4` (`render.py`) also burns the skeleton into a video for debugging.
 
 **File contract v1** (`data/poses/<video filename>.json`, local only like the rest of `data/`):
 
@@ -71,7 +120,7 @@ Points are in source pixels (x right, y down, origin top-left). Frame `i` is sho
 
 ### Worker
 
-`worker.py` ([TLD-0007](tld/0007-video-pipeline-runs.md)) is a single foreground process. Its states and moves:
+The worker (`worker/__main__.py`, [TLD-0007](tld/0007-video-pipeline-runs.md)) is a single foreground process. Its states and moves:
 
 ```mermaid
 stateDiagram-v2
@@ -111,7 +160,7 @@ Copied from [TLD-0002](tld/0002-video-database.md) and [TLD-0007](tld/0007-video
 
 ## Data model
 
-From `app/schema.sql` (it wins on any disagreement). All tables are `STRICT`; times are seconds. Stored times are frame starts `i / fps`, so the frame is `round(t × fps)`; the player shows `floor(t × fps)` for any playback time (see [UI](#ui)).
+From `shared/schema.sql` (it wins on any disagreement). All tables are `STRICT`; times are seconds. Stored times are frame starts `i / fps`, so the frame is `round(t × fps)`; the player shows `floor(t × fps)` for any playback time (see [UI](#ui)).
 
 ```mermaid
 erDiagram
@@ -161,7 +210,7 @@ Index `strokes_video_start (video_id, start_s)` serves "strokes of a video in ti
 
 ## UI
 
-Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-video-library-player.md), [TLD-0004](tld/0004-stroke-labeling.md), [TLD-0005](tld/0005-home-and-labelling-pages.md)). Desktop only (≥1280 px; checked at 1366×768 and 1920×1080). Both pages share the nav bar (markup duplicated in the two HTML files), `common.js` and `style.css`.
+Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-video-library-player.md), [TLD-0004](tld/0004-stroke-labeling.md), [TLD-0005](tld/0005-home-and-labelling-pages.md)). Desktop only (≥1280 px; checked at 1366×768 and 1920×1080). Both pages share the nav bar (markup duplicated in the two HTML files), `common.js` and `style.css`. The scripts are native ES modules (`<script type="module">`, `import`/`export` between files, no bundler): `home.js` on Home; `label.js` on Labelling, which imports `skeleton.js`, `strokes.js` and `pipeline.js`. Those three read the selected video and the player (`current`, `frameOf`, `seekFrame`…) from `label.js`; ES modules allow that import cycle because none of them reads it while the modules load.
 
 ```
 /                 Home (index.html + home.js)
@@ -212,7 +261,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 **Run a pipeline step**
 
 1. Run → `POST /api/videos/{id}/jobs {step: "pose"}` inserts a `queued` row. A second click while one is active hits `one_active_job` → `409`.
-2. The worker (`make worker`) claims it within a second, runs `track.run()` and writes progress about once a second. The page polls `GET /api/videos/{id}/jobs` every second while a job is active; without a fresh heartbeat it shows "run `make worker`".
+2. The worker (`make worker`) claims it within a second, runs `pipeline.run()` and writes progress about once a second. The page polls `GET /api/videos/{id}/jobs` every second while a job is active; without a fresh heartbeat it shows "run `make worker`".
 3. The worker writes `data/poses/<file>.json.part`, renames it into place and marks the job `done` with its summary; the page then loads the new skeleton. An exception marks it `failed` with its last line.
 4. Cancel → `POST /api/jobs/{id}/cancel`: a queued job is `cancelled` at once; a running one turns `cancelling`, and the worker's next progress write finds it, stops, keeps the previous pose file and sets `cancelled`.
 
@@ -237,7 +286,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 **Label a stroke**
 
 1. The user marks start `Q`, contact `W`, and end `E`, picks a type `1`–`7`, and presses `Enter`.
-2. `validate()` in `label.js` mirrors the `CHECK` constraints. It catches `start < end` and the contact window before any request is sent.
+2. `validate()` in `strokes.js` mirrors the `CHECK` constraints. It catches `start < end` and the contact window before any request is sent.
 3. `POST /api/videos/{id}/strokes` → `INSERT`. SQLite enforces the type enum, the time order, and the foreign key.
 4. `201` returns the stroke and the list reloads with it on top. A violated constraint returns `422` with its name (e.g. `end_after_start`). The UI shows it and keeps the marks.
 
@@ -245,11 +294,11 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 
 - `data/` holds the videos and `ricardovsky.db`. It is **local only**: gitignored, excluded from the Docker build context, and bind-mounted into the container, so it survives rebuilds. The footage is copyrighted and is never committed, pushed, or baked into an image.
 - Pose files live in `data/poses/`, so they share its rules. Model weights (`*.pt`) and ad-hoc tracking outputs (`out*.json`, `*.mp4`) are gitignored too.
-- The image contains only `app/`. CI builds it from a clean checkout.
+- The image contains only `backend/`, `shared/` and `frontend/`. CI builds it from a clean checkout.
 
 ## Design decisions
 
-- [TLD-0001](tld/0001-ci-cd.md): CI/CD with separate `test`/`api` jobs (the opencv wheels clash), web smoke test, and GHCR publish on `main`.
+- [TLD-0001](tld/0001-ci-cd.md): CI/CD with separate `test` (now `engine`)/`api` jobs (the opencv wheels clash), web smoke test, and GHCR publish on `main`.
 - [TLD-0002](tld/0002-video-database.md): SQLite via stdlib `sqlite3` with no ORM, constraints in the schema, videos discovered from `data/`, seconds instead of frames.
 - [TLD-0003](tld/0003-video-library-player.md): video library and player in vanilla JS, with no build step.
 - [TLD-0004](tld/0004-stroke-labeling.md): keyboard-first stroke labelling, with client validation mirroring the DB checks.

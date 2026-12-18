@@ -1,0 +1,65 @@
+"""Ricardovsky web app: Home and Labelling pages (TLD-0005), health check, the app-wide parts.
+The resources live in videos.py (incl. pose files and upload), strokes.py and jobs.py (TLD-0007; the worker runs the jobs)."""
+import sqlite3
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from backend import jobs, strokes, videos
+from shared import db, files
+
+STATIC = Path(__file__).parent.parent / "frontend"  # served at /static/, same URLs as before the move
+
+
+@asynccontextmanager
+async def lifespan(_):
+    db.migrate()  # a failing step raises: the app refuses to start
+    for p in files.DATA.glob(".upload-*.part"):  # left by a restart mid-upload: up to 1 GB each, hidden
+        p.unlink(missing_ok=True)
+    yield
+
+
+app = FastAPI(title="Ricardovsky", version="0.1.0", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.exception_handler(RequestValidationError)
+def invalid_request(_: Request, exc: RequestValidationError):
+    # FastAPI's default echoes each bad "input"; json.dumps refuses inf/nan there and the 422 became a 500
+    errors = [{k: v for k, v in e.items() if k != "input"} for e in exc.errors()]
+    return JSONResponse({"detail": jsonable_encoder(errors)}, status_code=422)
+
+
+@app.exception_handler(sqlite3.IntegrityError)
+def constraint_violation(_: Request, exc: sqlite3.IntegrityError):
+    return JSONResponse({"detail": str(exc)}, status_code=422)
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    return FileResponse(STATIC / "index.html")
+
+
+@app.get("/label", include_in_schema=False)
+def label():
+    return FileResponse(STATIC / "label.html")
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/api/info")
+def info():
+    return {"name": app.title, "version": app.version, "phase": "prototype"}
+
+
+app.include_router(videos.router)
+app.include_router(jobs.router)
+app.include_router(strokes.router)

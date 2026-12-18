@@ -1,5 +1,6 @@
-"use strict";
-// Home page (TLD-0005): totals and the video library; common.js loads first.
+// Home page (TLD-0005): totals and the video library.
+import { $, api, detail, dmy, say, TYPES } from "./common.js";
+
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
