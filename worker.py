@@ -8,6 +8,7 @@ the app does that at startup, so the worker only checks the schema is new enough
 Ctrl-C (or SIGTERM) marks the running job failed and exits; a crash is caught at the next start.
 """
 import argparse
+import fcntl
 import json
 import os
 import signal
@@ -42,7 +43,7 @@ def sql(query, *args):
 
 
 def recover():
-    """Jobs a dead worker left behind (single worker: nothing else can be running them)."""
+    """Jobs a dead worker left behind (lock() makes sure no other worker is running them)."""
     sql(f"UPDATE jobs SET status = 'failed', message = 'worker restarted', finished_at = {NOW} WHERE status = 'running'")
     sql(f"UPDATE jobs SET status = 'cancelled', finished_at = {NOW} WHERE status = 'cancelling'")
 
@@ -131,6 +132,17 @@ def heartbeat(stop):
         stop.wait(HEARTBEAT_EVERY_S)
 
 
+def lock():
+    """One worker per data dir: recover() would fail another worker's running job. The kernel drops the lock on a crash."""
+    f = open(db.HEARTBEAT, "a")  # noqa: SIM115 - held open while the worker runs
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.close()
+        sys.exit(f"another worker is already running on {db.DATA}")
+    return f
+
+
 def main():
     global MODEL
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -141,6 +153,7 @@ def main():
     if version < SCHEMA_VERSION:
         sys.exit(f"{db.DB} is at schema version {version}, the worker needs {SCHEMA_VERSION}: "
                  "start the app once (make deploy) so it migrates the DB")
+    held = lock()
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # docker/systemd stop = Ctrl-C
     stop = threading.Event()
     beat = threading.Thread(target=heartbeat, args=(stop,), daemon=True)
@@ -160,6 +173,7 @@ def main():
         stop.set()
         beat.join()
         db.HEARTBEAT.unlink(missing_ok=True)  # offline at once, not 10 s later
+        held.close()
 
 
 if __name__ == "__main__":

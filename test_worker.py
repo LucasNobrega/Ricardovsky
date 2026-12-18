@@ -148,6 +148,18 @@ def test_progress_is_throttled():
     worker.finish(jid, "done", "ok")
 
 
+def test_single_worker():
+    held = worker.lock()
+    try:
+        worker.lock()
+        raise AssertionError("a second worker got the lock")
+    except SystemExit as e:
+        assert "already running" in str(e)
+    held.close()  # the first worker exits (or dies): the next one starts
+    worker.lock().close()
+    db.HEARTBEAT.unlink()
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
