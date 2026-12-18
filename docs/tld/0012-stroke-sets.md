@@ -109,12 +109,13 @@ erDiagram
 
 ## Acceptance criteria
 
-- [ ] Migration 4 on a v3 DB with strokes on two videos and a job: each video has one `Manual` best set holding all its strokes with their ids and fields; the job is kept; `foreign_key_check` and `integrity_check` pass.
-- [ ] The DB refuses two best sets for one video, two sets with one name on a video, and an auto set without params.
-- [ ] API tests: create (the first is best), copy, rename, set best (the old best is cleared), delete (strokes go with it), strokes under a set, `stroke_count` and `best_set_id` on the video.
-- [ ] Worker test: a `strokes` job on a synthetic pose file creates an auto set with params and strokes; a second run creates another.
-- [ ] Labelling page (checked once in the browser): switch sets, create, copy, rename, set best, delete; the compare lane and its numbers; step 4 runs.
-- [ ] `docs/architecture.md`: ER diagram, API table, pipeline steps. CI green.
+- [x] Migration 4 on a v3 DB with strokes on two videos and a job: each video has one `Manual` best set holding all its strokes with their ids and fields; the job is kept; `foreign_key_check` and `integrity_check` pass.
+- [x] The DB refuses two best sets for one video, two sets with one name on a video, and an auto set without params.
+- [x] API tests: create (the first is best), copy, rename, set best (the old best is cleared), delete (strokes go with it), strokes under a set, `stroke_count` and `best_set_id` on the video.
+- [x] Worker test: a `strokes` job on a synthetic pose file creates an auto set with params and strokes; a second run creates another.
+- [x] Labelling page (checked once in the browser): switch sets, create, copy, rename, set best, delete; the compare lane and its numbers; step 4 runs.
+- [x] `docs/architecture.md`: ER diagram, API table, pipeline steps.
+- [ ] CI green (on the PR).
 
 ## Rollout and rollback
 
@@ -122,10 +123,10 @@ Back up `data/ricardovsky.db`, then deploy; the app migrates at start, then rest
 
 ## Tasks
 
-- [ ] A: migration 4 + migration test.
-- [ ] B: stroke-set API, strokes under sets, videos' `best_set_id`.
-- [ ] C: `strokes` worker step + test; `eval-strokes` truth set.
-- [ ] D: Labelling page set bar, compare lane, step 4; Home totals.
+- [x] A: migration 4 + migration test.
+- [x] B: stroke-set API, strokes under sets, videos' `best_set_id`.
+- [x] C: `strokes` worker step + test; `eval-strokes` truth set.
+- [x] D: Labelling page set bar, compare lane, step 4; Home totals.
 - [ ] E: docs, senior-engineer review, PR.
 
 ## Skills
