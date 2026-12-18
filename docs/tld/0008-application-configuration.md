@@ -1,6 +1,6 @@
 # TLD-0008: Application configuration
 
-**Status:** Implemented · **Date:** 2026-12-18 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-18 · **PR:** #12
 
 ## Goal
 
