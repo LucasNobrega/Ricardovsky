@@ -127,12 +127,12 @@ Labelling page, "Pipeline" panel (collapsible, under the video, beside Details)
 
 ## Acceptance criteria
 
-- [ ] Upload from Home: the progress bar fills, the video appears in the table and opens on the Labelling page. A name that already exists, a bad extension or `../` is refused with a message.
+- [x] Upload from Home: the progress bar fills, the video appears in the table and opens on the Labelling page. A name that already exists, a bad extension or `../` is refused with a message.
 - [ ] Run on the Pipeline panel queues a job. With `make worker` running, the bar advances and the skeleton appears when it finishes, with no reload. A second Run while active is refused (`409`).
 - [ ] Without the worker, the step says it's waiting and names `make worker`. Starting the worker picks the job up.
 - [ ] Cancel on a queued job cancels it at once. Cancel on a running job stops the worker within about 2 s, leaves no `.part` file, and keeps the previous pose file if there was one. Run works again afterwards.
 - [ ] Killing the worker mid-job, then restarting it, leaves the job `failed` ("worker restarted"). Retry then completes it. A failing video (e.g. an unreadable file) shows the error.
-- [ ] Home shows the Pose column.
+- [x] Home shows the Pose column.
 - [x] `test_api.py` covers:
   - upload: ok, duplicate, bad name, traversal, over 1 GB → `413`;
   - jobs: create, 409, latest per step, cancel (queued, running, finished → `409`), `worker_online`.
@@ -148,7 +148,7 @@ Labelling page, "Pipeline" panel (collapsible, under the video, beside Details)
 ## Tasks
 
 - [x] **A: `jobs-api`.** Migration 2, the upload and jobs routes, `worker.py` plus the progress callback in `track.py`, `make worker`, `test_api.py` and `test_worker.py`, and the architecture and README updates.
-- [ ] **B: `pipeline-ui`.** Home: upload button and Pose column. Labelling: the Pipeline panel, polling and skeleton reload. Browser checks run against a fake worker that advances a job in the DB.
+- [x] **B: `pipeline-ui`.** Home: upload button and Pose column. Labelling: the Pipeline panel, polling and skeleton reload. Browser checks run against a fake worker that advances a job in the DB.
 - A and B run **in parallel**, against the API above. A stacks on `pose-overlay`, and B stacks on A.
 - Then the senior-engineer gate, and the PRs.
 
