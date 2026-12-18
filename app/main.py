@@ -1,9 +1,14 @@
-"""Ricardovsky web app: Home and Labelling pages (TLD-0005), health check, the video/stroke API (TLD-0002), pose files (TLD-0006)."""
+"""Ricardovsky web app: Home and Labelling pages (TLD-0005), health check, the video/stroke API (TLD-0002), pose files (TLD-0006),
+video upload and pipeline jobs (TLD-0007; worker.py runs the jobs on the host)."""
 import logging
+import os
+import secrets
 import sqlite3
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import anyio
 import cv2
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.encoders import jsonable_encoder
@@ -16,6 +21,7 @@ from app import db
 
 STATIC = Path(__file__).parent / "static"
 VIDEO_SUFFIXES = {".mp4", ".webm", ".mov"}
+MAX_UPLOAD_BYTES = 1 << 30  # 1 GB per upload, the owner's limit (disk is 90 % full); a setting in TLD-0008
 log = logging.getLogger("uvicorn.error")
 
 
@@ -102,12 +108,53 @@ def list_videos():
             if meta is None:  # ponytail: re-probed on every list call; store a status if files pile up
                 log.warning("skipping %s: OpenCV can't read fps/duration/size", f.name)
                 continue
-            con.execute(
-                "INSERT INTO videos (filename, fps, duration_s, width, height) VALUES (?, ?, ?, ?, ?)"
-                " ON CONFLICT (filename) DO NOTHING",
-                (f.name, *meta),
-            )
+            add_video(con, f.name, meta)
         return [as_video(r) for r in con.execute(VIDEO_SQL + " ORDER BY v.filename")]
+
+
+def add_video(con, filename, meta):
+    con.execute(
+        "INSERT INTO videos (filename, fps, duration_s, width, height) VALUES (?, ?, ?, ?, ?)"
+        " ON CONFLICT (filename) DO NOTHING",
+        (filename, *meta),
+    )
+    return con.execute("SELECT id FROM videos WHERE filename = ?", (filename,)).fetchone()[0]
+
+
+@app.put("/api/videos/upload/{filename:path}", status_code=201)
+async def upload_video(filename: str, request: Request):
+    """Raw request body (no multipart) streamed to data/.upload-*.part, then linked to data/<filename> and probed."""
+    if os.path.basename(filename) != filename or filename.startswith(".") or Path(filename).suffix.lower() not in VIDEO_SUFFIXES:
+        raise HTTPException(422, "the name must be a plain file name ending in .mp4, .webm or .mov")
+    dest = db.DATA / filename
+    with db.session() as con:
+        known = con.execute("SELECT 1 FROM videos WHERE filename = ?", (filename,)).fetchone()
+    if known or dest.exists():
+        raise HTTPException(409, f"{filename} is already in data/")
+    too_big = HTTPException(413, f"the upload limit is {MAX_UPLOAD_BYTES >> 30} GB")
+    if int(request.headers.get("content-length") or 0) > MAX_UPLOAD_BYTES:
+        raise too_big
+    part = db.DATA / f".upload-{secrets.token_hex(8)}.part"  # hidden and not a video suffix: the scan skips it
+    try:
+        size = 0
+        async with await anyio.open_file(part, "wb") as f:  # writes in a thread: the event loop keeps serving
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:  # a chunked body has no Content-Length: count while streaming
+                    raise too_big
+                await f.write(chunk)
+        try:
+            os.link(part, dest)  # unlike os.replace, never overwrites a file that appeared meanwhile
+        except FileExistsError:
+            raise HTTPException(409, f"{filename} is already in data/") from None
+    finally:
+        part.unlink(missing_ok=True)  # also on 413 and on a dropped connection
+    meta = await anyio.to_thread.run_sync(probe, dest)
+    if meta is None:
+        dest.unlink()
+        raise HTTPException(422, f"OpenCV can't read {filename}: not a video, or a codec it doesn't know")
+    with db.session() as con:
+        return as_video(get_video(con, add_video(con, filename, meta)))
 
 
 class VideoPatch(BaseModel):
@@ -160,6 +207,67 @@ def video_pose(vid: int):
     if not path.is_relative_to(poses) or not path.is_file():  # the filename comes from the DB: never leave poses/
         raise HTTPException(404, f"no pose yet: make pose VIDEO=data/{name}")
     return FileResponse(path, media_type="application/json")
+
+
+# --- jobs (TLD-0007): the API queues and cancels, worker.py claims, runs and finishes ----------
+
+JOB_SQL = "SELECT id, video_id, step, status, progress, message, created_at, started_at, finished_at FROM jobs"
+WORKER_TIMEOUT_S = 10  # the worker touches db.HEARTBEAT every 2 s
+
+
+class JobCreate(BaseModel):
+    step: str
+
+
+def get_job(con, jid):
+    row = con.execute(JOB_SQL + " WHERE id = ?", (jid,)).fetchone()
+    if row is None:
+        raise HTTPException(404, f"job {jid} not found")
+    return dict(row)
+
+
+@app.post("/api/videos/{vid}/jobs", status_code=201)
+def create_job(vid: int, body: JobCreate):
+    with db.session() as con:
+        get_video(con, vid)
+        try:
+            cur = con.execute("INSERT INTO jobs (video_id, step) VALUES (?, ?)", (vid, body.step))
+        except sqlite3.IntegrityError as e:
+            if "UNIQUE" not in str(e):  # unknown_step -> 422 by the handler above
+                raise
+            raise HTTPException(409, f"one_active_job: {body.step} is already queued or running for this video") from None
+        return get_job(con, cur.lastrowid)
+
+
+@app.get("/api/videos/{vid}/jobs")
+def video_jobs(vid: int):
+    """The latest job of each step ({step: job}), and whether the worker's heartbeat is fresh."""
+    with db.session() as con:
+        get_video(con, vid)
+        rows = con.execute(JOB_SQL + " WHERE id IN (SELECT max(id) FROM jobs WHERE video_id = ? GROUP BY step)", (vid,))
+        jobs = {r["step"]: dict(r) for r in rows}
+    try:
+        online = time.time() - db.HEARTBEAT.stat().st_mtime < WORKER_TIMEOUT_S
+    except FileNotFoundError:
+        online = False
+    return {"worker_online": online, "jobs": jobs}
+
+
+@app.post("/api/jobs/{jid}/cancel")
+def cancel_job(jid: int):
+    """queued -> cancelled at once; running -> cancelling, and the worker stops it at its next progress write."""
+    with db.session() as con:
+        get_job(con, jid)
+        done = con.execute(
+            "UPDATE jobs SET status = iif(status = 'queued', 'cancelled', 'cancelling'),"
+            " finished_at = iif(status = 'queued', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), NULL)"
+            " WHERE id = ? AND status IN ('queued', 'running', 'cancelling')",
+            (jid,),
+        ).rowcount
+        job = get_job(con, jid)
+    if not done:
+        raise HTTPException(409, f"job {jid} is already {job['status']}")
+    return job
 
 
 # --- strokes ------------------------------------------------------------------
