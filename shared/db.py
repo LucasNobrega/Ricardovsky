@@ -6,7 +6,8 @@ from pathlib import Path
 from shared import files
 
 DB = files.DATA / "ricardovsky.db"
-MIGRATIONS = [(Path(__file__).parent / f).read_text() for f in ("schema.sql", "schema-2-jobs.sql", "schema-3-stroke-types.sql")]  # index i -> user_version i+1
+STEPS = ("schema.sql", "schema-2-jobs.sql", "schema-3-stroke-types.sql", "schema-4-stroke-sets.sql")
+MIGRATIONS = [(Path(__file__).parent / f).read_text() for f in STEPS]  # index i -> user_version i+1
 
 
 def connect(path=None):

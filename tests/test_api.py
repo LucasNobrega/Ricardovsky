@@ -29,9 +29,9 @@ def make_clip(path, fps=10, frames=20, size=(64, 48)):
 
 def test_api():
     with TestClient(app) as c:
-        # empty data dir: schema created, version 2, no videos
+        # empty data dir: schema created, latest version, no videos
         assert DATA.is_dir()
-        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) == 3
+        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) == 4
         assert c.get("/api/videos").json() == []
 
         # the two pages (TLD-0005)
@@ -46,7 +46,7 @@ def test_api():
         make_clip(DATA / "test-clip.mp4")
         (DATA / "notes.txt").write_text("not a video")
         [v] = c.get("/api/videos").json()
-        assert v["filename"] == "test-clip.mp4" and v["exists"] and v["stroke_count"] == 0
+        assert v["filename"] == "test-clip.mp4" and v["exists"] and v["stroke_count"] == 0 and v["best_set_id"] is None
         assert v["fps"] == 10 and v["duration_s"] == 2 and (v["width"], v["height"]) == (64, 48)
         assert v["player"] is None and v["hand"] is None
         vid = v["id"]
@@ -62,13 +62,16 @@ def test_api():
             assert r.status_code == 422 and isinstance(r.json()["detail"], str), r.text
         assert c.patch("/api/videos/999", json={}).status_code == 404
 
+        sets = check_stroke_sets(c, vid)
+
         # strokes: create, list in time order, partial update, delete
-        r = c.post(f"/api/videos/{vid}/strokes", json={"type": "forehand", "start_s": 1.0, "end_s": 1.8, "contact_s": 1.4})
+        url = f"/api/stroke-sets/{sets}/strokes"
+        r = c.post(url, json={"type": "forehand", "start_s": 1.0, "end_s": 1.8, "contact_s": 1.4})
         assert r.status_code == 201, r.text
         s1 = r.json()
         assert s1 == {"id": s1["id"], "type": "forehand", "start_s": 1.0, "end_s": 1.8, "contact_s": 1.4, "notes": None}
-        s0 = c.post(f"/api/videos/{vid}/strokes", json={"type": "serve", "start_s": 0, "end_s": 0.9}).json()
-        assert [s["id"] for s in c.get(f"/api/videos/{vid}/strokes").json()] == [s0["id"], s1["id"]]
+        s0 = c.post(url, json={"type": "serve", "start_s": 0, "end_s": 0.9}).json()
+        assert [s["id"] for s in c.get(url).json()] == [s0["id"], s1["id"]]
         r = c.patch(f"/api/strokes/{s1['id']}", json={"type": "backhand", "notes": "late"})
         assert (r.json()["type"], r.json()["notes"], r.json()["start_s"]) == ("backhand", "late", 1.0)
         assert c.get("/api/videos").json()[0]["stroke_count"] == 2
@@ -80,14 +83,14 @@ def test_api():
             ({"type": "forehand", "start_s": 1, "end_s": 2, "contact_s": 2.5}, "contact_inside_window"),
             ({"type": "slice", "start_s": 1, "end_s": 2}, "unknown_stroke_type"),
         ]:
-            r = c.post(f"/api/videos/{vid}/strokes", json=bad)
+            r = c.post(url, json=bad)
             assert r.status_code == 422 and msg in r.json()["detail"], r.text
         inf = '{"type": "serve", "start_s": 0, "end_s": Infinity}'
-        r = c.post(f"/api/videos/{vid}/strokes", content=inf, headers={"content-type": "application/json"})
+        r = c.post(url, content=inf, headers={"content-type": "application/json"})
         assert r.status_code == 422, r.text  # json.loads accepts Infinity; it must not reach the DB
         r = c.patch(f"/api/strokes/{s1['id']}", json={"end_s": 0.5})
         assert r.status_code == 422 and "end_after_start" in r.json()["detail"], r.text
-        assert c.post("/api/videos/999/strokes", json={"type": "serve", "start_s": 0, "end_s": 1}).status_code == 404
+        assert c.post("/api/stroke-sets/999/strokes", json={"type": "serve", "start_s": 0, "end_s": 1}).status_code == 404
 
         assert c.delete(f"/api/strokes/{s0['id']}").status_code == 204
         assert c.delete(f"/api/strokes/{s0['id']}").status_code == 404
@@ -131,7 +134,7 @@ def test_api():
     # restart: migration is a no-op, data kept
     db.migrate()
     con = db.connect()
-    assert con.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert con.execute("PRAGMA user_version").fetchone()[0] == 4
     assert con.execute("SELECT count(*) FROM strokes").fetchone()[0] == 1
 
     # FK rules: a player with videos can't be deleted; deleting a video deletes its strokes
@@ -143,10 +146,59 @@ def test_api():
         pass
     with con:
         con.execute("DELETE FROM videos WHERE id = ?", (vid,))
-    assert con.execute("SELECT count(*) FROM strokes").fetchone()[0] == 0
+    assert con.execute("SELECT count(*) FROM strokes").fetchone()[0] == 0  # through its stroke sets
+    assert con.execute("SELECT count(*) FROM stroke_sets WHERE video_id = ?", (vid,)).fetchone()[0] == 0
     assert con.execute("SELECT count(*) FROM jobs WHERE video_id = ?", (vid,)).fetchone()[0] == 0  # run history goes too
     assert con.execute("PRAGMA foreign_key_check").fetchall() == []
     assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+def check_stroke_sets(c, vid):
+    """TLD-0012: the first manual set is the best; copy, rename, set best, delete. Returns the best set's id."""
+    url = f"/api/videos/{vid}/stroke-sets"
+    assert c.get(url).json() == []
+    r = c.post(url, json={"name": " Manual "})
+    assert r.status_code == 201, r.text
+    m = r.json()
+    assert m == {"id": m["id"], "video_id": vid, "name": "Manual", "source": "manual", "params": None, "is_best": True,
+                 "created_at": m["created_at"], "stroke_count": 0}
+    c.post(f"/api/stroke-sets/{m['id']}/strokes", json={"type": "serve", "start_s": 5, "end_s": 6, "contact_s": 5.5})
+    r = c.post(url, json={"name": "Manual"})
+    assert r.status_code == 422 and "UNIQUE" in r.json()["detail"], r.text
+    assert c.post(url, json={"name": "  "}).status_code == 422
+    assert c.post("/api/videos/999/stroke-sets", json={"name": "x"}).status_code == 404
+
+    cp = c.post(url, json={"name": "Copy", "copy_from": m["id"]}).json()  # not best: the video has one
+    assert (cp["is_best"], cp["stroke_count"]) == (False, 1)
+    assert [(s["type"], s["contact_s"]) for s in c.get(f"/api/stroke-sets/{cp['id']}/strokes").json()] == [("serve", 5.5)]
+    assert [x["id"] for x in c.get(url).json()] == [cp["id"], m["id"]]  # newest first
+
+    r = c.patch(f"/api/stroke-sets/{cp['id']}", json={"name": "Fixed", "is_best": True})
+    assert (r.json()["name"], r.json()["is_best"]) == ("Fixed", True), r.text
+    assert [x["is_best"] for x in c.get(url).json()] == [True, False]  # the old best was cleared
+    [v] = c.get("/api/videos").json()
+    assert (v["best_set_id"], v["stroke_count"]) == (cp["id"], 1)
+    assert c.patch("/api/stroke-sets/999", json={"is_best": True}).status_code == 404
+
+    # deleting the best leaves none; its strokes go with it; the next set made by hand is best again
+    assert c.delete(f"/api/stroke-sets/{cp['id']}").status_code == 204
+    assert c.delete(f"/api/stroke-sets/{cp['id']}").status_code == 404
+    assert c.get(f"/api/stroke-sets/{cp['id']}/strokes").status_code == 404
+    assert [x["is_best"] for x in c.get(url).json()] == [False]
+    assert c.get("/api/videos").json()[0]["stroke_count"] == 0
+    c.delete(f"/api/stroke-sets/{m['id']}")
+    best = c.post(url, json={"name": "Manual"}).json()
+    assert best["is_best"]
+
+    # a set of another video can't be copied in
+    with db.connect() as con:
+        other = con.execute("INSERT INTO videos (filename, fps, duration_s, width, height) VALUES ('o.mp4', 10, 2, 64, 48)").lastrowid
+    oset = c.post(f"/api/videos/{other}/stroke-sets", json={"name": "Manual"}).json()
+    r = c.post(url, json={"name": "Theirs", "copy_from": oset["id"]})
+    assert r.status_code == 422 and "another video" in r.json()["detail"], r.text
+    with db.connect() as con:
+        con.execute("DELETE FROM videos WHERE id = ?", (other,))
+    return best["id"]
 
 
 def set_status(jid, status):
@@ -282,7 +334,7 @@ def test_migrate_from_v1():
         db.MIGRATIONS = full
         db.migrate()
         con = db.connect()
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 4
         with con:
             con.execute("INSERT INTO jobs (video_id, step) SELECT id, 'pose' FROM videos WHERE filename = 'old.mp4'")
         assert tuple(con.execute("SELECT status, progress FROM jobs").fetchone()) == ("queued", 0)
@@ -304,7 +356,7 @@ def test_migrate_stroke_types():
                               " VALUES ('old.mp4', 25, 9, 64, 48) RETURNING id").fetchone()[0]
             con.executemany("INSERT INTO strokes (id, video_id, type, start_s, end_s, contact_s) VALUES (?, ?, ?, 1, 2, 1.5)",
                             [(7, vid, "forehand"), (9, vid, "other")])
-        db.MIGRATIONS = full
+        db.MIGRATIONS = full[:3]  # strokes still hang off videos at v3
         db.migrate()
         con = db.connect()
         assert con.execute("PRAGMA user_version").fetchone()[0] == 3
@@ -328,8 +380,60 @@ def test_migrate_stroke_types():
         db.MIGRATIONS, db.DB = full, path
 
 
+def test_migrate_stroke_sets():
+    """Migration 4 (TLD-0012): every stroke moves, id and fields kept, into its video's Manual set, marked best; jobs kept."""
+    full, path = db.MIGRATIONS, db.DB
+    db.DB = Path(tempfile.mkdtemp()) / "v3.db"
+    try:
+        db.MIGRATIONS = full[:3]
+        db.migrate()
+        with db.connect() as con:
+            a, b, empty = (con.execute("INSERT INTO videos (filename, fps, duration_s, width, height) VALUES (?, 25, 9, 64, 48)"
+                                       " RETURNING id", (f,)).fetchone()[0] for f in ("a.mp4", "b.mp4", "empty.mp4"))
+            con.executemany("INSERT INTO strokes (id, video_id, type, start_s, end_s, contact_s, notes) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            [(3, a, "serve", 1, 2, 1.5, None), (5, a, "backhand_slice", 4, 5, None, "late"), (8, b, "unknown", 1, 2, 1.2, None)])
+            con.execute("INSERT INTO jobs (video_id, step, status, message) VALUES (?, 'pose', 'done', 'ok')", (a,))
+            before = [tuple(r) for r in con.execute("SELECT id, video_id, type, start_s, end_s, contact_s, notes, created_at"
+                                                    " FROM strokes ORDER BY id")]
+            jobs = [tuple(r) for r in con.execute("SELECT * FROM jobs")]
+        db.MIGRATIONS = full
+        db.migrate()
+        con = db.connect()
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert [tuple(r) for r in con.execute("SELECT ss.video_id, name, source, params, is_best FROM stroke_sets ss ORDER BY video_id")] \
+            == [(a, "Manual", "manual", None, 1), (b, "Manual", "manual", None, 1)]  # no set for a video without strokes
+        after = [tuple(r) for r in con.execute("SELECT s.id, ss.video_id, type, start_s, end_s, contact_s, notes, s.created_at"
+                                               " FROM strokes s JOIN stroke_sets ss ON ss.id = s.set_id ORDER BY s.id")]
+        assert after == before and [tuple(r) for r in con.execute("SELECT * FROM jobs")] == jobs
+        assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and not con.execute("PRAGMA foreign_key_check").fetchall()
+        assert {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'index'")} >= \
+            {"one_best_set", "strokes_set_start", "one_active_job"}
+
+        for bad, msg in [  # the rules of a set, in the DB
+            ((a, "Second", "manual", None, 1), "UNIQUE"),  # a second best for a
+            ((a, "Manual", "manual", None, 0), "UNIQUE"),  # a second Manual for a
+            ((a, "Auto", "auto", None, 0), "params_only_for_auto"),
+            ((a, "Hand", "manual", "{}", 0), "params_only_for_auto"),
+            ((a, " ", "manual", None, 0), "name_not_blank"),
+        ]:
+            try:
+                with con:
+                    con.execute("INSERT INTO stroke_sets (video_id, name, source, params, is_best) VALUES (?, ?, ?, ?, ?)", bad)
+                raise AssertionError(f"accepted {bad}")
+            except sqlite3.IntegrityError as e:
+                assert msg in str(e), (bad, e)
+        with con:
+            con.execute("INSERT INTO jobs (video_id, step) VALUES (?, 'strokes')", (empty,))  # the new step
+            con.execute("DELETE FROM videos WHERE id = ?", (a,))  # video -> sets -> strokes
+        assert [r[0] for r in con.execute("SELECT id FROM strokes")] == [8]
+        con.close()
+    finally:
+        db.MIGRATIONS, db.DB = full, path
+
+
 if __name__ == "__main__":
     test_api()  # first: it checks that startup creates the missing data dir
     test_migrate_from_v1()
     test_migrate_stroke_types()
+    test_migrate_stroke_sets()
     print("ok")

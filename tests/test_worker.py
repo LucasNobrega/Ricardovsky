@@ -37,14 +37,14 @@ def api_cancel(jid):
         con.execute("UPDATE jobs SET status = 'cancelling' WHERE id = ? AND status = 'running'", (jid,))
 
 
-def run_with(step, jid):
-    worker.STEPS["pose"] = step
+def run_with(step, jid, name="pose"):
+    worker.STEPS[name] = step
     try:
         claimed = worker.claim()
         assert claimed["id"] == jid, (dict(claimed), jid)
         worker.run_job(claimed)
     finally:
-        worker.STEPS["pose"] = worker.pose
+        worker.STEPS[name] = getattr(worker, name)
     return job(jid)
 
 
@@ -123,6 +123,33 @@ def test_failure_keeps_previous_file():
         jid = queue(name)
         worker.run_job(worker.claim())
         assert job(jid)["status"] == "failed" and job(jid)["message"].startswith(msg), job(jid)
+
+
+def test_strokes_step_adds_an_auto_set():
+    """TLD-0012: each run of the strokes step is a new auto stroke set, with its params; nothing is overwritten."""
+    from engines.strokes.detect import StrokeParams
+    from tests.test_strokes import body, move, pose
+
+    p = body()
+    p[:, 10, 0] = move(560, 960)  # one forehand, contact at frame 50
+    p[:, 10, 1] = move(470, 330)
+    (POSES / "b.mp4.json").write_text(json.dumps(pose(p)))
+    j1 = run_with(worker.strokes, queue("b.mp4", "strokes"), "strokes")
+    assert (j1["status"], j1["message"].split(" in ")[0]) == ("done", "1 strokes"), j1
+    with db.connect() as con:  # a second run, a second set (renamed: both runs land in the same second)
+        con.execute("UPDATE stroke_sets SET name = 'older' WHERE video_id = ?", (VIDEO["b.mp4"],))
+    assert run_with(worker.strokes, queue("b.mp4", "strokes"), "strokes")["status"] == "done"
+    sets = db.connect().execute("SELECT id, source, params, is_best FROM stroke_sets WHERE video_id = ? ORDER BY id",
+                                (VIDEO["b.mp4"],)).fetchall()
+    assert [(r["source"], r["is_best"]) for r in sets] == [("auto", 0), ("auto", 0)]  # a run is never made best on its own
+    assert json.loads(sets[0]["params"])["min_speed"] == StrokeParams().min_speed
+    [s] = db.connect().execute("SELECT type, contact_s, score FROM strokes WHERE set_id = ?", (sets[1]["id"],)).fetchall()
+    assert s["type"] == "forehand" and abs(s["contact_s"] - 2.0) <= 0.04 and s["score"] > 0, dict(s)
+
+    jid = queue("a.mp4", "strokes")  # no pose file: failed, no set
+    (POSES / "a.mp4.json").unlink(missing_ok=True)
+    assert run_with(worker.strokes, jid, "strokes")["message"].startswith("FileNotFoundError: no pose file yet")
+    assert not db.connect().execute("SELECT 1 FROM stroke_sets WHERE video_id = ?", (VIDEO["a.mp4"],)).fetchone()
 
 
 def test_ctrl_c_fails_the_job():
