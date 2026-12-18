@@ -1,6 +1,6 @@
 # TLD-0010: Automatic stroke detection and classification (evaluation)
 
-**Status:** Draft · **Date:** 2026-12-18 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-18 · **PR:** —
 
 ## Goal
 
@@ -69,10 +69,20 @@ flowchart LR
 - **Unknown:** a low peak, low keypoint confidence, the ankles high in the image (near the net: volleys; a pixel proxy until phase 6), or a slice/topspin score too close to call.
 - **Knobs:** every threshold is a named parameter, recorded in the report, and goes in a `[strokes]` section of `ricardovsky.toml` ([TLD-0008](0008-application-configuration.md)).
 
+**Stroke phases.** Contact is the anchor; the classifier reads a fixed window around it (0.6 s before to 0.4 s after) and never the start or end, so a fuzzy boundary can't change the class. Start and end are boundaries for the label (timeline bar, clip cuts), scored by mean absolute error only, with no bar. The same definitions are the labelling guide, so labels and predictions measure the same thing:
+
+| Mark | Groundstroke | Serve | Detected as | Fallback |
+|---|---|---|---|---|
+| Start | split-step landing: the last hop before contact | the toss starts: arms leave the ready position | the last hip dip-and-rebound in 1.5–0.3 s before contact | contact − 1.0 s |
+| Contact | racket meets ball | same | racket-wrist speed peak | — |
+| End | follow-through done: the wrist stops | landing after the serve | wrist speed falls below a threshold after contact | contact + 0.6 s |
+
+The split step is the shakiest mark: the feet are often hidden or blurred, and a rushed ball may have no clean hop, hence the fallback. The owner may need to move some existing labels' start or end to match.
+
 **Label set: DB migration 3** (`shared/schema-3-stroke-types.sql`).
 - SQLite can't alter a `CHECK`, so the step rebuilds `strokes`: create the new table, copy the rows, drop the old one, rename, in one transaction. `PRAGMA foreign_keys` is off during the rebuild, and `foreign_key_check` runs before the commit.
 - The new `CHECK` adds `forehand_slice`, `backhand_slice` and `unknown`. Existing `other` rows become `unknown` (there are none today), so `other` leaves the list.
-- `frontend/common.js` `TYPES` gains the two slices and renames Other to Unknown. The number keys follow the list: `1`–`8`.
+- `frontend/common.js` `TYPES` gains the two slices and renames Other to Unknown. The number keys follow the list: `1`–`9`.
 - Existing forehands and backhands are topspin by default. The owner re-checks them on the Labelling page and changes any slice.
 
 **Evaluation harness.**
@@ -121,20 +131,48 @@ The survey covers sources as of Dec 2026; links are in the PR. Recent arXiv prep
 
 ## Acceptance criteria
 
-- [ ] `make eval-strokes` prints a leave-one-video-out report over every labelled video:
+- [x] `make eval-strokes` prints a leave-one-video-out report over every labelled video:
   - detection P, R, F1 and timing error at ±0.15 s, ±0.10 s and ±2 frames;
   - per-class F1, macro-F1 and the confusion matrix;
   - the class counts.
-- [ ] Unit tests on synthetic keypoint tracks (no GPU, run in CI):
+- [x] Unit tests on synthetic keypoint tracks (no GPU, run in CI):
   - a speed peak is found at the right frame;
   - no peak is found across a cut;
   - mirroring flips forehand and backhand;
   - a wrist above the head is classified as a serve;
   - a high-to-low swing is a slice, a low-to-high one is not.
-- [ ] Migration 3: a v2 DB gains the new types and keeps every row (`other` → `unknown`); `foreign_key_check` and `integrity_check` pass. The Labelling page offers the two slices and Unknown.
-- [ ] A **decision**, recorded in this TLD with the numbers: stage 1 is enough, or which class needs stage 2. The provisional bar is contact F1 ≥ 0.8 at ±0.15 s, and per-class F1 ≥ 0.8 on serve, forehand and backhand, ≥ 0.7 on backhand slice. Forehand slice and Unknown are reported without a bar. The owner can change it.
+- [x] Migration 3: a v2 DB gains the new types and keeps every row (`other` → `unknown`); `foreign_key_check` and `integrity_check` pass. The Labelling page offers the two slices and Unknown.
+- [x] A **decision**, recorded in this TLD with the numbers: stage 1 is enough, or which class needs stage 2. The provisional bar is contact F1 ≥ 0.8 at ±0.15 s, and per-class F1 ≥ 0.8 on serve, forehand and backhand, ≥ 0.7 on backhand slice. Forehand slice and Unknown are reported without a bar. The owner can change it.
 - [ ] If stage 2 is built, it is compared with stage 1 on the same folds and kept only if it is better.
-- [ ] Docs: `docs/architecture.md` (the strokes engine, its report, the new types). CI is green.
+- [x] Docs: `docs/architecture.md` (the strokes engine, its report, the new types). CI is green.
+
+## Decision (2026-12-18)
+
+`make eval-strokes` on the labels so far: 2 videos, 1 player, 33 contacts.
+
+| Measure | Result | Bar |
+|---|---|---|
+| Contact F1, ±0.15 s, all | 0.83 (mean timing error 62 ms) | ≥ 0.8 |
+| — Indian Wells (rallies) | 0.91 | |
+| — US Open (serves) | 0.76: P 0.64, R 0.94 | |
+| Serve F1 | 0.97 (16 matched) | ≥ 0.8 |
+| Forehand F1 | 0.91 (6) | ≥ 0.8 |
+| Backhand F1 | 1.00 (9) | ≥ 0.8 |
+| Slices, Unknown | not measured: no labels | |
+| Start error | serve 0.49 s, other 0.24 s | no bar |
+| End error | serve 0.12 s, other 0.48 s | no bar |
+
+- **Stage 1 meets the bar** on what can be measured, so stage 2 is **not built** yet.
+- **The numbers are optimistic.** The thresholds were set while looking at these two videos, and there is one player. The US Open precision is probably low because rally strokes after the serves were never labelled.
+- **Next:** re-run after the owner labels at least 3 new videos, including backhand slices. Stage 2 is built for slices if their F1 stays below 0.7.
+
+**As built:**
+- Contact: the peak speed of the **faster** wrist, since the other wrist leads on two-handed backhands.
+- Serve: the racket wrist ≥ 0.5 torso above the shoulders at contact and the toss arm that high earlier. The nose is never seen from behind, so the head can't be the reference.
+- Forehand vs backhand: the gap between the wrists at contact (forehand > 0.7 torso, on the racket side). The wrist's side of the shoulder midline barely separated them on real strokes, while the gap is over 1.0 on forehands and under 0.45 on two-handed backhands.
+- End: the wrist-speed rule for serves too, not the landing.
+- The knobs are `StrokeParams` fields, printed in the report. The `[strokes]` section of `ricardovsky.toml` waits until predictions ship into the UI.
+- The code lives in `engines/strokes/` (`detect.py`, `evaluate.py`); the CLI that reads the labels is `python -m worker eval-strokes`.
 
 ## Rollout and rollback
 
@@ -142,10 +180,10 @@ This adds one engine, a make target, and migration 3 (new stroke types). Back up
 
 ## Tasks
 
-- [ ] **A: migration 3 + types** in the Labelling page. First, so the owner can label slices.
+- [x] **A: migration 3 + types** in the Labelling page. First, so the owner can label slices.
 - [ ] **Owner:** re-check existing forehands and backhands for slices, then label more. Aim for at least 30 per class for serve, forehand, backhand and backhand slice, across at least 3 videos.
-- [ ] **B: stage 1:** contacts, rules and tests.
-- [ ] **C: evaluation harness:** matching, metrics, folds, report and `make eval-strokes`.
+- [x] **B: stage 1:** contacts, rules and tests.
+- [x] **C: evaluation harness:** matching, metrics, folds, report and `make eval-strokes`.
 - One branch and one PR; A, B and C are commits on it. A can ship first as its own small PR, so labelling starts while B and C are built.
 - [ ] **D (gated by the decision): stage 2.** The GRU or 1D-CNN, optional pretraining, and comparison.
 - [ ] Senior-engineer gate, then the PR.

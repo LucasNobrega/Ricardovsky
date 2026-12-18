@@ -3,6 +3,7 @@
 usage: make worker   (python -m worker [--model yolo26m-pose.pt]; RICARDOVSKY_DATA like the app, default data/)
        Pose settings: [pose] in ricardovsky.toml (TLD-0008), read once at start; a bad value stops the worker.
        make pose     (python -m worker pose VIDEO [-o OUT] [--render MP4] [--model ...]: one run, no DB, no queue)
+       make eval-strokes (python -m worker eval-strokes [-o REPORT.md]: stroke spotting vs the labels, DB read-only)
 
 The app (in Docker, no torch) and this process (host .venv) share data/ricardovsky.db through the bind mount.
 The app queues and cancels; the worker claims, reports progress, and finishes. It never migrates the DB:
@@ -171,6 +172,38 @@ def pose_once(args):
     print("coverage per joint:", ", ".join(f"{n} {c:.0%}" for n, c in zip(doc["keypoints"], found)))
 
 
+def eval_strokes(args):
+    """Stage 1 stroke spotting on every labelled video with a pose file, scored against its labels (TLD-0010)."""
+    p = argparse.ArgumentParser(prog="python -m worker eval-strokes", description=eval_strokes.__doc__)
+    p.add_argument("-o", "--out", help="also write the report here (markdown)")
+    a = p.parse_args(args)
+    from dataclasses import asdict
+
+    from engines.strokes.detect import StrokeParams, detect
+    from engines.strokes.evaluate import evaluate
+
+    con = sqlite3.connect(f"file:{db.DB}?mode=ro", uri=True)  # read-only: labels never change here
+    con.row_factory = sqlite3.Row
+    videos, missing = [], []
+    for v in con.execute("SELECT v.id, v.filename, v.fps, p.hand FROM videos v LEFT JOIN players p ON p.id = v.player_id"
+                         " WHERE EXISTS (SELECT 1 FROM strokes s WHERE s.video_id = v.id) ORDER BY v.filename"):
+        path = files.pose_path(v["filename"])
+        if not path.is_file():
+            missing.append(v["filename"])
+            continue
+        labels = [dict(r) for r in con.execute("SELECT type, start_s, contact_s, end_s FROM strokes WHERE video_id = ?", (v["id"],))]
+        pred = detect(json.loads(path.read_text()), v["hand"] or "right")
+        videos.append({"name": v["filename"], "fps": v["fps"], "labels": labels, "pred": pred})
+    con.close()
+    report = (f"# Stroke spotting, stage 1 (TLD-0010)\n\nParams: `{asdict(StrokeParams())}`\n\n"
+              "The thresholds were set while looking at the videos labelled on 2026-12-18, so their numbers are optimistic; "
+              "videos labelled later are the honest test.\n\n"
+              + (f"No pose file, skipped: {', '.join(missing)}\n\n" if missing else "") + evaluate(videos))
+    print(report)
+    if a.out:
+        files.write_atomic(Path(a.out), report)
+
+
 def settings():
     try:
         return config.pose_params(config.load(), PoseParams)
@@ -182,6 +215,8 @@ def main():
     global PARAMS
     if sys.argv[1:2] == ["pose"]:
         return pose_once(sys.argv[2:])
+    if sys.argv[1:2] == ["eval-strokes"]:
+        return eval_strokes(sys.argv[2:])
     p = argparse.ArgumentParser(prog="python -m worker", description=__doc__.split("\n")[0],
                                 epilog="python -m worker pose -h: one run on a file, no DB")
     p.add_argument("--model", help="pose weights (default: [pose] model)")

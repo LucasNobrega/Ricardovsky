@@ -17,7 +17,8 @@ $("types").replaceChildren(...TYPES.map(([type, label], n) => {
   l.querySelector("span").textContent = label;
   return l;
 }));
-export const setType = (type) => (document.querySelector(`input[name=type][value="${type}"]`).checked = true);
+// a type gone from the list (a saved "other" before migration 3) falls back to the first one
+export const setType = (type) => ((document.querySelector(`input[name=type][value="${type}"]`) || document.querySelector("input[name=type]")).checked = true);
 const getType = () => document.querySelector("input[name=type]:checked").value;
 
 export function mark(which) {

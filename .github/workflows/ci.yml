@@ -30,6 +30,7 @@ jobs:
       - run: ruff check .
       - run: python -m tests.test_pose
       - run: python -m tests.test_worker
+      - run: python -m tests.test_strokes
 
   # separate env: ultralytics pulls opencv-python, the app opencv-python-headless (both own cv2/)
   api:
