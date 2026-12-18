@@ -1,6 +1,6 @@
 # TLD-0006: Body skeleton overlay
 
-**Status:** Approved · **Date:** 2026-12-17 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-17 · **PR:** #8
 
 ## Goal
 
