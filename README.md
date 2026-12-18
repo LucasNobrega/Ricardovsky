@@ -35,7 +35,7 @@ Video library + stroke API ([TLD-0002](docs/tld/0002-video-database.md)): drop v
 
 ```bash
 make deploy    # build, start, wait until healthy -> http://localhost:8000
-make dev       # same container, app/ bind-mounted + uvicorn --reload (edits show up live)
+make dev       # same container, backend/ and shared/ bind-mounted + uvicorn --reload (edits show up live)
 make status    # container state + health
 make logs      # follow logs
 make restart   # down + deploy

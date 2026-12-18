@@ -5,7 +5,7 @@ Ricardovsky has two halves: a **web app** for uploading and browsing local tenni
 ```mermaid
 flowchart LR
     subgraph host["Workstation (Docker)"]
-        UI["Browser UI: Home + Labelling<br/>app/static (vanilla JS)"] -- "fetch JSON / Range GET" --> API["FastAPI + uvicorn<br/>app/main.py"]
+        UI["Browser UI: Home + Labelling<br/>backend/static (vanilla JS)"] -- "fetch JSON / Range GET" --> API["FastAPI + uvicorn<br/>backend/"]
         API -- "jobs: queue, cancel, read" --> DB[("SQLite (WAL)<br/>data/ricardovsky.db")]
         API -- "upload, scan + probe (OpenCV headless)<br/>stream bytes" --> FILES["data/*.mp4|webm|mov"]
     end
@@ -27,13 +27,16 @@ flowchart LR
 
 | File | Responsibility |
 |---|---|
-| `app/main.py` | FastAPI app: serves the two pages, health/info, video, upload, job and stroke endpoints; maps `IntegrityError` to `422`; on startup deletes `.upload-*.part` left by a restart mid-upload |
+| `backend/main.py` | FastAPI app (`backend.main:app`): serves the two pages and health/info, includes the resource routers; maps `IntegrityError` to `422`; on startup migrates the DB and deletes `.upload-*.part` left by a restart mid-upload. No SQL here |
+| `backend/videos.py` | `/api/videos*`: the `data/` scan + OpenCV probe, metadata, the file (Range), the pose file, upload; their SQL and bodies |
+| `backend/strokes.py` | `/api/videos/{id}/strokes`, `/api/strokes/{id}`; their SQL and bodies |
+| `backend/jobs.py` | `/api/videos/{id}/jobs`, `/api/jobs/{id}/cancel`, the worker's heartbeat age |
 | `shared/db.py` | `connect()` (foreign keys on, WAL, 5 s busy timeout), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version`; stdlib only, so the worker imports it too |
 | `shared/files.py` | the `data/` root (`RICARDOVSKY_DATA`) and layout: `video_path()`, `pose_path()` (`poses/<filename>.json`), the heartbeat file; `write_atomic()` (`.part` + `os.replace`); stdlib only |
 | `shared/schema.sql`, `shared/schema-2-jobs.sql` | migration steps 1 (players, videos, strokes) and 2 (jobs): tables, `CHECK` constraints, indexes |
-| `app/static/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, 1 GB checked first), video table with a Pose column and a "Label" link per video |
-| `app/static/label.html`, `label.js` | Labelling page: video switcher, player with frame stepping and timeline, skeleton overlay, stroke labelling, details form, Pipeline panel (Run / Cancel / progress, polls only while a job is active) |
-| `app/static/common.js`, `style.css` | shared by both pages: health check, `api()` fetch helper, stroke types, date format; one stylesheet |
+| `backend/static/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, 1 GB checked first), video table with a Pose column and a "Label" link per video |
+| `backend/static/label.html`, `label.js` | Labelling page: video switcher, player with frame stepping and timeline, skeleton overlay, stroke labelling, details form, Pipeline panel (Run / Cancel / progress, polls only while a job is active) |
+| `backend/static/common.js`, `style.css` | shared by both pages: health check, `api()` fetch helper, stroke types, date format; one stylesheet |
 | `track.py` | pose detection + tracking, near-player stitching, smoothing, keypoints JSON (contract v1); `run()` is the one pose run, called by its CLI (`make pose`) and by the worker; optional overlay render |
 | `worker/__main__.py` | pipeline worker (`python -m worker`): claims queued jobs, runs the step, writes progress and the result, honours Cancel, recovers after a crash |
 | `tests/test_api.py` / `test_pose.py` / `test_worker.py` | API tests on a temporary `data/` / stitching, smoothing and JSON contract on synthetic tracks / the worker's claim, recovery, cancel and atomic write with fake steps (no GPU) |
@@ -246,7 +249,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 
 - `data/` holds the videos and `ricardovsky.db`. It is **local only**: gitignored, excluded from the Docker build context, and bind-mounted into the container, so it survives rebuilds. The footage is copyrighted and is never committed, pushed, or baked into an image.
 - Pose files live in `data/poses/`, so they share its rules. Model weights (`*.pt`) and ad-hoc tracking outputs (`out*.json`, `*.mp4`) are gitignored too.
-- The image contains only `app/`. CI builds it from a clean checkout.
+- The image contains only `backend/` and `shared/`. CI builds it from a clean checkout.
 
 ## Design decisions
 

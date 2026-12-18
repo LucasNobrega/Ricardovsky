@@ -13,8 +13,8 @@ os.environ["RICARDOVSKY_DATA"] = str(DATA)
 
 from fastapi.testclient import TestClient
 
-from app import main
-from app.main import app
+from backend import jobs, videos
+from backend.main import app
 from shared import db, files
 
 
@@ -193,7 +193,7 @@ def check_jobs(c, vid):
     # worker_online follows the heartbeat file's age
     files.HEARTBEAT.touch()
     assert c.get(url).json()["worker_online"] is True
-    old = time.time() - main.WORKER_TIMEOUT_S - 1
+    old = time.time() - jobs.WORKER_TIMEOUT_S - 1
     os.utime(files.HEARTBEAT, (old, old))
     assert c.get(url).json()["worker_online"] is False
     files.HEARTBEAT.unlink()
@@ -232,14 +232,14 @@ def check_upload(c):
     assert not (DATA / "notes.mp4").exists()
 
     # over the limit -> 413 and nothing left behind, whether Content-Length says so or the stream does
-    limit, main.MAX_UPLOAD_BYTES = main.MAX_UPLOAD_BYTES, 1000
+    limit, videos.MAX_UPLOAD_BYTES = videos.MAX_UPLOAD_BYTES, 1000
     try:
         r = c.put("/api/videos/upload/big.mp4", content=b"x" * 1001)
         assert r.status_code == 413 and "limit" in r.json()["detail"], r.text
         r = c.put("/api/videos/upload/big.mp4", content=iter([b"x" * 600, b"x" * 600]))  # chunked, no length
         assert r.status_code == 413, r.text
     finally:
-        main.MAX_UPLOAD_BYTES = limit
+        videos.MAX_UPLOAD_BYTES = limit
     assert not (DATA / "big.mp4").exists() and leftovers() == []
 
 
