@@ -1,6 +1,6 @@
 # TLD-0007: Video upload and pipeline runs
 
-**Status:** Draft · **Date:** 2026-12-18 · **PR:** —
+**Status:** Approved · **Date:** 2026-12-18 · **PR:** —
 
 ## Goal
 
@@ -21,11 +21,10 @@ Roadmap: phase 4 (web app), joining phase 1 and 3's models to it. It supersedes 
 - uploading a video from Home;
 - a `jobs` table;
 - a host **worker** process that runs queued jobs on the GPU;
-- a **Pipeline** panel on the Labelling page: each step's state, a Run / Re-run button, live progress, the error when a step fails;
+- a **Pipeline** panel on the Labelling page: each step's state, a Run / Re-run button, live progress, a **Cancel** button, the error when a step fails;
 - a "Pose" column on Home.
 
 **Out:**
-- cancelling a running job (open question);
 - running several jobs at once (one GPU, one worker);
 - a "Run all" button (there is one runnable step);
 - the racket step itself (phase 3, shown disabled);
@@ -56,13 +55,14 @@ CREATE TABLE jobs (
   id INTEGER PRIMARY KEY,
   video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
   step TEXT NOT NULL CONSTRAINT unknown_step CHECK (step IN ('pose')),
-  status TEXT NOT NULL DEFAULT 'queued' CONSTRAINT unknown_status CHECK (status IN ('queued','running','done','failed')),
+  status TEXT NOT NULL DEFAULT 'queued' CONSTRAINT unknown_status
+    CHECK (status IN ('queued','running','cancelling','done','failed','cancelled')),
   progress REAL NOT NULL DEFAULT 0 CONSTRAINT progress_is_fraction CHECK (progress BETWEEN 0 AND 1),
   message TEXT,             -- summary when done ("1341/1741 frames, 3 id switches"), error when failed
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
   started_at TEXT, finished_at TEXT
 ) STRICT;
-CREATE UNIQUE INDEX one_active_job ON jobs(video_id, step) WHERE status IN ('queued','running');
+CREATE UNIQUE INDEX one_active_job ON jobs(video_id, step) WHERE status IN ('queued','running','cancelling');
 ```
 
 The partial unique index is what makes a second click while a job is active return `409`. Old jobs are kept as the video's run history.
@@ -71,18 +71,19 @@ The partial unique index is what makes a second click while a job is active retu
 - `PUT /api/videos/upload/{filename}`: raw body, streamed to `data/.upload-*.part`, then renamed. Rules:
   - the name must be a plain basename ending in `.mp4`, `.webm` or `.mov`;
   - an existing file gives `409`;
-  - the size limit is 4 GB;
+  - the size limit is 1 GB (`413` above it; a constant until TLD-0008 makes it configurable);
   - the result is the new video row (it is probed as today).
   
   A raw body keeps `python-multipart` out of the app.
 - `POST /api/videos/{id}/jobs` `{step: "pose"}` → `201` with the job, or `409` with `one_active_job`.
+- `POST /api/jobs/{id}/cancel` → a queued job becomes `cancelled` at once; a running job becomes `cancelling`, and the worker stops it. `409` if the job has already finished.
 - `GET /api/videos/{id}/jobs` → the latest job per step, plus `worker_online`. That flag is true when the worker's heartbeat file `data/.worker` is less than 10 s old.
 
 **Worker** (`worker.py`, `make worker`, foreground):
-- **Startup:** any job left `running` by a dead worker is set to `failed` with the message "worker restarted".
+- **Startup:** any job left `running` by a dead worker is set to `failed` with the message "worker restarted". One left `cancelling` is set to `cancelled`.
 - **Loop:**
   1. Claim the oldest queued job atomically (`UPDATE … RETURNING`).
-  2. Run `track.py`'s `detect → stitch → smooth → contract`, the same code and file as `make pose`. `detect` gains an optional progress callback (frame / frame count), written to the job about once a second.
+  2. Run `track.py`'s `detect → stitch → smooth → contract`, the same code and file as `make pose`. `detect` gains an optional progress callback (frame / frame count), written to the job about once a second. That write is `UPDATE … WHERE status = 'running'`. When it touches no row, the job was cancelled: the worker stops, deletes the `.part` file, keeps any previous pose file and sets `cancelled`.
   3. Write `poses/<file>.json.part`, then `os.replace` it, so the page never reads a half-written file.
   4. Mark the job `done` with its summary, or `failed` with the exception's last line.
 - **Heartbeat:** touch `data/.worker` every 2 s.
@@ -97,8 +98,8 @@ Home
 
 Labelling page, "Pipeline" panel (collapsible, under the video, beside Details)
 1 Video       ✓ 1280×720 · 23.976 fps · 72.6 s
-2 Body pose   [Run]  →  queued (worker offline: run make worker)  →  ▓▓▓▓░░ 43 %  →  ✓ 18/12/2026 14:03 · 1341/1741 frames [Re-run]
-              failed: <message> [Retry]
+2 Body pose   [Run]  →  queued [Cancel] (worker offline: run make worker)  →  ▓▓▓▓░░ 43 % [Cancel]  →  ✓ 18/12/2026 14:03 · 1341/1741 frames [Re-run]
+              failed: <message> [Retry] · cancelled [Run]
 3 Racket      coming in phase 3 (disabled)
 4 Strokes     12 labelled (this page)
 ```
@@ -118,24 +119,25 @@ Labelling page, "Pipeline" panel (collapsible, under the video, beside Details)
 
 ## Risks and open questions
 
-- **Long videos.** The 72 s clip takes about 70 s on the GTX 1060, so a full match would take hours, and there is no Cancel (stopping the worker marks the job failed). **Question:** add Cancel now? (Proposal: no; add it when the first long video shows the need.)
+- **Long videos.** The 72 s clip takes about 70 s on the GTX 1060, so a full match would take hours. Cancel stops a run within about a second, and stopping the worker marks it failed.
 - **The worker isn't running.** Jobs wait in `queued` and the panel says so ("run `make worker`"). Nothing is lost.
 - **SQLite across the bind mount:** two processes on one kernel, WAL, short transactions. Progress writes are about 1 per second. `busy_timeout` is set on both sides.
 - **Uploads are local and private.** They go to `data/`, which is gitignored. The app binds 127.0.0.1 only. Uploaded broadcast footage is never committed or published.
-- **Disk:** a 4 GB cap per upload; the disk is 90 % full. **Question:** is 4 GB right? (Proposal: yes for now.)
+- **Disk:** a 1 GB cap per upload (owner's decision); the disk is 90 % full. It becomes a setting in TLD-0008.
 
 ## Acceptance criteria
 
 - [ ] Upload from Home: the progress bar fills, the video appears in the table and opens on the Labelling page. A name that already exists, a bad extension or `../` is refused with a message.
 - [ ] Run on the Pipeline panel queues a job. With `make worker` running, the bar advances and the skeleton appears when it finishes, with no reload. A second Run while active is refused (`409`).
 - [ ] Without the worker, the step says it's waiting and names `make worker`. Starting the worker picks the job up.
+- [ ] Cancel on a queued job cancels it at once. Cancel on a running job stops the worker within about 2 s, leaves no `.part` file, and keeps the previous pose file if there was one. Run works again afterwards.
 - [ ] Killing the worker mid-job, then restarting it, leaves the job `failed` ("worker restarted"). Retry then completes it. A failing video (e.g. an unreadable file) shows the error.
 - [ ] Home shows the Pose column.
 - [ ] `test_api.py` covers:
-  - upload: ok, duplicate, bad name, traversal;
-  - jobs: create, 409, latest per step, `worker_online`.
+  - upload: ok, duplicate, bad name, traversal, over 1 GB → `413`;
+  - jobs: create, 409, latest per step, cancel (queued, running, finished → `409`), `worker_online`.
 
-  A new `test_worker.py` covers the claim, the stale-`running` recovery and the atomic file write, with a fake step so it needs no GPU.
+  A new `test_worker.py` covers the claim, the stale-`running` recovery, cancel mid-run and the atomic file write, with a fake step so it needs no GPU.
 - [ ] Docs: architecture (worker, jobs table, API, flows), README (`make worker`), theory notes (job queues; SQLite concurrency). CI is green.
 
 ## Rollout and rollback
