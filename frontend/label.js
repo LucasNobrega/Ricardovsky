@@ -165,7 +165,7 @@ for (const [id, key, on] of [["overlay-on", "overlay", true], ["skeleton-on", "s
   $(id).onchange = (e) => { localStorage.setItem(key, e.target.checked ? "1" : "0"); renderOverlay(); };
 }
 
-// --- skeleton (TLD-0006): data/poses/<file>.json from track.py, contract v1 ---
+// --- skeleton (TLD-0006): data/poses/<file>.json from the pose engine, contract v1 ---
 let pose = null; // the current video's pose file, or null
 const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const sideOf = (name) => (name.startsWith("l_") ? "left" : name.startsWith("r_") ? "right" : "center");

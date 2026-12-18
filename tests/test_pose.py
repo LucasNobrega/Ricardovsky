@@ -1,9 +1,13 @@
-"""Pose engine self-check on synthetic tracks: stitching, smoothing, the JSON contract. python -m tests.test_pose"""
+"""Pose engine self-check on synthetic tracks: stitching, smoothing, the JSON contract, the import rule. python -m tests.test_pose"""
+import ast
 import json
+from pathlib import Path
 
 import numpy as np
 
-from track import NAMES, contract, smooth, stitch
+from engines.pose.contract import NAMES, contract
+from engines.pose.smooth import smooth
+from engines.pose.stitch import stitch
 
 
 def test_smooth():
@@ -116,6 +120,20 @@ def test_contract():
     assert all(len(f) == 17 for f in d["raw"] + d["smooth"])
     assert d["raw"][0][0] == [100.12, 200.46, 0.9] and d["smooth"][0][0] == [100.12, 200.46]
     assert d["raw"][2][9] is None and d["raw"][7][0] is None and d["smooth"][7][0] is None
+
+
+def test_engines_import_no_project_package():
+    """engines/ is pure (video path + params in, dict out): it never imports backend, worker or shared (TLD-0009)."""
+    for path in (Path(__file__).parent.parent / "engines").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                names = [node.module]
+            else:
+                continue
+            for name in names:
+                assert name.split(".")[0] not in {"backend", "worker", "shared"}, f"{path} imports {name}"
 
 
 if __name__ == "__main__":

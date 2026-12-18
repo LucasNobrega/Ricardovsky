@@ -27,7 +27,7 @@ status: ## container state + health
 	@docker compose ps
 	@curl -fsS $(URL)/api/health || echo "not responding"
 
-test: ## the CI checks: ruff, API tests, tracking and worker self-checks
+test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 	$(APP_PY) -m ruff check .
 	$(APP_PY) -m tests.test_api
 	$(PY) -m tests.test_pose
@@ -36,7 +36,7 @@ test: ## the CI checks: ruff, API tests, tracking and worker self-checks
 pose: ## pose of the near player: make pose VIDEO=data/clip.mp4 -> data/poses/clip.mp4.json (host .venv, GPU)
 	@test -n "$(VIDEO)" || { echo "usage: make pose VIDEO=data/<clip>"; exit 1; }
 	mkdir -p data/poses
-	$(PY) track.py $(VIDEO) -o data/poses/$(notdir $(VIDEO)).json
+	$(PY) -m worker pose $(VIDEO) -o data/poses/$(notdir $(VIDEO)).json
 
 worker: ## run the jobs queued from the web app (Pipeline panel) on the GPU; host .venv, foreground, Ctrl-C stops
 	$(PY) -m worker

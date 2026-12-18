@@ -94,7 +94,7 @@ def test_api():
         r = c.get(f"/api/videos/{vid}/file", headers={"Range": "bytes=0-9"})
         assert r.status_code == 206 and len(r.content) == 10 and r.headers["content-range"] == f"bytes 0-9/{size}"
 
-        # pose (TLD-0006): 404 with the make hint until track.py has written poses/<filename>.json
+        # pose (TLD-0006): 404 with the make hint until the pose engine has written poses/<filename>.json
         r = c.get(f"/api/videos/{vid}/pose")
         assert r.status_code == 404 and r.json()["detail"] == "no pose yet: make pose VIDEO=data/test-clip.mp4", r.text
         assert c.get("/api/videos").json()[0]["has_pose"] is False

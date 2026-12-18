@@ -10,7 +10,7 @@ Architecture: [docs/architecture.md](docs/architecture.md).
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -r engines/requirements.txt
 # GTX 10xx (Pascal) only: newest torch wheels dropped it, use the CUDA 12.6 build
 .venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126 --force-reinstall
 ```
@@ -20,7 +20,7 @@ python3 -m venv .venv
 ```bash
 make worker                                      # runs the pose jobs queued from the web app (Pipeline panel), until Ctrl-C
 make pose VIDEO=data/match.mp4                   # -> data/poses/match.mp4.json (near player's keypoints)
-.venv/bin/python track.py match.mp4 -o out.json --render out.mp4   # same, plus a video with the skeleton burned in
+.venv/bin/python -m worker pose match.mp4 -o out.json --render out.mp4   # same, plus a video with the skeleton burned in
 .venv/bin/python -m tests.test_pose             # stitching, smoothing and JSON contract self-check
 .venv/bin/python -m tests.test_worker           # worker: claim, cancel, crash recovery, atomic write (no GPU)
 ```
@@ -48,4 +48,4 @@ Open http://localhost:8000: **Upload video** on Home adds a file to `data/` (`.m
 
 ## CI/CD
 
-GitHub Actions ([ci.yml](.github/workflows/ci.yml)): every PR runs ruff + the tracking and worker self-checks (CPU torch) + the API tests (`tests/test_api.py`) and smoke-tests the web container; pushes to `main` also publish `ghcr.io/lucasnobrega/ricardovsky-web`. Design: [TLD-0001](docs/tld/0001-ci-cd.md).
+GitHub Actions ([ci.yml](.github/workflows/ci.yml)): every PR runs ruff + the pose engine and worker self-checks (`engine` job, CPU torch) + the API tests (`tests/test_api.py`) and smoke-tests the web container; pushes to `main` also publish `ghcr.io/lucasnobrega/ricardovsky-web`. Design: [TLD-0001](docs/tld/0001-ci-cd.md).

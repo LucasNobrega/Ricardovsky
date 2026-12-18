@@ -1,6 +1,7 @@
 """Pipeline worker (TLD-0007): runs the jobs the web app queues, one at a time, on the host GPU.
 
 usage: make worker   (python -m worker [--model yolo26m-pose.pt]; RICARDOVSKY_DATA like the app, default data/)
+       make pose     (python -m worker pose VIDEO [-o OUT] [--render MP4] [--model ...]: one run, no DB, no queue)
 
 The app (in Docker, no torch) and this process (host .venv) share data/ricardovsky.db through the bind mount.
 The app queues and cancels; the worker claims, reports progress, and finishes. It never migrates the DB:
@@ -17,6 +18,7 @@ import sys
 import threading
 import time
 import traceback
+from pathlib import Path
 
 import numpy as np
 
@@ -80,9 +82,10 @@ def pose(filename, progress):
     video = files.video_path(filename)
     if not video.is_file():
         raise FileNotFoundError(f"{filename} is no longer in data/")
-    import track  # torch + ultralytics: only a real run needs them, so tests/test_worker.py runs without
+    # torch + ultralytics: only a real run needs them, so tests/test_worker.py runs without
+    from engines.pose import pipeline
 
-    doc, raw, _, _ = track.run(str(video), MODEL, progress=progress)  # make pose's defaults: same file
+    doc, raw, _, _ = pipeline.run(str(video), MODEL, progress=progress)  # make pose's defaults: same file
     out = files.pose_path(filename)
     out.parent.mkdir(exist_ok=True)
     files.write_atomic(out, json.dumps(doc), lambda: progress(1.0))  # last chance to cancel: the previous file stays
@@ -135,10 +138,41 @@ def lock():
     return f
 
 
+def pose_once(args):
+    """python -m worker pose VIDEO: the same engine run as a pose job, on any file, writing -o; no DB (make pose)."""
+    p = argparse.ArgumentParser(prog="python -m worker pose", description="Track the near player's body: contract v1 JSON.")
+    p.add_argument("video")
+    p.add_argument("-o", "--out", default="out.json", help="keypoints JSON path")
+    p.add_argument("--render", metavar="MP4", help="also write a video with the skeleton burned in")
+    p.add_argument("--model", default=MODEL)
+    p.add_argument("--conf", type=float, default=0.5, help="min keypoint confidence to trust")
+    p.add_argument("--max-gap", type=float, default=0.25, help="longest gap to fill, seconds")
+    p.add_argument("--window", type=float, default=0.15, help="smoothing window, seconds")
+    a = p.parse_args(args)
+    from engines.pose import pipeline, render
+
+    doc, raw, sm, meta_frames = pipeline.run(a.video, a.model, a.conf, a.max_gap, a.window)
+    files.write_atomic(Path(a.out), json.dumps(doc))
+    if a.render:
+        render.render(a.video, a.render, raw, sm, a.conf)
+
+    fps, switches = doc["fps"], doc["id_switches"]
+    print(f"{len(raw)} frames decoded ({meta_frames} in metadata), {fps:.3f} fps, "
+          f"{(~np.isnan(raw[:, 0, 0])).sum()} with the player -> {a.out}")
+    if len(raw) != meta_frames:
+        print("WARNING: decoded frame count != metadata; the overlay may drift")
+    print(f"id switches: {len(switches)}", switches)
+    found = (~np.isnan(sm[:, :, 0])).mean(axis=0)
+    print("coverage per joint:", ", ".join(f"{n} {c:.0%}" for n, c in zip(doc["keypoints"], found)))
+
+
 def main():
     global MODEL
-    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--model", default=MODEL, help="pose weights, as for track.py")
+    if sys.argv[1:2] == ["pose"]:
+        return pose_once(sys.argv[2:])
+    p = argparse.ArgumentParser(prog="python -m worker", description=__doc__.split("\n")[0],
+                                epilog="python -m worker pose -h: one run on a file, no DB")
+    p.add_argument("--model", default=MODEL, help="pose weights")
     MODEL = p.parse_args().model
 
     version = sql("PRAGMA user_version")[0][0]

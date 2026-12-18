@@ -10,14 +10,14 @@ flowchart LR
         API -- "upload, scan + probe (OpenCV headless)<br/>stream bytes" --> FILES["data/*.mp4|webm|mov"]
     end
     subgraph gpu["Host .venv, GPU (make worker / make pose)"]
-        WK["worker/<br/>claim, progress, finish"] --> RUN["track.run()"]
+        WK["worker/<br/>claim, progress, finish"] --> RUN["engines/pose<br/>pipeline.run()"]
         IN["data/clip.mp4"] --> RUN
         RUN --> POSE["YOLO pose<br/>yolo26m-pose.pt"] --> TRACK["BoT-SORT +<br/>near-player stitching"] --> SMOOTH["gap fill +<br/>Savitzky-Golay"] --> OUT["data/poses/clip.mp4.json<br/>(out.mp4 with --render)"]
     end
     WK -- "same file through the ./data bind mount" --> DB
     API -- "GET /pose" --> OUT
     subgraph ci["GitHub Actions (ci.yml)"]
-        T["test: ruff + tests/test_pose.py + test_worker.py (CPU torch)"] & A["api: tests/test_api.py"] & W["web: make deploy + smoke"] --> P["publish (main only)"] --> GHCR["ghcr.io/lucasnobrega/ricardovsky-web"]
+        T["engine: ruff + tests/test_pose.py + test_worker.py (CPU torch)"] & A["api: tests/test_api.py"] & W["web: make deploy + smoke"] --> P["publish (main only)"] --> GHCR["ghcr.io/lucasnobrega/ricardovsky-web"]
     end
 ```
 
@@ -37,27 +37,31 @@ flowchart LR
 | `frontend/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, 1 GB checked first), video table with a Pose column and a "Label" link per video |
 | `frontend/label.html`, `label.js` | Labelling page: video switcher, player with frame stepping and timeline, skeleton overlay, stroke labelling, details form, Pipeline panel (Run / Cancel / progress, polls only while a job is active) |
 | `frontend/common.js`, `style.css` | shared by both pages: health check, `api()` fetch helper, stroke types, date format; one stylesheet |
-| `track.py` | pose detection + tracking, near-player stitching, smoothing, keypoints JSON (contract v1); `run()` is the one pose run, called by its CLI (`make pose`) and by the worker; optional overlay render |
-| `worker/__main__.py` | pipeline worker (`python -m worker`): claims queued jobs, runs the step, writes progress and the result, honours Cancel, recovers after a crash |
+| `engines/pose/pipeline.py` | `run(video, model, conf, max_gap, window, progress)`: detect → stitch → smooth → contract, and the `params` record; the one pose run, called by the worker's job loop and its one-shot CLI (`make pose`). No DB, no `data/` layout |
+| `engines/pose/detect.py` | YOLO pose + BoT-SORT per frame, progress callback; the only module importing `ultralytics` (torch) |
+| `engines/pose/stitch.py`, `smooth.py` | near-player identity across id switches and cuts; gap fill + Savitzky-Golay |
+| `engines/pose/contract.py` | contract v1: `VERSION`, `NAMES`, `SKELETON`, `contract()` |
+| `engines/pose/render.py` | debug video with the skeleton burned in (`--render`) |
+| `worker/__main__.py` | pipeline worker (`python -m worker`; `python -m worker pose VIDEO` runs the engine once on a file, no DB): claims queued jobs, runs the step, writes progress and the result, honours Cancel, recovers after a crash |
 | `tests/test_api.py` / `test_pose.py` / `test_worker.py` | API tests on a temporary `data/` / stitching, smoothing and JSON contract on synthetic tracks / the worker's claim, recovery, cancel and atomic write with fake steps (no GPU) |
 | `Dockerfile`, `compose.yaml`, `compose.dev.yaml`, `Makefile` | image, run config, dev override, commands |
 | `.github/workflows/ci.yml` | CI on every PR, image publish on `main` |
 
 ## Pipeline
 
-Pose extraction runs on the host, in `.venv` (torch CUDA 12.6 build, GPU), never in the app container ([TLD-0006](tld/0006-body-skeleton-overlay.md)). It starts from the browser (Run on the Pipeline panel, with `make worker` running) or by hand; both call `track.run()` with the same defaults and write the same file:
+Pose extraction runs on the host, in `.venv` (torch CUDA 12.6 build, GPU), never in the app container ([TLD-0006](tld/0006-body-skeleton-overlay.md)). It starts from the browser (Run on the Pipeline panel, with `make worker` running) or by hand; both call `engines/pose/pipeline.run()` with the same defaults and write the same file:
 
 ```bash
 make worker                     # runs the jobs queued from the web app, until Ctrl-C
 make pose VIDEO=data/clip.mp4   # -> data/poses/clip.mp4.json; prints frame count, id switches, coverage per joint
 ```
 
-`track.run()` runs in four steps:
+`pipeline.run()` runs in four steps:
 
-1. **Detect and track.** YOLO26m-pose (COCO-17 keypoints) plus BoT-SORT (`botsort.yaml`) on every decoded frame, which gives boxes and keypoints per tracker id.
-2. **Stitch the near player** (`stitch()`). Seed with the id that has the biggest summed box area. When that id ends, continue with the first id that starts within 0.5 s and whose box centre is within one box-width of the last box. The same rule runs backwards from the seed's first frame. Anything else is left as a gap, because a gap is better than a jump to another person. Edited footage cuts between camera shots and the player reappears elsewhere, so when a chain stops, the biggest unused id that shares no frame with the chosen ones, lasts at least 1 s and is at least half the first seed's height starts a new chain (the far player and ball kids are much smaller). The frames where the id changed, both same-shot bridges and new chains after a cut, are listed in `id_switches`.
-3. **Smooth** (`smooth()`). Points below `conf` are dropped, gaps up to `max_gap_s` are filled linearly, and each contiguous run gets a Savitzky-Golay filter (`window_s`, `polyorder`). The filter is zero-lag, and longer gaps stay gaps. Each segment between two `id_switches` is smoothed on its own, so nothing is interpolated or blended across a camera cut.
-4. **Write** (`contract()`). The output is the keypoints file below; `--render out.mp4` also burns the skeleton into a video for debugging.
+1. **Detect and track** (`detect.py`). YOLO26m-pose (COCO-17 keypoints) plus BoT-SORT (`botsort.yaml`) on every decoded frame, which gives boxes and keypoints per tracker id.
+2. **Stitch the near player** (`stitch.py`). Seed with the id that has the biggest summed box area. When that id ends, continue with the first id that starts within 0.5 s and whose box centre is within one box-width of the last box. The same rule runs backwards from the seed's first frame. Anything else is left as a gap, because a gap is better than a jump to another person. Edited footage cuts between camera shots and the player reappears elsewhere, so when a chain stops, the biggest unused id that shares no frame with the chosen ones, lasts at least 1 s and is at least half the first seed's height starts a new chain (the far player and ball kids are much smaller). The frames where the id changed, both same-shot bridges and new chains after a cut, are listed in `id_switches`.
+3. **Smooth** (`smooth.py`). Points below `conf` are dropped, gaps up to `max_gap_s` are filled linearly, and each contiguous run gets a Savitzky-Golay filter (`window_s`, `polyorder`). The filter is zero-lag, and longer gaps stay gaps. Each segment between two `id_switches` is smoothed on its own, so nothing is interpolated or blended across a camera cut.
+4. **Write** (`contract.py`). The output is the keypoints file below; `python -m worker pose VIDEO --render out.mp4` (`render.py`) also burns the skeleton into a video for debugging.
 
 **File contract v1** (`data/poses/<video filename>.json`, local only like the rest of `data/`):
 
@@ -216,7 +220,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 **Run a pipeline step**
 
 1. Run → `POST /api/videos/{id}/jobs {step: "pose"}` inserts a `queued` row. A second click while one is active hits `one_active_job` → `409`.
-2. The worker (`make worker`) claims it within a second, runs `track.run()` and writes progress about once a second. The page polls `GET /api/videos/{id}/jobs` every second while a job is active; without a fresh heartbeat it shows "run `make worker`".
+2. The worker (`make worker`) claims it within a second, runs `pipeline.run()` and writes progress about once a second. The page polls `GET /api/videos/{id}/jobs` every second while a job is active; without a fresh heartbeat it shows "run `make worker`".
 3. The worker writes `data/poses/<file>.json.part`, renames it into place and marks the job `done` with its summary; the page then loads the new skeleton. An exception marks it `failed` with its last line.
 4. Cancel → `POST /api/jobs/{id}/cancel`: a queued job is `cancelled` at once; a running one turns `cancelling`, and the worker's next progress write finds it, stops, keeps the previous pose file and sets `cancelled`.
 
@@ -253,7 +257,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 
 ## Design decisions
 
-- [TLD-0001](tld/0001-ci-cd.md): CI/CD with separate `test`/`api` jobs (the opencv wheels clash), web smoke test, and GHCR publish on `main`.
+- [TLD-0001](tld/0001-ci-cd.md): CI/CD with separate `test` (now `engine`)/`api` jobs (the opencv wheels clash), web smoke test, and GHCR publish on `main`.
 - [TLD-0002](tld/0002-video-database.md): SQLite via stdlib `sqlite3` with no ORM, constraints in the schema, videos discovered from `data/`, seconds instead of frames.
 - [TLD-0003](tld/0003-video-library-player.md): video library and player in vanilla JS, with no build step.
 - [TLD-0004](tld/0004-stroke-labeling.md): keyboard-first stroke labelling, with client validation mirroring the DB checks.
