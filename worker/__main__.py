@@ -244,7 +244,7 @@ def unit(checkout, python, data, config=None):
     """The unit file: this checkout's worker in the host .venv, on the absolute data dir, restarted after a crash."""
     def q(s):  # one quoted systemd word: "%" is a specifier, backslash and quote are escapes
         return '"' + str(s).replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"') + '"'
-    env = [f"RICARDOVSKY_DATA={Path(data).resolve()}"] + ([f"RICARDOVSKY_CONFIG={Path(config).resolve()}"] if config else [])
+    env = ["PYTHONUNBUFFERED=1", f"RICARDOVSKY_DATA={Path(data).resolve()}"] + ([f"RICARDOVSKY_CONFIG={Path(config).resolve()}"] if config else [])
     return "\n".join([
         "# Written by make deploy (python -m worker service, TLD-0013); rewritten on every deploy.",
         "[Unit]", "Description=Ricardovsky worker",
@@ -265,7 +265,10 @@ def service():
     if not path.is_file() or path.read_text() != text:
         path.write_text(text)
     for cmd in (["daemon-reload"], ["enable", SERVICE], ["restart", SERVICE]):
-        subprocess.run(["systemctl", "--user", *cmd], check=True)
+        try:
+            subprocess.run(["systemctl", "--user", *cmd], check=True)
+        except (OSError, subprocess.CalledProcessError) as e:  # no systemd, or no user session (e.g. over plain SSH)
+            sys.exit(f"worker: systemctl --user {' '.join(cmd)} failed ({e}); run make worker by hand instead")
     print(f"worker: {SERVICE} restarted on {files.DATA.resolve()} (logs: make worker-logs)")
     linger = subprocess.run(["loginctl", "show-user", os.environ.get("USER", ""), "-p", "Linger", "--value"],
                             check=False, capture_output=True, text=True).stdout.strip()  # no answer: print the hint

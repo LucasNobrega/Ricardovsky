@@ -199,7 +199,7 @@ def test_service_unit():
     lines = text.splitlines()
     for line in ["WorkingDirectory=/home/u/my repo", 'Environment="RICARDOVSKY_DATA=/srv/da%%ta"',
                  'Environment="RICARDOVSKY_CONFIG=/home/u/cfg.toml"', 'ExecStart="/home/u/my repo/.venv/bin/python" -m worker',
-                 "Restart=on-failure", "WantedBy=default.target"]:
+                 'Environment="PYTHONUNBUFFERED=1"', "Restart=on-failure", "WantedBy=default.target"]:
         assert line in lines, (line, text)
     assert f"RICARDOVSKY_DATA={Path('data').resolve()}" in worker.unit("/c", "/c/py", "data")  # relative data dir made absolute
     assert "RICARDOVSKY_CONFIG" not in worker.unit("/c", "/c/py", "data")
