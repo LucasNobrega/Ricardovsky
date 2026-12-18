@@ -24,7 +24,7 @@ LEFT, RIGHT = (255, 160, 0), (0, 140, 255)  # BGR: left side blue, right side or
 TRACKER = "botsort.yaml"
 
 
-def stitch(boxes, fps, max_wait_s=0.5, min_height=0.5):
+def stitch(boxes, fps, max_wait_s=0.5, min_height=0.5, min_seed_s=1.0):
     """Follow the near player across tracker id switches and camera cuts.
 
     boxes: {track id: {frame: (cx, cy, w, h)}} in source pixels.
@@ -34,7 +34,8 @@ def stitch(boxes, fps, max_wait_s=0.5, min_height=0.5):
     The same rule runs backwards from the seed's first frame, for ids that ended before the seed began.
     Edited footage cuts between shots and the player reappears elsewhere, so when a chain stops, the
     biggest id left that shares no frame with the chosen ones seeds a new chain, if its mean box height is
-    at least min_height of the first seed's (the far player and ball kids are much smaller).
+    at least min_height of the first seed's (the far player and ball kids are much smaller) and it lasts
+    min_seed_s or more (a 1-2 frame false positive in a hole of the player's own track is not a new shot).
     Returns ({frame: id}, sorted frames where the id changed).
     """
     area = {t: sum(w * h for _, _, w, h in b.values()) for t, b in boxes.items()}
@@ -42,6 +43,7 @@ def stitch(boxes, fps, max_wait_s=0.5, min_height=0.5):
     chosen, used = {}, set()
 
     def free(t):
+        # ponytail: no frame overlap allowed, so an id switch where both boxes exist for a frame drops the later id
         return t not in used and chosen.keys().isdisjoint(boxes[t])
 
     def take(t):
@@ -51,7 +53,7 @@ def stitch(boxes, fps, max_wait_s=0.5, min_height=0.5):
     first = max(area, key=area.get)
     for seed in sorted(area, key=area.get, reverse=True):
         # ponytail: the height gate is relative to the first seed; a shot zoomed far out is skipped (-> gap)
-        if not free(seed) or height[seed] < min_height * height[first]:
+        if not free(seed) or height[seed] < min_height * height[first] or (chosen and len(boxes[seed]) < min_seed_s * fps):
             continue
         take(seed)
         for d in (1, -1):  # d = direction of time
@@ -93,12 +95,17 @@ def detect(video, model_path, fps):
     return kps, switches
 
 
-def smooth(kps, fps, conf=0.5, max_gap_s=0.25, window_s=0.15, polyorder=2):
+def smooth(kps, fps, conf=0.5, max_gap_s=0.25, window_s=0.15, polyorder=2, cuts=()):
     """Zero-lag offline smoothing: drop low-confidence points, fill short gaps, Savitzky-Golay per joint.
+
+    cuts: frames where the tracked id changes (stitch's switches). Each segment is smoothed on its own, so
+    a camera cut is never interpolated or blended across (the player is somewhere else after it).
 
     Savitzky-Golay keeps the peaks of fast motion (wrist at contact) far better than a moving average.
     window_s is the calibration knob: bigger = smoother but flattens the swing.
     """
+    if len(cuts):
+        return np.concatenate([smooth(s, fps, conf, max_gap_s, window_s, polyorder) for s in np.split(kps, cuts)])
     out = np.full(kps.shape[:2] + (2,), np.nan)
     t = np.arange(len(kps))
     window = max(5, int(window_s * fps) | 1)  # odd, at least 5 frames
@@ -168,8 +175,8 @@ def main():
     fps, meta_frames = cap.get(cv2.CAP_PROP_FPS), int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     width, height = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     raw, switches = detect(a.video, a.model, fps)
-    sm = smooth(raw, fps, a.conf, a.max_gap, a.window)
-    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], check=False, capture_output=True, text=True,
+    sm = smooth(raw, fps, a.conf, a.max_gap, a.window, cuts=switches)
+    commit = subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True,
                             cwd=os.path.dirname(os.path.abspath(__file__))).stdout.strip() or None
     params = {"model": os.path.basename(a.model), "ultralytics": ultralytics.__version__, "tracker": TRACKER,
               "conf": a.conf, "max_gap_s": a.max_gap, "window_s": a.window, "polyorder": 2, "commit": commit}

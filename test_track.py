@@ -41,6 +41,24 @@ def box_track(frames, cx, cy, w=100, h=200):
     return {f: (cx, cy, w, h) for f in frames}
 
 
+def test_smooth_never_crosses_a_cut():
+    fps = 25
+    raw = np.full((60, 17, 3), np.nan)
+    raw[:30] = [1150, 400, 0.9]  # the player before the cut ...
+    raw[31:] = [650, 400, 0.9]  # ... and 500 px away after it; frame 30 is the 1-frame hole at the cut
+    sm = smooth(raw, fps, cuts=[31])
+    assert np.isnan(sm[30]).all()  # the hole stays a hole, not a point in the middle of the court
+    assert np.abs(sm[:30, :, 0] - 1150).max() < 1 and np.abs(sm[31:, :, 0] - 650).max() < 1  # no blending at the edges
+
+
+def test_stitch_ignores_a_blip_in_a_hole():
+    fps = 25
+    boxes = {1: box_track([*range(40), *range(46, 100)], 500, 600),
+             2: box_track([41, 42], 1100, 600)}  # full-size false positive, 2 frames, inside the player's own hole
+    chosen, switches = stitch(boxes, fps)
+    assert set(chosen.values()) == {1} and switches == []
+
+
 def test_stitch_bridges_id_switch():
     fps = 25  # max wait 0.5 s = 12.5 frames
     boxes = {
