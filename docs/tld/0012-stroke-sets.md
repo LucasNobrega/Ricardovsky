@@ -80,7 +80,7 @@ erDiagram
 `GET /api/videos` gains `best_set_id`. The old `/api/videos/{id}/strokes` goes away; the frontend is the only caller.
 
 **Auto runs.**
-- Labelling page, pipeline step 4 *Strokes*: **Run** queues a `strokes` job. It needs the pose file.
+- Labelling page, pipeline step 4 *Strokes*: **Add analysis** queues a `strokes` job. It needs the pose file.
 - The worker runs `detect(pose, hand, StrokeParams())` and inserts the set and its strokes in one transaction, named `Auto YYYY-MM-DD HH:MM:SS`, `params` = the `StrokeParams` as JSON. It takes seconds, but it goes through the queue like pose, so the worker stays the only process with numpy and scipy.
 - Each run is a new set; nothing is overwritten. Old runs are deleted by hand.
 - Auto sets are editable like manual ones; `source` records where they came from, not a lock.

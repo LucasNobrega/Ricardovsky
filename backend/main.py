@@ -29,6 +29,15 @@ app = FastAPI(title="Ricardovsky", version="0.1.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
+@app.middleware("http")
+async def revalidate_pages(request: Request, call_next):
+    """The pages and their modules revalidate (ETag) on every load: after a deploy no browser keeps running old JS."""
+    response = await call_next(request)
+    if request.url.path in ("/", "/label") or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.exception_handler(RequestValidationError)
 def invalid_request(_: Request, exc: RequestValidationError):
     # FastAPI's default echoes each bad "input"; json.dumps refuses inf/nan there and the 422 became a 500

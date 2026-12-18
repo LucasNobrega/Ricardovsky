@@ -79,8 +79,8 @@ function renderStep(step, online) {
   $(`${step}-progress`).value = j?.progress || 0;
   $(`${step}-run`).hidden = ACTIVE.includes(s);
   $(`${step}-run`).disabled = !v.exists || (!pose && !v.has_pose);
-  // a strokes run never replaces anything: it adds a stroke set, so it stays "Run"
-  $(`${step}-run`).textContent = s === "failed" ? "Retry" : pose && (s === "done" || (!j && v.has_pose)) ? "Re-run" : "Run";
+  // a strokes run never replaces anything: each one adds a stroke set
+  $(`${step}-run`).textContent = !pose ? "Add analysis" : s === "failed" ? "Retry" : s === "done" || (!j && v.has_pose) ? "Re-run" : "Run";
   $(`${step}-cancel`).hidden = s !== "queued" && s !== "running";
   // announce the state, not every percent
   const live = $("pipeline-live");
