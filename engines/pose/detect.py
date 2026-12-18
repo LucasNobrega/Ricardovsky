@@ -2,11 +2,10 @@
 import ultralytics
 from ultralytics import YOLO
 
-TRACKER = "botsort.yaml"
 VERSION = ultralytics.__version__
 
 
-def detect(video, model_path, progress=None):
+def detect(video, model_path, tracker="botsort.yaml", progress=None):
     """Pose + tracking on every frame. Returns (boxes, keypoints, frames decoded):
     boxes {track id: {frame: (cx, cy, w, h)}} in source pixels, keypoints {(track id, frame): (17, 3) x, y, conf}.
 
@@ -14,7 +13,7 @@ def detect(video, model_path, progress=None):
     """
     boxes, kp = {}, {}
     n = -1
-    for n, r in enumerate(YOLO(model_path).track(video, stream=True, persist=True, tracker=TRACKER, verbose=False)):
+    for n, r in enumerate(YOLO(model_path).track(video, stream=True, persist=True, tracker=tracker, verbose=False)):
         if progress:
             progress(n + 1)
         if r.boxes.id is None:

@@ -1,0 +1,103 @@
+"""Settings (TLD-0008): code defaults < ricardovsky.toml < env RICARDOVSKY_<SECTION>_<KEY>. Read once per process,
+so a change needs a restart. [pose] is passed through as a dict: the engine's PoseParams owns its defaults and checks."""
+import copy
+import functools
+import os
+import tomllib
+
+DEFAULTS = {
+    "upload": {"max_mb": 1024, "extensions": [".mp4", ".webm", ".mov"]},
+    "ui": {"contact_show_s": 0.2, "playback_rates": [0.25, 0.5, 1],
+           "layers": {"overlay": True, "skeleton": True, "raw_points": False}, "skeleton_scale": 1.0},
+    "pose": {},
+}
+RULES = {  # setting -> (check, what was expected)
+    "upload.max_mb": (lambda v: v > 0, "> 0"),
+    "upload.extensions": (lambda v: v and all(isinstance(e, str) and e.startswith(".") for e in v),
+                          'a non-empty list like [".mp4"]'),
+    "ui.contact_show_s": (lambda v: v >= 0, ">= 0"),
+    "ui.playback_rates": (lambda v: v and all(type(r) in (int, float) and r > 0 for r in v),
+                          "a non-empty list of positive numbers"),
+    "ui.skeleton_scale": (lambda v: v > 0, "> 0"),
+}
+
+
+class ConfigError(ValueError):
+    pass
+
+
+def literal(text):
+    """An env value as a TOML literal (0.4, true, [0.25, 1]); anything else is a plain string."""
+    try:
+        return tomllib.loads(f"v = {text}")["v"]
+    except tomllib.TOMLDecodeError:
+        return text
+
+
+def checked(current, value, default, name, source, sources):
+    """value merged over current, after checking it against the default's type (tables key by key) and RULES."""
+    if isinstance(default, dict):
+        if not isinstance(value, dict):
+            raise ConfigError(f"{source}: {name} = {value!r}: expected a table")
+        out = dict(current)
+        for k, v in value.items():
+            if k not in default:
+                raise ConfigError(f"{source}: unknown setting {name}.{k}")
+            out[k] = checked(current[k], v, default[k], f"{name}.{k}", source, sources)
+        return out
+    if not (type(value) is type(default) or (type(default) is float and type(value) is int)):
+        raise ConfigError(f"{source}: {name} = {value!r}: expected {type(default).__name__}")
+    check, want = RULES.get(name, (lambda v: True, ""))
+    if not check(value):
+        raise ConfigError(f"{source}: {name} = {value!r}: expected {want}")
+    sources[name] = source
+    return value
+
+
+def read(path=None, env=None):
+    """{section: {key: value}} plus "sources": {"section.key": the file or env var that set it}."""
+    env = os.environ if env is None else env
+    path = str(path or env.get("RICARDOVSKY_CONFIG", "ricardovsky.toml"))
+    layers = []
+    if os.path.isfile(path):
+        try:
+            with open(path, "rb") as f:
+                layers.append((path, tomllib.load(f)))
+        except tomllib.TOMLDecodeError as e:
+            raise ConfigError(f"{path}: {e}") from None
+    for name, text in sorted(env.items()):
+        for section in DEFAULTS:
+            if name.startswith(prefix := f"RICARDOVSKY_{section.upper()}_"):
+                layers.append((name, {section: {name.removeprefix(prefix).lower(): literal(text)}}))
+    cfg, sources = copy.deepcopy(DEFAULTS), {}
+    for source, data in layers:
+        for section, table in data.items():
+            if section not in DEFAULTS or not isinstance(table, dict):
+                raise ConfigError(f"{source}: unknown section [{section}]")
+            for key, value in table.items():
+                name = f"{section}.{key}"
+                if section == "pose":
+                    cfg["pose"][key], sources[name] = value, source
+                elif key not in DEFAULTS[section]:
+                    raise ConfigError(f"{source}: unknown setting {name}")
+                else:
+                    cfg[section][key] = checked(cfg[section][key], value, DEFAULTS[section][key], name, source, sources)
+    cfg["sources"] = sources
+    return cfg
+
+
+@functools.cache
+def load():
+    return read()
+
+
+def pose_params(cfg, PoseParams):
+    """The engine's PoseParams from [pose]; its errors name the file or env var, like ours."""
+    try:
+        return PoseParams(**cfg["pose"])
+    except TypeError:
+        bad = sorted(set(cfg["pose"]) - set(PoseParams.__dataclass_fields__))
+        raise ConfigError(f"{cfg['sources'][f'pose.{bad[0]}']}: unknown setting pose.{bad[0]}") from None
+    except ValueError as e:
+        key = str(e).split(" ", 1)[0]
+        raise ConfigError(f"{cfg['sources'].get(key, 'default')}: {e}") from None

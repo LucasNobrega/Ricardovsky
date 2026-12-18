@@ -11,13 +11,14 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend import jobs, strokes, videos
-from shared import db, files
+from shared import config, db, files
 
 STATIC = Path(__file__).parent.parent / "frontend"  # served at /static/, same URLs as before the move
 
 
 @asynccontextmanager
 async def lifespan(_):
+    config.load()  # a bad ricardovsky.toml or env value raises: the app refuses to start (TLD-0008)
     db.migrate()  # a failing step raises: the app refuses to start
     for p in files.DATA.glob(".upload-*.part"):  # left by a restart mid-upload: up to 1 GB each, hidden
         p.unlink(missing_ok=True)
@@ -58,6 +59,13 @@ def health():
 @app.get("/api/info")
 def info():
     return {"name": app.title, "version": app.version, "phase": "prototype"}
+
+
+@app.get("/api/config")
+def settings():
+    """What the pages need from ricardovsky.toml: an allowlist, never paths or pose internals."""
+    cfg = config.load()
+    return {"ui": cfg["ui"], "upload": {k: cfg["upload"][k] for k in ("max_mb", "extensions")}}
 
 
 app.include_router(videos.router)

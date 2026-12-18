@@ -6,9 +6,10 @@ from pathlib import Path
 
 DATA = Path(tempfile.mkdtemp())
 os.environ["RICARDOVSKY_DATA"] = str(DATA)
+os.environ["RICARDOVSKY_CONFIG"] = str(DATA / "none.toml")  # defaults, never the checkout's file
 
 import worker.__main__ as worker
-from shared import db, files
+from shared import config, db, files
 
 db.migrate()  # the app's job; the worker only checks the version
 with db.connect() as con:
@@ -149,6 +150,20 @@ def test_progress_is_throttled():
     finally:
         worker.PROGRESS_EVERY_S = 0
     worker.finish(jid, "done", "ok")
+
+
+def test_bad_pose_setting_stops_the_worker():
+    os.environ["RICARDOVSKY_POSE_CONF"] = "1.5"
+    config.load.cache_clear()
+    try:
+        worker.settings()
+        raise AssertionError("started with pose.conf = 1.5")
+    except SystemExit as e:
+        assert str(e) == "worker: RICARDOVSKY_POSE_CONF: pose.conf = 1.5: expected 0 < conf <= 1", e
+    finally:
+        del os.environ["RICARDOVSKY_POSE_CONF"]
+        config.load.cache_clear()
+    assert worker.settings() == worker.PoseParams()
 
 
 def test_single_worker():

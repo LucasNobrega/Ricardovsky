@@ -64,28 +64,32 @@ The two environments exist because `ultralytics` pulls `opencv-python` and the a
 
 | File | Responsibility |
 |---|---|
-| `frontend/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, 1 GB checked first), video table with a Pose column and a "Label" link per video |
+| `frontend/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, `[upload]` limits checked first), video table with a Pose column and a "Label" link per video |
 | `frontend/label.html`, `label.js` | Labelling page, entry module: video switcher and the selected video, player with frame stepping and timeline, the overlay's stroke/contact badges and layer toggles, details form, keys |
 | `frontend/skeleton.js` | loads the pose file (contract v1) and draws the skeleton on the overlay canvas |
 | `frontend/strokes.js` | stroke labelling: type picker, marks, save/edit/delete, the list and the timeline bars |
 | `frontend/pipeline.js` | Pipeline panel: Run / Cancel / progress, polls only while a job is active |
-| `frontend/common.js`, `style.css` | shared by both pages (`common.js` is imported by `home.js` and the Labelling modules): health check, `api()` fetch helper, stroke types, date format; one stylesheet |
-| `backend/main.py` | FastAPI app (`backend.main:app`): serves the two pages and health/info, includes the resource routers; maps `IntegrityError` to `422`; on startup migrates the DB and deletes `.upload-*.part` left by a restart mid-upload. No SQL here |
+| `frontend/common.js`, `style.css` | shared by both pages (`common.js` is imported by `home.js` and the Labelling modules): health check, `CONFIG` (`GET /api/config`, fetched once, top-level `await`), `api()` fetch helper, stroke types, date format; one stylesheet |
+| `backend/main.py` | FastAPI app (`backend.main:app`): serves the two pages and health/info, includes the resource routers; maps `IntegrityError` to `422`; `GET /api/config`; on startup checks the settings, migrates the DB and deletes `.upload-*.part` left by a restart mid-upload. No SQL here |
 | `backend/videos.py` | `/api/videos*`: the `data/` scan + OpenCV probe, metadata, the file (Range), the pose file, upload; their SQL and bodies |
 | `backend/strokes.py` | `/api/videos/{id}/strokes`, `/api/strokes/{id}`; their SQL and bodies |
 | `backend/jobs.py` | `/api/videos/{id}/jobs`, `/api/jobs/{id}/cancel`, the worker's heartbeat age |
 | `shared/db.py` | `connect()` (foreign keys on, WAL, 5 s busy timeout), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version`; stdlib only, so the worker imports it too |
 | `shared/files.py` | the `data/` root (`RICARDOVSKY_DATA`) and layout: `video_path()`, `pose_path()` (`poses/<filename>.json`), the heartbeat file; `write_atomic()` (`.part` + `os.replace`); stdlib only |
+| `shared/config.py` | settings ([TLD-0008](tld/0008-application-configuration.md)): code defaults < `ricardovsky.toml` < `RICARDOVSKY_<SECTION>_<KEY>`, checked, read once per process (`load()`); `[pose]` passes through to the engine's `PoseParams`; stdlib only |
 | `shared/schema.sql`, `shared/schema-2-jobs.sql` | migration steps 1 (players, videos, strokes) and 2 (jobs): tables, `CHECK` constraints, indexes |
 | `worker/__main__.py` | pipeline worker (`python -m worker`; `python -m worker pose VIDEO` runs the engine once on a file, no DB): claims queued jobs, runs the step, writes progress and the result, honours Cancel, recovers after a crash |
-| `engines/pose/pipeline.py` | `run(video, model, conf, max_gap, window, progress)`: detect → stitch → smooth → contract, and the `params` record; the one pose run, called by the worker's job loop and its one-shot CLI (`make pose`). No DB, no `data/` layout |
+| `engines/pose/params.py` | `PoseParams`: the pose run's settings, defaults and range checks (stdlib only) |
+| `engines/pose/pipeline.py` | `run(video, params, progress)`: detect → stitch → smooth → contract, and the `params` record; the one pose run, called by the worker's job loop and its one-shot CLI (`make pose`). No DB, no `data/` layout |
 | `engines/pose/detect.py` | YOLO pose + BoT-SORT per frame, progress callback; the only module importing `ultralytics` (torch) |
 | `engines/pose/stitch.py`, `smooth.py` | near-player identity across id switches and cuts; gap fill + Savitzky-Golay |
 | `engines/pose/contract.py` | contract v1: `VERSION`, `NAMES`, `SKELETON`, `contract()` |
 | `engines/pose/render.py` | debug video with the skeleton burned in (`--render`) |
+| `tests/test_config.py` | settings: layering, every error message, the example file naming every key (stdlib) |
 | `tests/test_api.py` / `test_pose.py` / `test_worker.py` | API tests on a temporary `data/` / stitching, smoothing, JSON contract on synthetic tracks and the engines import rule / the worker's claim, recovery, cancel and atomic write with fake steps (no GPU). Run from the repo root: `python -m tests.<name>` |
 | `backend/requirements.txt`, `engines/requirements.txt` | pins of the app image (`.venv-app`) / of the host `.venv` (plus torch cu126) |
-| `Dockerfile`, `compose.yaml`, `compose.dev.yaml`, `Makefile` | image, run config, dev override, commands |
+| `Dockerfile`, `compose.yaml`, `compose.dev.yaml`, `Makefile` | image, run config (port and data dir from `.env`, `ricardovsky.toml` mounted read-only), dev override, commands |
+| `ricardovsky.example.toml`, `.env.example` | every setting with its default / the two compose settings; the real files are gitignored |
 | `.github/workflows/ci.yml` | CI on every PR, image publish on `main` |
 
 ## Pipeline
@@ -142,14 +146,14 @@ stateDiagram-v2
 
 ## API
 
-Copied from [TLD-0002](tld/0002-video-database.md) and [TLD-0007](tld/0007-video-pipeline-runs.md); keep them in sync. Also: `GET /` (Home), `GET /label` (Labelling), `/static/*`, `GET /api/health`, `GET /api/info`.
+Copied from [TLD-0002](tld/0002-video-database.md) and [TLD-0007](tld/0007-video-pipeline-runs.md); keep them in sync. Also: `GET /` (Home), `GET /label` (Labelling), `/static/*`, `GET /api/health`, `GET /api/info`, `GET /api/config` (`{ui, upload: {max_mb, extensions}}`, an allowlist of the settings).
 
 | Method | Path | Body / result |
 |---|---|---|
 | GET | `/api/videos` | `[{id, filename, exists, player, hand, played_on, tournament, fps, duration_s, width, height, stroke_count, has_pose}]`; `has_pose` is true when `data/poses/<filename>.json` exists, whether from a pipeline run or `make pose` |
 | PATCH | `/api/videos/{id}` | `{player?, hand?, played_on?, tournament?}`. The player is matched by name and created if new. |
 | GET | `/api/videos/{id}/file` | the video bytes; Range requests are supported so the browser can seek |
-| PUT | `/api/videos/upload/{filename}` | raw body (the file's bytes, no multipart) → `201` and the probed video row. `422` unless a plain name ending in `.mp4`/`.webm`/`.mov` (also an unreadable file), `409` if the name exists, `413` above 1 GB |
+| PUT | `/api/videos/upload/{filename}` | raw body (the file's bytes, no multipart) → `201` and the probed video row. `422` unless a plain name ending in one of `[upload] extensions` (also an unreadable file), `409` if the name exists, `413` above `[upload] max_mb` |
 | GET | `/api/videos/{id}/pose` | `data/poses/<filename>.json` (contract v1); `404` with the `make pose` hint when it is not there yet |
 | POST | `/api/videos/{id}/jobs` | `{step: "pose"}` → `201` and the job; `409` (`one_active_job`) while one is queued, running or cancelling; `422` (`unknown_step`) |
 | GET | `/api/videos/{id}/jobs` | `{worker_online, jobs: {step: job}}`, the latest job of each step. A job is `{id, video_id, step, status, progress, message, created_at, started_at, finished_at}` |
@@ -240,7 +244,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 - **Frames:** frame `i` covers `[i/fps, (i+1)/fps)`; the clock shows `floor(t × fps)`. Frame steps, jumps to a mark and clicks on a stroke seek to the frame's **midpoint** `(i + 0.5) / fps`, because a seek to the exact boundary can show the previous frame. Pausing (`Space`, Play, click) also seeks to the midpoint of the frame on screen (rVFC's), because after a pause `currentTime` can sit one frame before or after the picture. Marks store the frame start `i / fps`.
 - **Overlay:** `#overlay` is sized to the picture inside `<video>` (`ResizeObserver`), ignores the pointer and is `aria-hidden`. It is keyed to the frame on screen: `requestVideoFrameCallback`'s `mediaTime` (rounded to a frame index), plus `seeked`. The stroke badge covers start to end frame; `● CONTACT` lasts 0.2 s from the contact frame.
 - **Skeleton** ([TLD-0006](tld/0006-body-skeleton-overlay.md)): a `<canvas>` in `#overlay`, its pixels sized to the picture × `devicePixelRatio`. Each presented frame draws `smooth[i]` from the pose file, scaled from source pixels by one factor per axis. Every tracked joint also gets a dot, so you can see exactly which points the model found. A `null` joint draws nothing. Left side blue, right side orange and dashed (not colour alone), head white, each over a dark outline; "Raw points" adds the unsmoothed detections as green dots. Switching video clears the canvas before the new file loads. A pose file whose frame count or fps disagrees with the video (by more than one frame) gets a warning and is still drawn.
-- **Upload** ([TLD-0007](tld/0007-video-pipeline-runs.md)): the file goes as the raw body of an `XMLHttpRequest` `PUT` (not `fetch`, which has no upload progress), so the bar shows real bytes sent. A file over 1 GB is refused in the browser before any request; the server checks the name, duplicates and the size again, and its `detail` is shown on `409`/`413`/`422`.
+- **Upload** ([TLD-0007](tld/0007-video-pipeline-runs.md)): the file goes as the raw body of an `XMLHttpRequest` `PUT` (not `fetch`, which has no upload progress), so the bar shows real bytes sent. A file over `[upload] max_mb` (1 GB by default) is refused in the browser before any request; the server checks the name, duplicates and the size again, and its `detail` is shown on `409`/`413`/`422`.
 - **Pipeline panel** ([TLD-0007](tld/0007-video-pipeline-runs.md)): shows the latest job per step from `GET /api/videos/{id}/jobs`. Body pose reads: not run yet [Run] → queued [Cancel] → `<progress>` NN % [Cancel] → cancelling… → ✓ dd/mm/yyyy HH:MM · summary [Re-run], or failed: message [Retry], or cancelled [Run]; while a job is active and `worker_online` is false it adds "worker offline: run make worker". The page polls every 1 s **only** while the job is queued, running or cancelling. Each refresh carries a sequence number, so switching video drops the previous video's in-flight answer and its timer. When the job turns done, `loadPose()` reloads the skeleton without a page reload. State changes (not every percent) are announced in an `aria-live` region kept outside the collapsible `<details>`. Run and Cancel blur themselves after a click, so `Space`/`Enter` go back to the labelling shortcuts.
 - **Keys** (ignored while typing in a text field): `Space` play/pause, `,`/`.` frame, `←`/`→` ±1 s, `[`/`]` speed, `Q`/`W`/`E` mark start/contact/end, `1`–`7` type, `Enter` save, `Esc` cancel. Every key has a button too. Known gap: the single-key shortcuts can't be turned off or remapped (WCAG 2.1.4).
 
@@ -254,8 +258,8 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 
 **Upload a video**
 
-1. `PUT /api/videos/upload/<name>` with the file as the raw body. The name is checked first (plain basename, video suffix, not already in `data/` or the DB), and a `Content-Length` above 1 GB is refused before any byte is read.
-2. The body streams to `data/.upload-<random>.part` (hidden and not a video suffix, so the library scan skips it), counting bytes: a chunked body that passes 1 GB stops with `413`. Any error or a dropped connection deletes the `.part` file.
+1. `PUT /api/videos/upload/<name>` with the file as the raw body. The name is checked first (plain basename, video suffix, not already in `data/` or the DB), and a `Content-Length` above `max_mb` is refused before any byte is read.
+2. The body streams to `data/.upload-<random>.part` (hidden and not a video suffix, so the library scan skips it), counting bytes: a chunked body that passes the limit stops with `413`. Any error or a dropped connection deletes the `.part` file.
 3. `os.link` puts it at `data/<name>` (it fails, rather than overwrite, if the name appeared meanwhile), then the `.part` is removed. OpenCV probes it as the scan does; an unreadable file is deleted again (`422`). The new row comes back with `201`.
 
 **Run a pipeline step**
@@ -273,7 +277,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 
 **Upload a video** (UI side; the route is under API)
 
-1. Home: "Upload video" opens the file picker. Over 1 GB → a message, no request.
+1. Home: "Upload video" opens the file picker. Over the limit → a message, no request.
 2. `PUT /api/videos/upload/{encodeURIComponent(name)}` with the file as the body; `xhr.upload.onprogress` fills the bar.
 3. `201` → `location.assign('/label?video=<id>')`. An error keeps you on Home with the API's `detail` (e.g. the name already exists).
 
@@ -294,6 +298,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 
 - `data/` holds the videos and `ricardovsky.db`. It is **local only**: gitignored, excluded from the Docker build context, and bind-mounted into the container, so it survives rebuilds. The footage is copyrighted and is never committed, pushed, or baked into an image.
 - Pose files live in `data/poses/`, so they share its rules. Model weights (`*.pt`) and ad-hoc tracking outputs (`out*.json`, `*.mp4`) are gitignored too.
+- Settings live in `ricardovsky.toml` at the repo root (gitignored; bind-mounted read-only to `/srv/ricardovsky.toml`), the host port and data dir in `.env`. Both are optional: without them every default applies. A change needs a restart of the app and the worker; each pose file's `params` records the values that made it.
 - The image contains only `backend/`, `shared/` and `frontend/`. CI builds it from a clean checkout.
 
 ## Design decisions

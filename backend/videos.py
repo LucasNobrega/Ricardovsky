@@ -11,10 +11,11 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from shared import db, files
+from shared import config, db, files
 
-VIDEO_SUFFIXES = {".mp4", ".webm", ".mov"}
-MAX_UPLOAD_BYTES = 1 << 30  # 1 GB per upload, the owner's limit (disk is 90 % full); a setting in TLD-0008
+
+def suffixes():
+    return {e.lower() for e in config.load()["upload"]["extensions"]}  # [upload] extensions (TLD-0008)
 log = logging.getLogger("uvicorn.error")
 router = APIRouter()
 
@@ -51,9 +52,9 @@ def probe(path):
 @router.get("/api/videos")
 def list_videos():
     with db.session() as con:
-        known = {r[0] for r in con.execute("SELECT filename FROM videos")}
+        known, exts = {r[0] for r in con.execute("SELECT filename FROM videos")}, suffixes()
         for f in sorted(files.DATA.iterdir()):
-            if f.suffix.lower() not in VIDEO_SUFFIXES or f.name in known or not f.is_file():
+            if f.suffix.lower() not in exts or f.name in known or not f.is_file():
                 continue
             meta = probe(f)
             if meta is None:  # ponytail: re-probed on every list call; store a status if files pile up
@@ -75,15 +76,18 @@ def add_video(con, filename, meta):
 @router.put("/api/videos/upload/{filename:path}", status_code=201)
 async def upload_video(filename: str, request: Request):
     """Raw request body (no multipart) streamed to data/.upload-*.part, then linked to data/<filename> and probed."""
+    upload = config.load()["upload"]
     if (os.path.basename(filename) != filename or filename.startswith(".") or "\x00" in filename
-            or len(filename.encode()) > 255 or Path(filename).suffix.lower() not in VIDEO_SUFFIXES):
-        raise HTTPException(422, "the name must be a plain file name (at most 255 bytes) ending in .mp4, .webm or .mov")
+            or len(filename.encode()) > 255 or Path(filename).suffix.lower() not in suffixes()):
+        raise HTTPException(422, "the name must be a plain file name (at most 255 bytes) ending in "
+                                 + ", ".join(upload["extensions"]))
     dest = files.video_path(filename)
     # a row whose file is gone ("Missing" on Home) may be uploaded again: that restores the file
     if dest.exists():
         raise HTTPException(409, f"{filename} is already in data/")
-    too_big = HTTPException(413, f"the upload limit is {MAX_UPLOAD_BYTES >> 30} GB")
-    if int(request.headers.get("content-length") or 0) > MAX_UPLOAD_BYTES:
+    max_bytes = upload["max_mb"] << 20  # [upload] max_mb
+    too_big = HTTPException(413, f"the upload limit is {upload['max_mb']} MB")
+    if int(request.headers.get("content-length") or 0) > max_bytes:
         raise too_big
     part = files.DATA / f".upload-{secrets.token_hex(8)}.part"  # hidden and not a video suffix: the scan skips it
     try:
@@ -91,7 +95,7 @@ async def upload_video(filename: str, request: Request):
         async with await anyio.open_file(part, "wb") as f:  # writes in a thread: the event loop keeps serving
             async for chunk in request.stream():
                 size += len(chunk)
-                if size > MAX_UPLOAD_BYTES:  # a chunked body has no Content-Length: count while streaming
+                if size > max_bytes:  # a chunked body has no Content-Length: count while streaming
                     raise too_big
                 await f.write(chunk)
         os.link(part, dest)  # unlike os.replace, never overwrites a file that appeared meanwhile

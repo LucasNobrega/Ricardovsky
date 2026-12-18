@@ -19,6 +19,9 @@ fetch("/api/info").then((r) => r.json())
   .then((i) => ($("version").textContent = `${i.name} v${i.version} (${i.phase})`))
   .catch(() => {});
 
+// [ui] and [upload] of ricardovsky.toml (TLD-0008), fetched once; every module that imports this one waits for it
+export const CONFIG = await fetch("/api/config").then((r) => r.json());
+
 // FastAPI error body → text: a string detail, or a validation error's list of {msg}
 export const detail = (body) => (Array.isArray(body.detail) ? body.detail.map((x) => x.msg).join("; ") : String(body.detail));
 

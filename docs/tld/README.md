@@ -9,6 +9,6 @@
 | [0005](0005-home-and-labelling-pages.md) | Home page and Labelling page | Implemented | [#7](https://github.com/LucasNobrega/Ricardovsky/pull/7) |
 | [0006](0006-body-skeleton-overlay.md) | Body skeleton overlay | Implemented | [#8](https://github.com/LucasNobrega/Ricardovsky/pull/8) |
 | [0007](0007-video-pipeline-runs.md) | Video upload and pipeline runs | Implemented | [#9](https://github.com/LucasNobrega/Ricardovsky/pull/9) |
-| [0008](0008-application-configuration.md) | Application configuration | Draft | — |
+| [0008](0008-application-configuration.md) | Application configuration | Implemented | — |
 | [0009](0009-architecture-and-code-structure.md) | Architecture and code structure | Implemented | [#10](https://github.com/LucasNobrega/Ricardovsky/pull/10) |
 | [0010](0010-automatic-stroke-classification.md) | Automatic stroke detection and classification (evaluation) | Draft | — |
