@@ -62,7 +62,7 @@ def claim():
 def reporter(job_id):
     """progress(fraction) for a step: written about once a second, and always at 1 (just before the result lands).
     A write that touches no row means the job is no longer running (cancelled): raise to stop the step."""
-    last = 0.0
+    last = float("-inf")  # monotonic() can be under PROGRESS_EVERY_S on a fresh boot
 
     def progress(fraction):
         nonlocal last
