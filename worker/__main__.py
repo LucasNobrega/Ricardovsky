@@ -118,7 +118,7 @@ def strokes(filename, progress):
                             [(set_id, s["type"], s["start_s"], s["contact_s"], s["end_s"], s["score"]) for s in pred])
     finally:
         con.close()
-    return f"{len(pred)} strokes in {name}"
+    return f"{len(pred)} stroke{'s' * (len(pred) != 1)} in {name}"
 
 
 STEPS = {"pose": pose, "strokes": strokes}  # step name (jobs.step CHECK) -> fn(filename, progress) -> summary message

@@ -135,7 +135,7 @@ def test_strokes_step_adds_an_auto_set():
     p[:, 10, 1] = move(470, 330)
     (POSES / "b.mp4.json").write_text(json.dumps(pose(p)))
     j1 = run_with(worker.strokes, queue("b.mp4", "strokes"), "strokes")
-    assert (j1["status"], j1["message"].split(" in ")[0]) == ("done", "1 strokes"), j1
+    assert (j1["status"], j1["message"].split(" in ")[0]) == ("done", "1 stroke"), j1
     with db.connect() as con:  # a second run, a second set (renamed: both runs land in the same second)
         con.execute("UPDATE stroke_sets SET name = 'older' WHERE video_id = ?", (VIDEO["b.mp4"],))
     assert run_with(worker.strokes, queue("b.mp4", "strokes"), "strokes")["status"] == "done"
