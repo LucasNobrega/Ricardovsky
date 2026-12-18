@@ -73,7 +73,7 @@ function renderStep(step, online) {
     failed: `failed: ${j.message || "unknown error"}`,
     cancelled: "cancelled",
   }[s];
-  if (ACTIVE.includes(s) && !online) text += " · worker offline: run make worker";
+  if (ACTIVE.includes(s) && !online) text += " · worker offline: run make deploy";
   say($(`${step}-state`), text, s === "failed");
   $(`${step}-progress`).hidden = s !== "running";
   $(`${step}-progress`).value = j?.progress || 0;

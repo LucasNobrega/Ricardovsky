@@ -1,6 +1,6 @@
 # TLD-0013: Managed worker (started by deploy, location in the settings)
 
-**Status:** Draft · **Date:** 2026-12-18 · **PR:** —
+**Status:** Approved · **Date:** 2026-12-18 · **PR:** —
 
 ## Goal
 
@@ -78,19 +78,20 @@ The local worker could use the same API, so there would be one code path, and `d
 
 ## Risks and open questions
 
-- **Question: phase 2 now or later?** Phase 1 covers "deploy starts it, default this PC" with a small change. Phase 2 (another machine) rewrites how the worker talks to the app. Is there a machine in mind (another PC, a cloud GPU)? Proposal: phase 1 now, phase 2 when there is a second machine.
-- **Question: start at boot?** Turning on linger once (`loginctl enable-linger`) makes the worker start with the PC, like the app. Proposal: yes; `make deploy` prints the command, it does not run it.
-- **A deploy restarts the worker,** so a job running at that moment fails with "worker stopped" and needs a Retry. Deploys are rare and by hand; the alternative (wait for the job) can hold a deploy for many minutes.
+- **Decided (owner, 2026-12-18):** phase 1 now; phase 2 is its own ticket. A deploy **restarts** the worker, so a job running at that moment fails with "worker stopped" and needs a Retry.
+- **Start at boot:** turning on linger once (`sudo loginctl enable-linger $USER`) makes the worker start with the PC, like the app. `make deploy` prints the command when linger is off; it does not run it.
+- **CI and PCs without the host `.venv`:** `make deploy` skips the worker with a message, and `make down` ignores a missing service, so the CI `web` job is unchanged.
 - **Linux only:** systemd. The project already assumes Linux (host `.venv` with CUDA, Docker).
 
 ## Acceptance criteria
 
-- [ ] `make deploy` on a PC with no unit installs `ricardovsky-worker.service`, starts it, and the Pipeline panel shows the worker online without `make worker`.
-- [ ] A second `make deploy` restarts the worker and leaves one unit and one process; `make down` stops both the app and the worker.
-- [ ] The worker restarts by itself after `kill -9` (systemd `Restart=on-failure`).
-- [ ] `[worker] host` defaults to `"local"`; another value is refused at start with a message naming the key (until phase 2).
-- [ ] Tests: the unit text from a given checkout and data dir (paths absolute, `Restart=on-failure`); the `[worker]` settings check. No systemd in CI: `systemctl` calls stay in one small function.
-- [ ] README, `docs/architecture.md`, `ricardovsky.example.toml`, the Makefile `##` help. CI green.
+- [x] `make deploy` on a PC with no unit installs `ricardovsky-worker.service`, starts it, and the Pipeline panel shows the worker online without `make worker`.
+- [x] A second `make deploy` restarts the worker and leaves one unit and one process; `make down` stops both the app and the worker.
+- [x] The worker restarts by itself after `kill -9` (systemd `Restart=on-failure`).
+- [x] `[worker] host` defaults to `"local"`; another value is refused at start with a message naming the key (until phase 2).
+- [x] Tests: the unit text from a given checkout and data dir (paths absolute, `Restart=on-failure`); the `[worker]` settings check. No systemd in CI: `systemctl` calls stay in one small function.
+- [x] README, `docs/architecture.md`, `ricardovsky.example.toml`, the Makefile `##` help.
+- [ ] CI green (on the PR).
 
 ## Rollout and rollback
 
@@ -98,8 +99,8 @@ The local worker could use the same API, so there would be one code path, and `d
 
 ## Tasks
 
-- [ ] A: `[worker]` settings + check, unit text, `python -m worker service`, tests.
-- [ ] B: Makefile (`deploy`, `down`, `status`, `worker-logs`), the offline hint, the lock message.
+- [x] A: `[worker]` settings + check, unit text, `python -m worker service`, tests.
+- [x] B: Makefile (`deploy`, `down`, `status`, `worker-logs`), the offline hint, the lock message.
 - [ ] C: docs, senior-engineer review, PR.
 
 ## Skills
