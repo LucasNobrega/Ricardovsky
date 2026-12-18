@@ -1,6 +1,6 @@
 # TLD-0012: Stroke sets (several per video)
 
-**Status:** Approved · **Date:** 2026-12-18 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-18 · **PR:** #14
 
 ## Goal
 
@@ -127,7 +127,7 @@ Back up `data/ricardovsky.db`, then deploy; the app migrates at start, then rest
 - [x] B: stroke-set API, strokes under sets, videos' `best_set_id`.
 - [x] C: `strokes` worker step + test; `eval-strokes` truth set.
 - [x] D: Labelling page set bar, compare lane, step 4; Home totals.
-- [ ] E: docs, senior-engineer review, PR.
+- [x] E: docs, senior-engineer review, PR.
 
 ## Skills
 
