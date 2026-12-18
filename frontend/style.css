@@ -156,6 +156,9 @@ kbd { font-family: ui-monospace, monospace; font-size: 0.85em; padding: 0 0.3rem
 .sets .set-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: var(--space-1); }
 .sets .set-actions button { padding-inline: 0.5rem; }
 .sets .hint { margin: 0; }
+.set-name { display: grid; grid-template-columns: 1fr auto auto; gap: 0.35rem; margin-bottom: var(--space-1); }
+.set-name label { grid-column: 1 / -1; }
+.set-name input { min-width: 0; }
 .tick { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--bg); }
 
 /* under the video: Pipeline beside Details */

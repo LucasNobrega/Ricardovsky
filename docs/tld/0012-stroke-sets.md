@@ -86,7 +86,7 @@ erDiagram
 - Auto sets are editable like manual ones; `source` records where they came from, not a lock.
 
 **Labelling page.**
-- Above the stroke form: a **stroke set** select (name, `★` on the best, stroke count) with *New*, *Copy*, *Rename*, *Set as best* and *Delete*. Names are asked with the browser's prompt.
+- Above the stroke form: a **stroke set** select (name, `★` on the best, stroke count) with *New*, *Copy*, *Rename*, *Set as best* and *Delete*. Names are typed in an inline form under the buttons.
 - **Compare with:** a second select. Its strokes draw as a second, thinner lane under the timeline bars, with one line of numbers, the viewed set taken as truth: contacts matched one to one at ±0.15 s (the TLD-0010 rule, nearest first), mean timing error, extra contacts, and how many matched pairs have the same class (volleys and overhead count as Unknown). Computed in the page: both sets are loaded there already, and the app image has no `engines/`.
 - The marks, keys and save flow are unchanged; they write to the selected set. Saving on a video with no set creates `Manual` first.
 
