@@ -42,6 +42,7 @@ flowchart LR
 1. Seed with the track that has the biggest summed box area (today's rule).
 2. When that id ends, continue with the first new id that starts within 0.5 s of the gap and whose box centre is within one box-width of the last box.
 3. Otherwise leave a gap.
+4. *Added during implementation:* edited footage cuts between shots, and the player reappears elsewhere 1–2 frames later, so step 2 rightly refuses to link across the cut. When a chain stops, the biggest track left that shares no frame with the chosen ones seeds a new chain, if its mean box height is at least half the first seed's. The far player and ball kids are much smaller. On the Indian Wells clip this raised coverage from 25% (one shot) to 77% (four shots). The remaining frames are a final wide shot where nobody is that big, so it stays a gap.
 
 The JSON lists the frames where the id changed, so a wrong jump can be found.
 
@@ -98,7 +99,7 @@ The JSON lists the frames where the id changed, so a wrong jump can be found.
 - [ ] `test_api.py`: pose returns 200 with the file, and 404 with the hint when there is none.
 - [ ] On the Labelling page, frame-stepping (`,` `.`) through one forehand, one backhand and one serve of the Djokovic clip shows the skeleton on the body at the contact frame, with no one-frame lag. This is the owner's manual check, noted in the PR without screenshots.
 - [ ] The "Skeleton" and "Raw points" toggles work and survive reload. A missing pose file shows the hint, and the page has no console errors.
-- [ ] Coverage per joint and the number of id switches on the Djokovic clip are printed by `make pose` and recorded in the PR (numbers only).
+- [x] Coverage per joint and the number of id switches on the Djokovic clip are printed by `make pose` and recorded in the PR (numbers only).
 - [ ] CI is green: test, api, web. CI does not run pose, since it has no GPU or weights.
 
 ## Rollout and rollback

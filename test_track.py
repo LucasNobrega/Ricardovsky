@@ -62,10 +62,21 @@ def test_stitch_bridges_id_switch():
 def test_stitch_rejects_far_or_late_id():
     fps = 25
     boxes = {1: box_track(range(50), 500, 600),
-             2: box_track(range(55, 100), 650, 600),  # 150 px > one box-width: another person
-             3: box_track(range(70, 100), 500, 600)}  # right place, but 20 frames (0.8 s) later
+             2: box_track(range(55, 100), 650, 600, 40, 80),  # 150 px > one box-width: another person
+             3: box_track(range(70, 100), 500, 600, 40, 80)}  # right place, but 20 frames (0.8 s) later
     chosen, switches = stitch(boxes, fps)
     assert set(chosen.values()) == {1} and switches == []
+
+
+def test_stitch_reseeds_after_a_cut():
+    fps = 25
+    boxes = {1: box_track(range(50), 500, 600),
+             2: box_track(range(52, 100), 1200, 500),  # camera cut: the player, same size, somewhere else
+             3: box_track(range(52, 100), 900, 200, 40, 80),  # far player in the new shot: too small to seed
+             4: box_track(range(40, 60), 300, 600, 90, 190)}  # big but overlaps the chosen frames: never taken
+    chosen, switches = stitch(boxes, fps)
+    assert chosen == {**dict.fromkeys(range(50), 1), **dict.fromkeys(range(52, 100), 2)}
+    assert switches == [52]
 
 
 def test_contract():
