@@ -41,13 +41,21 @@
 
     <section class="panel" aria-labelledby="videos-h">
       <h2 id="videos-h">Videos</h2>
+      <div class="upload">
+        <button type="button" id="upload-btn" aria-describedby="upload-hint">Upload video</button>
+        <input type="file" id="upload" accept=".mp4,.webm,.mov" hidden>
+        <span id="upload-hint" class="hint">MP4, WebM or MOV, up to 1 GB.</span>
+        <progress id="upload-progress" max="1" value="0" aria-label="Upload progress" hidden></progress>
+        <span id="upload-pct" hidden></span>
+      </div>
+      <p id="upload-msg" class="hint" role="status" aria-live="polite"></p>
       <p id="videos-msg" class="hint" role="status" aria-live="polite">Loading videos…</p>
       <table id="videos" class="videos" hidden>
         <thead>
           <tr>
             <th scope="col">File</th><th scope="col">Player</th><th scope="col">Date</th>
             <th scope="col">Tournament</th><th scope="col" class="num">Duration</th>
-            <th scope="col" class="num">Strokes</th><th scope="col">Status</th>
+            <th scope="col" class="num">Strokes</th><th scope="col">Pose</th><th scope="col">Status</th>
             <th scope="col"><span class="sr-only">Action</span></th>
           </tr>
         </thead>
