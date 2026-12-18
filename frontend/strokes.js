@@ -94,6 +94,7 @@ export async function loadStrokes() {
 }
 
 export function clearStrokes() {
+  closeName();
   selectedId = setId = compareId = null;
   strokes = other = sets = [];
 }
@@ -157,17 +158,44 @@ async function setAction(what, fn) {
 const onPick = (fn) => (e) => { e.target.blur(); fn(Number(e.target.value) || null); }; // a focused <select> eats the shortcuts
 $("set-select").onchange = onPick((id) => { show(id); loadStrokes(); });
 $("compare-select").onchange = onPick((id) => { compareId = id; loadStrokes(); });
-$("set-new").onclick = () => {
-  const name = prompt("Name of the new stroke set:");
-  if (name) setAction("Not created", async () => show((await api("POST", `/api/videos/${current.id}/stroke-sets`, { name })).id));
+// New, Copy and Rename ask the name in the inline form under the buttons; naming(name) sends it
+let naming = null;
+function askName(label, value, action) {
+  naming = action;
+  $("set-name-label").textContent = label;
+  $("set-name").value = value;
+  $("set-name-form").hidden = false;
+  $("set-name").select();
+  $("set-name").focus();
+}
+function closeName() {
+  naming = null;
+  $("set-name-form").hidden = true;
+}
+$("set-name-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $("set-name").value.trim();
+  if (!name) return $("set-name").focus();
+  try {
+    await naming(name);
+  } catch (err) {
+    return say($("stroke-msg"), `Not saved: ${err.message}`, true); // the form stays open with the name typed
+  }
+  closeName();
+  say($("stroke-msg"), "");
+  await loadStrokes();
 };
+$("set-name-cancel").onclick = closeName;
+$("set-name").onkeydown = (e) => e.key === "Escape" && closeName(); // the page's Esc shortcut skips text fields
+const createSet = async (body) => show((await api("POST", `/api/videos/${current.id}/stroke-sets`, body)).id);
+$("set-new").onclick = () => askName("Name of the new set", "", (name) => createSet({ name }));
 $("set-copy").onclick = () => {
-  const from = shown(), name = prompt(`Copy ${from.name} as:`, `${from.name} copy`);
-  if (name) setAction("Not copied", async () => show((await api("POST", `/api/videos/${current.id}/stroke-sets`, { name, copy_from: from.id })).id));
+  const from = shown();
+  askName(`Copy ${from.name} as`, `${from.name} copy`, (name) => createSet({ name, copy_from: from.id }));
 };
 $("set-rename").onclick = () => {
-  const name = prompt("New name:", shown().name);
-  if (name) setAction("Not renamed", () => api("PATCH", `/api/stroke-sets/${setId}`, { name }));
+  const id = setId;
+  askName("New name", shown().name, (name) => api("PATCH", `/api/stroke-sets/${id}`, { name }));
 };
 $("set-best").onclick = () => setAction("Not set as best", () => api("PATCH", `/api/stroke-sets/${setId}`, { is_best: true }));
 $("set-delete").onclick = () => {

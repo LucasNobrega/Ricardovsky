@@ -95,6 +95,12 @@
             <button type="button" id="set-best">Set as best</button>
             <button type="button" id="set-delete">Delete</button>
           </div>
+          <form id="set-name-form" class="set-name" hidden novalidate> <!-- names New, Copy and Rename; no browser dialog -->
+            <label for="set-name" id="set-name-label">Name</label>
+            <input id="set-name" autocomplete="off" maxlength="80">
+            <button type="submit">Save</button>
+            <button type="button" id="set-name-cancel">Cancel</button>
+          </form>
           <label for="compare-select">Compare with</label>
           <select id="compare-select"></select>
           <p id="compare-msg" class="hint" role="status" aria-live="polite"></p>
@@ -148,7 +154,7 @@
             <span class="step-state">
               <progress id="strokes-progress" max="1" value="0" aria-label="Strokes progress" hidden></progress>
               <span id="strokes-state"></span>
-              <button type="button" id="strokes-run">Run</button>
+              <button type="button" id="strokes-run" title="Runs stroke spotting and adds its result as a new stroke set">Add analysis</button>
               <button type="button" id="strokes-cancel" hidden>Cancel</button>
             </span></li>
         </ol>
