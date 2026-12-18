@@ -33,7 +33,7 @@ flowchart LR
   T --> J[data/poses/clip.mp4.json]
   J -->|GET /api/videos/id/pose| A[FastAPI, container]
   A --> L[label.js<br/>canvas in #overlay]
-  L -->|requestVideoFrameCallback<br/>frame i = floor t·fps| L
+  L -->|requestVideoFrameCallback<br/>frame i = round mediaTime·fps| L
 ```
 
 **Where it runs.** Pose runs on the host (`.venv`: torch cu126, GTX 1060), never in the app container: the container stays small and GPU-free. Run it with `make pose VIDEO=data/clip.mp4`. It writes `data/poses/<filename>.json`, which the container already sees through its `./data` mount. `--render` keeps the old `out.mp4` burn-in for debugging. JSON only is the default.
@@ -68,7 +68,7 @@ The JSON lists the frames where the id changed, so a wrong jump can be found.
 
 **Overlay** (in `label.js`):
 - A `<canvas>` sits in `#overlay`. It is already sized to the picture, not the letterboxed `<video>`.
-- On each presented frame (`requestVideoFrameCallback`, the same hook as the stroke badge), compute `i = floor(mediaTime*fps + 1e-6)` and draw `smooth[i]`. Scale by `canvas.width / video.videoWidth` per axis.
+- On each presented frame (`requestVideoFrameCallback`, the same hook as the stroke badge), compute `i = round(mediaTime*fps)` (`mediaTime` is the presented frame's timestamp, ≈ i/fps) and draw `smooth[i]`, with a dot on every tracked joint. Scale by `canvas.width / pose.width` per axis.
 - Colours match `track.py`: left side blue, right side orange, head white, each colour paired with the side's label in the legend.
 - Checkboxes: "Skeleton" (on by default) and "Raw points" (small dots, off). Both are kept in `localStorage`, like "Overlay".
 - When the file is missing, the page shows the `make pose` hint under the video.
@@ -112,7 +112,7 @@ This change is additive:
 ## Tasks
 
 - [x] **A: `pose-extract`.** In `track.py`: stitching, contract v1 JSON (`--render` optional), and `params`. Add `make pose`, and tests in `test_track.py`. Update `docs/architecture.md` (pipeline section). Theory note: `docs/theory/computer-vision/multi-object-tracking.md` (stitching and id switches).
-- [x] **B: `pose-overlay`.** The `GET /api/videos/{id}/pose` route plus tests, the canvas skeleton and toggles in `label.js`/`label.html`/`style.css`, a fixture JSON for the browser tests, and docs (API table, UI section). Theory note: `docs/theory/ui/canvas-video-sync.md`.
+- [x] **B: `pose-overlay`.** The `GET /api/videos/{id}/pose` route plus tests, the canvas skeleton and toggles in `label.js`/`label.html`/`style.css`, browser checks against a synthetic fixture (run locally; CI has no browser), and docs (API table, UI section). Theory note: `docs/theory/ui/canvas-video-sync.md`.
 - A and B run **in parallel** (separate worktrees and branches, disjoint files, the shared contract above). A stacks on `pages`, and B stacks on A.
 - Then the senior-engineer gate on each, and two PRs.
 

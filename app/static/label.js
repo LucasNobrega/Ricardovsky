@@ -173,14 +173,14 @@ async function loadPose() {
   if (!v.exists) return;
   let p = null, msg = "", warn = false;
   try {
-    const r = await fetch(`/api/videos/${v.id}/pose`);
+    const r = await fetch(`/api/videos/${v.id}/pose`, { cache: "no-cache" }); // a re-run of make pose shows on reload
     if (r.status === 404) msg = `No skeleton for this video yet: run make pose VIDEO=data/${v.filename} on the host, then reload.`;
     else if (!r.ok) [msg, warn] = [`Could not load the skeleton (${r.status}).`, true];
     else p = await r.json();
   } catch (e) {
     [msg, warn] = [`Could not load the skeleton: ${e.message}`, true];
   }
-  if (v !== current) return; // another video was selected meanwhile
+  if (v.id !== current?.id) return; // another video was selected meanwhile (Save details swaps in a new object for the same id)
   if (p && p.version !== 1) [p, msg, warn] = [null, `The pose file is version ${p.version}; this page reads version 1.`, true];
   const frames = Math.round(v.duration_s * v.fps);
   if (p && (Math.abs(p.frames - frames) > 1 || Math.abs(p.fps - v.fps) > 0.01)) {
@@ -198,7 +198,7 @@ function drawPose(f = shownFrame) {
   $("pose-legend").hidden = !pose || !skel;
   if (!pose) return;
   // source pixels -> canvas pixels, one factor per axis
-  const sx = c.width / (video.videoWidth || pose.width), sy = c.height / (video.videoHeight || pose.height);
+  const sx = c.width / pose.width, sy = c.height / pose.height; // keypoints are in the decoder's pixels
   const lw = Math.max(2 * devicePixelRatio, c.height / 180), pts = pose.smooth[f];
   g.lineCap = "round";
   if (skel && pts) {
@@ -216,6 +216,18 @@ function drawPose(f = shownFrame) {
         g.stroke();
       }
     }
+    // a dot on every tracked joint, in its side's colour: shows exactly which points the model found
+    g.setLineDash([]);
+    g.lineWidth = devicePixelRatio;
+    g.strokeStyle = token("--outline");
+    pts.forEach((p, k) => {
+      if (!p) return;
+      g.fillStyle = token(`--${sideOf(pose.keypoints[k])}`);
+      g.beginPath();
+      g.arc(p[0] * sx, p[1] * sy, lw * 1.6, 0, 2 * Math.PI);
+      g.fill();
+      g.stroke();
+    });
   }
   if ($("raw-on").checked) {
     g.fillStyle = token("--raw-point");
@@ -364,7 +376,7 @@ async function loadStrokes() {
     strokes = [];
     say($("stroke-msg"), `Could not load strokes: ${e.message}`, true);
   }
-  if (v !== current) return; // another video was selected meanwhile
+  if (v.id !== current?.id) return; // another video was selected meanwhile (Save details swaps in a new object for the same id)
   renderStrokes();
 }
 
