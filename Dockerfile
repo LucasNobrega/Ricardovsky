@@ -5,6 +5,7 @@ COPY backend/requirements.txt backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt
 COPY shared shared
 COPY backend backend
+COPY frontend frontend
 RUN useradd --create-home --uid 1000 web
 USER web
 EXPOSE 8000

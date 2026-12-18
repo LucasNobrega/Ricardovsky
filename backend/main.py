@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from backend import jobs, strokes, videos
 from shared import db, files
 
-STATIC = Path(__file__).parent / "static"
+STATIC = Path(__file__).parent.parent / "frontend"  # served at /static/, same URLs as before the move
 
 
 @asynccontextmanager

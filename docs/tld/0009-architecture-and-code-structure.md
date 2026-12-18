@@ -160,7 +160,7 @@ Each step is behaviour-preserving and has its own branch and PR, stacked on the 
 - [x] **1: `tests/`.** `git mv` the tests, run them with `python -m tests.<name>`, and update the Makefile and CI.
 - [x] **2: `shared/`.** Move `db.py` and `schema.sql`. Add `files.py` (the `data/` root and layout, `write_atomic`). Point `main.py` and `worker.py` at it. Move `worker.py` to `worker/__main__.py`.
 - [x] **3: `backend/`.** Rename `app/` to `backend/`, split `main.py` into `videos.py`, `strokes.py` and `jobs.py` (`APIRouter`), and move `app/requirements.txt`. Update the Dockerfile, compose, CI and Makefile.
-- [ ] **4: `frontend/`.** Move `app/static/` to `frontend/` (same URLs), and update the Dockerfile `COPY`.
+- [x] **4: `frontend/`.** Move `app/static/` to `frontend/` (same URLs), and update the Dockerfile `COPY`.
 - [ ] **5: `engines/pose/`.** Split `track.py`. The worker calls `pipeline.run`. `python -m worker pose` replaces the CLI, and `make pose` calls it. Move `requirements.txt` to `engines/`. Add the import-rule test and run the JSON diff.
 - [ ] **6: docs.** A final `docs/architecture.md` pass, including the dependency diagram. (Each step also updates the lines it moved.)
 - [ ] **7 (open question): `frontend/` ES modules.** Split `label.js` into `label.js` (page wiring, player, keys), `skeleton.js`, `strokes.js` and TLD-0007's `pipeline.js`, with `common.js` as a module.

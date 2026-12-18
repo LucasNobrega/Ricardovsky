@@ -6,3 +6,4 @@ services:
     volumes:
       - ./backend:/srv/backend:ro  # shadow the image's COPY; ./data mount from compose.yaml is kept
       - ./shared:/srv/shared:ro
+      - ./frontend:/srv/frontend:ro  # served from disk: an edit shows on reload, no restart

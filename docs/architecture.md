@@ -5,7 +5,7 @@ Ricardovsky has two halves: a **web app** for uploading and browsing local tenni
 ```mermaid
 flowchart LR
     subgraph host["Workstation (Docker)"]
-        UI["Browser UI: Home + Labelling<br/>backend/static (vanilla JS)"] -- "fetch JSON / Range GET" --> API["FastAPI + uvicorn<br/>backend/"]
+        UI["Browser UI: Home + Labelling<br/>frontend/ (vanilla JS)"] -- "fetch JSON / Range GET" --> API["FastAPI + uvicorn<br/>backend/"]
         API -- "jobs: queue, cancel, read" --> DB[("SQLite (WAL)<br/>data/ricardovsky.db")]
         API -- "upload, scan + probe (OpenCV headless)<br/>stream bytes" --> FILES["data/*.mp4|webm|mov"]
     end
@@ -21,7 +21,7 @@ flowchart LR
     end
 ```
 
-**Runtime:** `compose.yaml` runs one container, `ricardovsky-web`, on `127.0.0.1:8000`, with `./data` bind-mounted to `/srv/data`. The image (`python:3.12-slim`, non-root uid 1000, `HEALTHCHECK` on `/api/health`) has no torch. `compose.dev.yaml` adds read-only `./app` and `./shared` mounts and `uvicorn --reload` for `make dev`. The **worker** is not in a container: Docker here has no GPU runtime, so `make worker` runs `python -m worker` in the host `.venv`, in the foreground, beside `make deploy` ([TLD-0007](tld/0007-video-pipeline-runs.md)). Both processes open the same SQLite file through the bind mount (same kernel, same uid 1000), so WAL locking works between them.
+**Runtime:** `compose.yaml` runs one container, `ricardovsky-web`, on `127.0.0.1:8000`, with `./data` bind-mounted to `/srv/data`. The image (`python:3.12-slim`, non-root uid 1000, `HEALTHCHECK` on `/api/health`) has no torch. `compose.dev.yaml` adds read-only `./backend`, `./shared` and `./frontend` mounts and `uvicorn --reload` for `make dev`. The **worker** is not in a container: Docker here has no GPU runtime, so `make worker` runs `python -m worker` in the host `.venv`, in the foreground, beside `make deploy` ([TLD-0007](tld/0007-video-pipeline-runs.md)). Both processes open the same SQLite file through the bind mount (same kernel, same uid 1000), so WAL locking works between them.
 
 ## Module map
 
@@ -34,9 +34,9 @@ flowchart LR
 | `shared/db.py` | `connect()` (foreign keys on, WAL, 5 s busy timeout), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version`; stdlib only, so the worker imports it too |
 | `shared/files.py` | the `data/` root (`RICARDOVSKY_DATA`) and layout: `video_path()`, `pose_path()` (`poses/<filename>.json`), the heartbeat file; `write_atomic()` (`.part` + `os.replace`); stdlib only |
 | `shared/schema.sql`, `shared/schema-2-jobs.sql` | migration steps 1 (players, videos, strokes) and 2 (jobs): tables, `CHECK` constraints, indexes |
-| `backend/static/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, 1 GB checked first), video table with a Pose column and a "Label" link per video |
-| `backend/static/label.html`, `label.js` | Labelling page: video switcher, player with frame stepping and timeline, skeleton overlay, stroke labelling, details form, Pipeline panel (Run / Cancel / progress, polls only while a job is active) |
-| `backend/static/common.js`, `style.css` | shared by both pages: health check, `api()` fetch helper, stroke types, date format; one stylesheet |
+| `frontend/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, 1 GB checked first), video table with a Pose column and a "Label" link per video |
+| `frontend/label.html`, `label.js` | Labelling page: video switcher, player with frame stepping and timeline, skeleton overlay, stroke labelling, details form, Pipeline panel (Run / Cancel / progress, polls only while a job is active) |
+| `frontend/common.js`, `style.css` | shared by both pages: health check, `api()` fetch helper, stroke types, date format; one stylesheet |
 | `track.py` | pose detection + tracking, near-player stitching, smoothing, keypoints JSON (contract v1); `run()` is the one pose run, called by its CLI (`make pose`) and by the worker; optional overlay render |
 | `worker/__main__.py` | pipeline worker (`python -m worker`): claims queued jobs, runs the step, writes progress and the result, honours Cancel, recovers after a crash |
 | `tests/test_api.py` / `test_pose.py` / `test_worker.py` | API tests on a temporary `data/` / stitching, smoothing and JSON contract on synthetic tracks / the worker's claim, recovery, cancel and atomic write with fake steps (no GPU) |
@@ -249,7 +249,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 
 - `data/` holds the videos and `ricardovsky.db`. It is **local only**: gitignored, excluded from the Docker build context, and bind-mounted into the container, so it survives rebuilds. The footage is copyrighted and is never committed, pushed, or baked into an image.
 - Pose files live in `data/poses/`, so they share its rules. Model weights (`*.pt`) and ad-hoc tracking outputs (`out*.json`, `*.mp4`) are gitignored too.
-- The image contains only `backend/` and `shared/`. CI builds it from a clean checkout.
+- The image contains only `backend/`, `shared/` and `frontend/`. CI builds it from a clean checkout.
 
 ## Design decisions
 

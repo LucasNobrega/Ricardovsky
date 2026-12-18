@@ -10,7 +10,7 @@ deploy: ## build and start the web app, wait until healthy
 	docker compose up -d --build --wait
 	@curl -fsS $(URL)/api/health && echo "  -> $(URL)"
 
-dev: ## like deploy, but backend/ and shared/ are bind-mounted and uvicorn reloads on every edit
+dev: ## like deploy, but backend/, shared/ and frontend/ are bind-mounted and uvicorn reloads on every edit
 	mkdir -p data
 	docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait
 	@curl -fsS $(URL)/api/health && echo "  -> $(URL) (live reload)"
