@@ -1,6 +1,6 @@
 # TLD-0013: Managed worker (started by deploy, location in the settings)
 
-**Status:** Approved · **Date:** 2026-12-18 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-18 · **PR:** #16
 
 ## Goal
 
@@ -101,7 +101,7 @@ The local worker could use the same API, so there would be one code path, and `d
 
 - [x] A: `[worker]` settings + check, unit text, `python -m worker service`, tests.
 - [x] B: Makefile (`deploy`, `down`, `status`, `worker-logs`), the offline hint, the lock message.
-- [ ] C: docs, senior-engineer review, PR.
+- [x] C: docs, senior-engineer review, PR.
 
 ## Skills
 
