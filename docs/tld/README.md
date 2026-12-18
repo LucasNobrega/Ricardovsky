@@ -8,3 +8,4 @@
 | [0004](0004-stroke-labeling.md) | Stroke labelling | Implemented | [#6](https://github.com/LucasNobrega/Ricardovsky/pull/6) |
 | [0005](0005-home-and-labelling-pages.md) | Home page and Labelling page | Implemented | [#7](https://github.com/LucasNobrega/Ricardovsky/pull/7) |
 | [0006](0006-body-skeleton-overlay.md) | Body skeleton overlay | Approved | — |
+| [0007](0007-video-pipeline-runs.md) | Video upload and pipeline runs | Draft | — |
