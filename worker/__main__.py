@@ -4,6 +4,7 @@ usage: make worker   (python -m worker [--model yolo26m-pose.pt]; RICARDOVSKY_DA
        Pose settings: [pose] in ricardovsky.toml (TLD-0008), read once at start; a bad value stops the worker.
        make pose     (python -m worker pose VIDEO [-o OUT] [--render MP4] [--model ...]: one run, no DB, no queue)
        make eval-strokes (python -m worker eval-strokes [-o REPORT.md]: stroke spotting vs the labels, DB read-only)
+       make deploy   (python -m worker service: installs and restarts the worker as a systemd user service, TLD-0013)
 
 The app (in Docker, no torch) and this process (host .venv) share data/ricardovsky.db through the bind mount.
 The app queues and cancels; the worker claims, reports progress, and finishes. It never migrates the DB:
@@ -16,6 +17,7 @@ import json
 import os
 import signal
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -164,7 +166,8 @@ def lock():
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         f.close()
-        sys.exit(f"another worker is already running on {files.DATA}")
+        sys.exit(f"another worker is already running on {files.DATA}"
+                 f" (the service? systemctl --user stop {SERVICE})")
     return f
 
 
@@ -234,6 +237,45 @@ def eval_strokes(args):
         files.write_atomic(Path(a.out), report)
 
 
+SERVICE = "ricardovsky-worker"  # the systemd user unit make deploy installs (TLD-0013)
+
+
+def unit(checkout, python, data, config=None):
+    """The unit file: this checkout's worker in the host .venv, on the absolute data dir, restarted after a crash."""
+    def q(s):  # one quoted systemd word: "%" is a specifier, backslash and quote are escapes
+        return '"' + str(s).replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"') + '"'
+    env = ["PYTHONUNBUFFERED=1", f"RICARDOVSKY_DATA={Path(data).resolve()}"] + ([f"RICARDOVSKY_CONFIG={Path(config).resolve()}"] if config else [])
+    return "\n".join([
+        "# Written by make deploy (python -m worker service, TLD-0013); rewritten on every deploy.",
+        "[Unit]", "Description=Ricardovsky worker",
+        "[Service]", f"WorkingDirectory={str(Path(checkout).resolve()).replace('%', '%%')}", *(f"Environment={q(e)}" for e in env),
+        f"ExecStart={q(python)} -m worker", "Restart=on-failure", "RestartSec=5",
+        "[Install]", "WantedBy=default.target", ""])
+
+
+def service():
+    """python -m worker service: install the unit (if changed) and restart the worker, so new code and settings load."""
+    try:
+        config.load()  # a bad setting stops the deploy here; [worker] host can only be "local" until phase 2
+    except ValueError as e:
+        sys.exit(f"worker: {e}")
+    path = Path.home() / ".config/systemd/user" / f"{SERVICE}.service"
+    text = unit(Path(__file__).parent.parent, sys.executable, files.DATA, os.environ.get("RICARDOVSKY_CONFIG"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.is_file() or path.read_text() != text:
+        path.write_text(text)
+    for cmd in (["daemon-reload"], ["enable", SERVICE], ["restart", SERVICE]):
+        try:
+            subprocess.run(["systemctl", "--user", *cmd], check=True)
+        except (OSError, subprocess.CalledProcessError) as e:  # no systemd, or no user session (e.g. over plain SSH)
+            sys.exit(f"worker: systemctl --user {' '.join(cmd)} failed ({e}); run make worker by hand instead")
+    print(f"worker: {SERVICE} restarted on {files.DATA.resolve()} (logs: make worker-logs)")
+    linger = subprocess.run(["loginctl", "show-user", os.environ.get("USER", ""), "-p", "Linger", "--value"],
+                            check=False, capture_output=True, text=True).stdout.strip()  # no answer: print the hint
+    if linger != "yes":
+        print("worker: it starts when you log in; to start it at boot like the app, run once: sudo loginctl enable-linger $USER")
+
+
 def settings():
     try:
         return config.pose_params(config.load(), PoseParams)
@@ -247,6 +289,8 @@ def main():
         return pose_once(sys.argv[2:])
     if sys.argv[1:2] == ["eval-strokes"]:
         return eval_strokes(sys.argv[2:])
+    if sys.argv[1:2] == ["service"]:
+        return service()
     p = argparse.ArgumentParser(prog="python -m worker", description=__doc__.split("\n")[0],
                                 epilog="python -m worker pose -h: one run on a file, no DB")
     p.add_argument("--model", help="pose weights (default: [pose] model)")

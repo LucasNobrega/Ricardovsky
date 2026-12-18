@@ -11,7 +11,7 @@ Architecture: [docs/architecture.md](docs/architecture.md).
 | `frontend/` | the two pages (vanilla JS, no build step) | the browser |
 | `backend/` | FastAPI app and its API | Docker image (`make deploy`), `.venv-app` |
 | `shared/` | SQLite access and the `data/` layout, stdlib only | both |
-| `worker/` | runs the queued jobs (`make worker`) or one file (`make pose`) | host `.venv`, GPU |
+| `worker/` | runs the queued jobs (a systemd user service `make deploy` starts) or one file (`make pose`) | host `.venv`, GPU |
 | `engines/pose/` | pose detection, near-player stitching, smoothing, keypoints JSON | host `.venv`, GPU |
 | `tests/` | `python -m tests.<name>` from the repo root (`make test`) | both |
 
@@ -27,7 +27,9 @@ python3 -m venv .venv
 ## Usage
 
 ```bash
-make worker                                      # runs the pose jobs queued from the web app (Pipeline panel), until Ctrl-C
+make deploy                                      # the web app, then the worker as a systemd user service on this PC
+make worker-logs                                 # follow the worker's log
+make worker                                      # the worker in the foreground, for debugging (stop the service first)
 make pose VIDEO=data/match.mp4                   # -> data/poses/match.mp4.json (near player's keypoints)
 make eval-strokes                                # stroke spotting (TLD-0010) vs your labels: a markdown report
 .venv/bin/python -m worker pose match.mp4 -o out.json --render out.mp4   # same, plus a video with the skeleton burned in
@@ -35,7 +37,7 @@ make eval-strokes                                # stroke spotting (TLD-0010) vs
 .venv/bin/python -m tests.test_worker           # worker: claim, cancel, crash recovery, atomic write (no GPU)
 ```
 
-`make worker` is the browser's way to run pose: it runs in the host `.venv` (the app container has no torch and Docker here has no GPU), beside `make deploy`, and both share `data/ricardovsky.db`. Start the app once first, since the app migrates the DB. Only one worker runs per `data/`; Ctrl-C marks the running job failed, and so does a crash, found at the next start ([TLD-0007](docs/tld/0007-video-pipeline-runs.md)).
+The worker runs the jobs queued from the Pipeline panel (body pose, strokes). It runs in the host `.venv` (the app container has no torch and Docker here has no GPU) and shares `data/ricardovsky.db` with the app. `make deploy` starts the app, which migrates the DB, then installs and restarts the worker as the systemd user service `ricardovsky-worker`: it restarts after a crash, and `make down` stops it. A deploy restarts it, so a job running at that moment fails and needs a Retry. Where it runs is `[worker] host` in `ricardovsky.toml`; only `"local"` (this PC) for now ([TLD-0013](docs/tld/0013-managed-worker.md)). A user service starts at login; to start it at boot like the app, run once `sudo loginctl enable-linger $USER`. Only one worker runs per `data/`, so stop the service (`systemctl --user stop ricardovsky-worker`) before `make worker` ([TLD-0007](docs/tld/0007-video-pipeline-runs.md)).
 
 The JSON format and the near-player rule are described in [docs/architecture.md](docs/architecture.md#pipeline). In the rendered video, blue is the player's left side, orange the right side, and the green dots are the raw detections before smoothing.
 

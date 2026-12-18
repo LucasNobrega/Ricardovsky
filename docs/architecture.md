@@ -9,7 +9,7 @@ flowchart LR
         API -- "jobs: queue, cancel, read" --> DB[("SQLite (WAL)<br/>data/ricardovsky.db")]
         API -- "upload, scan + probe (OpenCV headless)<br/>stream bytes" --> FILES["data/*.mp4|webm|mov"]
     end
-    subgraph gpu["Host .venv, GPU (make worker / make pose)"]
+    subgraph gpu["Host .venv, GPU (systemd user service ricardovsky-worker / make pose)"]
         WK["worker/<br/>claim, progress, finish"] --> RUN["engines/pose<br/>pipeline.run()"]
         IN["data/clip.mp4"] --> RUN
         RUN --> POSE["YOLO pose<br/>yolo26m-pose.pt"] --> TRACK["BoT-SORT +<br/>near-player stitching"] --> SMOOTH["gap fill +<br/>Savitzky-Golay"] --> OUT["data/poses/clip.mp4.json<br/>(out.mp4 with --render)"]
@@ -21,7 +21,7 @@ flowchart LR
     end
 ```
 
-**Runtime:** `compose.yaml` runs one container, `ricardovsky-web`, on `127.0.0.1:8000`, with `./data` bind-mounted to `/srv/data`. The image (`python:3.12-slim`, non-root uid 1000, `HEALTHCHECK` on `/api/health`) has no torch. `compose.dev.yaml` adds read-only `./backend`, `./shared` and `./frontend` mounts and `uvicorn --reload` for `make dev`. The **worker** is not in a container: Docker here has no GPU runtime, so `make worker` runs `python -m worker` in the host `.venv`, in the foreground, beside `make deploy` ([TLD-0007](tld/0007-video-pipeline-runs.md)). Both processes open the same SQLite file through the bind mount (same kernel, same uid 1000), so WAL locking works between them.
+**Runtime:** `compose.yaml` runs one container, `ricardovsky-web`, on `127.0.0.1:8000`, with `./data` bind-mounted to `/srv/data`. The image (`python:3.12-slim`, non-root uid 1000, `HEALTHCHECK` on `/api/health`) has no torch. `compose.dev.yaml` adds read-only `./backend`, `./shared` and `./frontend` mounts and `uvicorn --reload` for `make dev`. The **worker** is not in a container: Docker here has no GPU runtime, so it runs `python -m worker` in the host `.venv` ([TLD-0007](tld/0007-video-pipeline-runs.md)). `make deploy` (and `make dev`) start it after the app is healthy, as the systemd user service `ricardovsky-worker` ([TLD-0013](tld/0013-managed-worker.md)): `python -m worker service` writes `~/.config/systemd/user/ricardovsky-worker.service` (this checkout, the `.venv` interpreter, the absolute data dir, `Restart=on-failure`) and restarts it, so new code and settings load. `make down` stops it, `make status` shows it, `make worker-logs` follows its journal; `make worker` still runs it in the foreground for debugging. `[worker] host` says where it runs; only `"local"` until phase 2 (another machine, through the API and an SSH tunnel). Both processes open the same SQLite file through the bind mount (same kernel, same uid 1000), so WAL locking works between them.
 
 ## Layout and dependency rules
 
@@ -56,7 +56,7 @@ flowchart LR
 | Environment | Installs | Runs | Imports |
 |---|---|---|---|
 | App image (`Dockerfile`), `.venv-app` | `backend/requirements.txt` | uvicorn `backend.main:app`; `tests/test_api.py` | `backend/`, `shared/`; serves `frontend/` |
-| Host `.venv` (torch cu126, GPU) | `engines/requirements.txt` + torch | `make worker`, `make pose`; `tests/test_pose.py`, `tests/test_worker.py` | `worker/`, `engines/`, `shared/` |
+| Host `.venv` (torch cu126, GPU) | `engines/requirements.txt` + torch | the worker service (`make deploy`), `make worker`, `make pose`; `tests/test_pose.py`, `tests/test_worker.py` | `worker/`, `engines/`, `shared/` |
 
 The two environments exist because `ultralytics` pulls `opencv-python` and the app pins `opencv-python-headless`, and both own `cv2/`. No `pyproject.toml`: everything runs from the repo root, so imports resolve with no install step.
 
@@ -78,7 +78,7 @@ The two environments exist because `ultralytics` pulls `opencv-python` and the a
 | `shared/files.py` | the `data/` root (`RICARDOVSKY_DATA`) and layout: `video_path()`, `pose_path()` (`poses/<filename>.json`), the heartbeat file; `write_atomic()` (`.part` + `os.replace`); stdlib only |
 | `shared/config.py` | settings ([TLD-0008](tld/0008-application-configuration.md)): code defaults < `ricardovsky.toml` < `RICARDOVSKY_<SECTION>_<KEY>`, checked, read once per process (`load()`); `[pose]` passes through to the engine's `PoseParams`; stdlib only |
 | `shared/schema.sql`, `schema-2-jobs.sql`, `schema-3-stroke-types.sql`, `schema-4-stroke-sets.sql` | migration steps 1 (players, videos, strokes), 2 (jobs), 3 (stroke types for TLD-0010: the slices and `unknown`, a table rebuild) and 4 (stroke sets for TLD-0012: each video's strokes move into a `Manual` set, `strokes` and `jobs` rebuilt): tables, `CHECK` constraints, indexes |
-| `worker/__main__.py` | pipeline worker (`python -m worker`; `python -m worker pose VIDEO` runs the engine once on a file, no DB): claims queued jobs, runs the step (`pose`, or `strokes`: stage 1 spotting saved as a new auto stroke set), writes progress and the result, honours Cancel, recovers after a crash |
+| `worker/__main__.py` | pipeline worker (`python -m worker`; `python -m worker pose VIDEO` runs the engine once on a file, no DB; `python -m worker service` installs and restarts it as the systemd user service, TLD-0013): claims queued jobs, runs the step (`pose`, or `strokes`: stage 1 spotting saved as a new auto stroke set), writes progress and the result, honours Cancel, recovers after a crash |
 | `engines/pose/params.py` | `PoseParams`: the pose run's settings, defaults and range checks (stdlib only) |
 | `engines/pose/pipeline.py` | `run(video, params, progress)`: detect → stitch → smooth → contract, and the `params` record; the one pose run, called by the worker's job loop and its one-shot CLI (`make pose`). No DB, no `data/` layout |
 | `engines/strokes/detect.py`, `evaluate.py` | stroke spotting, stage 1 ([TLD-0010](tld/0010-automatic-stroke-classification.md)): contacts at wrist-speed peaks, rules for the class, start (split step or toss) and end (follow-through); scoring against the labels (one-to-one contact matching, per-class F1, confusion matrix, start/end error) into a markdown report. `make eval-strokes` (`python -m worker eval-strokes`) reads the labels read-only: per video, the best stroke set if it is manual, else the newest manual one; a video with no manual set is skipped |
@@ -96,10 +96,10 @@ The two environments exist because `ultralytics` pulls `opencv-python` and the a
 
 ## Pipeline
 
-Pose extraction runs on the host, in `.venv` (torch CUDA 12.6 build, GPU), never in the app container ([TLD-0006](tld/0006-body-skeleton-overlay.md)). It starts from the browser (Run on the Pipeline panel, with `make worker` running) or by hand; both call `engines/pose/pipeline.run()` with the same defaults and write the same file:
+Pose extraction runs on the host, in `.venv` (torch CUDA 12.6 build, GPU), never in the app container ([TLD-0006](tld/0006-body-skeleton-overlay.md)). It starts from the browser (Run on the Pipeline panel; the worker service runs the job) or by hand; both call `engines/pose/pipeline.run()` with the same defaults and write the same file:
 
 ```bash
-make worker                     # runs the jobs queued from the web app, until Ctrl-C
+make deploy                     # the app, then the worker service that runs the jobs queued from the web app
 make pose VIDEO=data/clip.mp4   # -> data/poses/clip.mp4.json; prints frame count, id switches, coverage per joint
 ```
 

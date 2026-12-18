@@ -193,6 +193,18 @@ def test_bad_pose_setting_stops_the_worker():
     assert worker.settings() == worker.PoseParams()
 
 
+def test_service_unit():
+    """TLD-0013: the systemd unit make deploy installs: absolute paths, quoted where systemd parses quotes, % escaped."""
+    text = worker.unit("/home/u/my repo", "/home/u/my repo/.venv/bin/python", "/srv/da%ta", "/home/u/cfg.toml")
+    lines = text.splitlines()
+    for line in ["WorkingDirectory=/home/u/my repo", 'Environment="RICARDOVSKY_DATA=/srv/da%%ta"',
+                 'Environment="RICARDOVSKY_CONFIG=/home/u/cfg.toml"', 'ExecStart="/home/u/my repo/.venv/bin/python" -m worker',
+                 'Environment="PYTHONUNBUFFERED=1"', "Restart=on-failure", "WantedBy=default.target"]:
+        assert line in lines, (line, text)
+    assert f"RICARDOVSKY_DATA={Path('data').resolve()}" in worker.unit("/c", "/c/py", "data")  # relative data dir made absolute
+    assert "RICARDOVSKY_CONFIG" not in worker.unit("/c", "/c/py", "data")
+
+
 def test_single_worker():
     held = worker.lock()
     try:

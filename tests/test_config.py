@@ -29,6 +29,7 @@ def fails(text="", env=None, path=None):
 def test_layers():
     cfg = config.read(TMP / "missing.toml", {})  # no file: every default
     assert cfg["upload"] == config.DEFAULTS["upload"] and cfg["ui"] == config.DEFAULTS["ui"] and cfg["pose"] == {}
+    assert cfg["worker"] == {"host": "local"}  # TLD-0013: the worker runs on this PC unless told otherwise
     assert config.pose_params(cfg, PoseParams) == PoseParams()
 
     path = toml("[upload]\nmax_mb = 10\n[ui]\nlayers = { raw_points = true }\n[pose]\nconf = 0.3\n")
@@ -57,6 +58,8 @@ def test_errors():
     assert fails("[pose]\npolyorder = 2.0\n").endswith("pose.polyorder = 2.0: expected int")
     assert fails(env={"RICARDOVSKY_POSE_CONF": "0"}, path=TMP / "missing.toml") == \
         "RICARDOVSKY_POSE_CONF: pose.conf = 0: expected 0 < conf <= 1"
+    assert fails('[worker]\nhost = "gpu@box"\n').endswith(
+        """worker.host = 'gpu@box': expected "local" (another machine comes with TLD-0013 phase 2)""")
     assert fails("[upload\n").startswith(f"{TMP}/ricardovsky.toml: ")  # not TOML
 
 
@@ -65,6 +68,7 @@ def test_example_names_every_setting():
     cfg = config.read(EXAMPLE, {})
     example = tomllib.loads(EXAMPLE.read_text())
     assert example["upload"] == config.DEFAULTS["upload"] and example["ui"] == config.DEFAULTS["ui"]
+    assert example["worker"] == config.DEFAULTS["worker"]
     assert config.pose_params(cfg, PoseParams) == PoseParams()
     assert set(example["pose"]) == {f.name for f in fields(PoseParams)}
 

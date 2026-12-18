@@ -10,6 +10,7 @@ DEFAULTS = {
     "ui": {"contact_show_s": 0.2, "playback_rates": [0.25, 0.5, 1],
            "layers": {"overlay": True, "skeleton": True, "raw_points": False}, "skeleton_scale": 1.0},
     "pose": {},
+    "worker": {"host": "local"},
 }
 RULES = {  # setting -> (check, what was expected)
     "upload.max_mb": (lambda v: v > 0, "> 0"),
@@ -19,6 +20,7 @@ RULES = {  # setting -> (check, what was expected)
     "ui.playback_rates": (lambda v: v and all(type(r) in (int, float) and r > 0 for r in v),
                           "a non-empty list of positive numbers"),
     "ui.skeleton_scale": (lambda v: v > 0, "> 0"),
+    "worker.host": (lambda v: v == "local", '"local" (another machine comes with TLD-0013 phase 2)'),
 }
 
 

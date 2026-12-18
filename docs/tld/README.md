@@ -14,3 +14,4 @@
 | [0010](0010-automatic-stroke-classification.md) | Automatic stroke detection and classification (evaluation) | Implemented | [#13](https://github.com/LucasNobrega/Ricardovsky/pull/13) |
 | [0011](0011-ball-and-racket-tracking.md) | Ball and racket tracking | Draft | — |
 | [0012](0012-stroke-sets.md) | Stroke sets (several per video) | Implemented | [#14](https://github.com/LucasNobrega/Ricardovsky/pull/14) |
+| [0013](0013-managed-worker.md) | Managed worker (started by deploy, location in the settings) | Implemented (phase 1) | [#16](https://github.com/LucasNobrega/Ricardovsky/pull/16) |
