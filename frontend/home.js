@@ -1,5 +1,5 @@
 // Home page (TLD-0005): totals and the video library.
-import { $, api, detail, dmy, say, TYPES } from "./common.js";
+import { $, api, CONFIG, detail, dmy, say, TYPES } from "./common.js";
 
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -60,14 +60,16 @@ async function loadHome() {
 }
 
 // --- upload (TLD-0007): raw PUT body, so the byte progress is real; the server probes it like a file dropped in data/ ---
-const MAX_UPLOAD = 1024 ** 3; // 1 GB, the server's limit (configurable in TLD-0008)
+const { max_mb: MAX_MB, extensions } = CONFIG.upload; // the server's limits, [upload] in ricardovsky.toml
+$("upload").accept = extensions.join(",");
+$("upload-hint").textContent = `${extensions.map((e) => e.slice(1).toUpperCase()).join(", ")}, up to ${MAX_MB} MB.`;
 $("upload-btn").onclick = () => $("upload").click();
 $("upload").onchange = (e) => {
   const file = e.target.files[0];
   e.target.value = ""; // picking the same file again still fires change
   if (!file) return;
-  if (file.size > MAX_UPLOAD) {
-    return say($("upload-msg"), `Not uploaded: ${file.name} is ${(file.size / 1024 ** 3).toFixed(1)} GB; the limit is 1 GB.`, true);
+  if (file.size > MAX_MB * 1024 ** 2) {
+    return say($("upload-msg"), `Not uploaded: ${file.name} is ${Math.ceil(file.size / 1024 ** 2)} MB; the limit is ${MAX_MB} MB.`, true);
   }
   const bar = $("upload-progress"), pct = $("upload-pct"), btn = $("upload-btn");
   const done = (msg) => { bar.hidden = pct.hidden = true; btn.disabled = false; say($("upload-msg"), msg, true); };

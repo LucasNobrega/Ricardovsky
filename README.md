@@ -50,10 +50,12 @@ make logs      # follow logs
 make restart   # down + deploy
 make down      # stop
 make venv-app  # once: .venv-app for the web app tests (opencv-python-headless clashes with .venv)
-make test      # ruff + tests/test_api.py, test_pose.py, test_worker.py, as CI does
+make test      # ruff + tests/test_api.py, test_config.py, test_pose.py, test_worker.py, as CI does
 ```
 
-Open http://localhost:8000: **Upload video** on Home adds a file to `data/` (`.mp4`, `.webm` or `.mov`, up to 1 GB). **Home** lists the videos with their labelling progress and stroke totals; **Label** on a row opens the **Labelling** page (`/label?video=<id>`), where a menu in the nav bar switches video ([TLD-0003](docs/tld/0003-video-library-player.md), [TLD-0004](docs/tld/0004-stroke-labeling.md), [TLD-0005](docs/tld/0005-home-and-labelling-pages.md)). Label strokes in the panel beside the video: pause, step with `,` / `.`, press `Q` at the start, `W` at contact, `E` at the end, a number `1`–`7` for the type, then `Enter`. All shortcuts are under "Keyboard shortcuts" on the page.
+Open http://localhost:8000: **Upload video** on Home adds a file to `data/` (`.mp4`, `.webm` or `.mov`, up to 1 GB by default). **Home** lists the videos with their labelling progress and stroke totals; **Label** on a row opens the **Labelling** page (`/label?video=<id>`), where a menu in the nav bar switches video ([TLD-0003](docs/tld/0003-video-library-player.md), [TLD-0004](docs/tld/0004-stroke-labeling.md), [TLD-0005](docs/tld/0005-home-and-labelling-pages.md)). Label strokes in the panel beside the video: pause, step with `,` / `.`, press `Q` at the start, `W` at contact, `E` at the end, a number `1`–`7` for the type, then `Enter`. All shortcuts are under "Keyboard shortcuts" on the page.
+
+**Settings** ([TLD-0008](docs/tld/0008-application-configuration.md)): copy `ricardovsky.example.toml` to `ricardovsky.toml` and keep the keys you change (upload limit, playback speeds, layer defaults, skeleton thickness, pose parameters). An env var overrides a key: `RICARDOVSKY_POSE_CONF=0.4`. The host port and data dir go in `.env` (see `.env.example`). Restart after a change: `make restart`, and the worker. A bad value stops the app or worker with a message naming the file or variable, the key and what was expected.
 
 ## CI/CD
 

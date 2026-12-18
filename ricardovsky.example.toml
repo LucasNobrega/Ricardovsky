@@ -1,0 +1,25 @@
+# Settings (TLD-0008). Copy to ricardovsky.toml (gitignored) and keep only what you change; every value here
+# is the default. Env vars override the file: RICARDOVSKY_<SECTION>_<KEY>, e.g. RICARDOVSKY_POSE_CONF=0.4.
+# Read once at start: restart the app (make restart) and the worker after a change.
+
+[upload]
+max_mb = 1024                            # largest upload, MB
+extensions = [".mp4", ".webm", ".mov"]   # video files listed and accepted
+
+[ui]
+contact_show_s = 0.2                     # how long the contact badge stays on, seconds
+playback_rates = [0.25, 0.5, 1]          # the Labelling page's speeds
+layers = { overlay = true, skeleton = true, raw_points = false }  # first-visit defaults; the page then remembers
+skeleton_scale = 1.0                     # skeleton line and dot thickness
+
+[pose]
+model = "yolo26m-pose.pt"                # pose weights
+tracker = "botsort.yaml"                 # ultralytics tracker config
+conf = 0.5                               # min keypoint confidence to trust
+max_gap_s = 0.25                         # longest gap to fill, seconds
+window_s = 0.15                          # Savitzky-Golay smoothing window, seconds
+polyorder = 2                            # Savitzky-Golay polynomial order
+max_wait_s = 0.5                         # stitch: longest wait between two tracks of the player, seconds
+min_height = 0.5                         # stitch: a re-seed after a cut is at least this share of the first seed's height
+min_seed_s = 1.0                         # stitch: shortest track that can seed, seconds
+max_overlap_s = 0.5                      # stitch: longest overlap at a cross-fade, seconds

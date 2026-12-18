@@ -1,5 +1,5 @@
 // Skeleton (TLD-0006): data/poses/<file>.json from the pose engine, contract v1, drawn on the overlay canvas.
-import { $, say } from "./common.js";
+import { $, CONFIG, say } from "./common.js";
 import { current, shownFrame } from "./label.js";
 
 let pose = null; // the current video's pose file, or null
@@ -40,7 +40,7 @@ export function drawPose(f = shownFrame) {
   if (!pose) return;
   // source pixels -> canvas pixels, one factor per axis
   const sx = c.width / pose.width, sy = c.height / pose.height; // keypoints are in the decoder's pixels
-  const lw = Math.max(2 * devicePixelRatio, c.height / 180), pts = pose.smooth[f];
+  const lw = Math.max(2 * devicePixelRatio, c.height / 180) * CONFIG.ui.skeleton_scale, pts = pose.smooth[f];
   g.lineCap = "round";
   if (skel && pts) {
     for (const outline of [true, false]) { // a dark stroke under each line holds contrast on any court

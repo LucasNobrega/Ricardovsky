@@ -3,6 +3,7 @@ import os
 import sqlite3
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import cv2
@@ -10,12 +11,13 @@ import numpy as np
 
 DATA = Path(tempfile.mkdtemp()) / "data"  # missing on purpose: startup must create it
 os.environ["RICARDOVSKY_DATA"] = str(DATA)
+os.environ["RICARDOVSKY_CONFIG"] = str(DATA.parent / "none.toml")  # defaults, never the checkout's file
 
 from fastapi.testclient import TestClient
 
-from backend import jobs, videos
+from backend import jobs
 from backend.main import app
-from shared import db, files
+from shared import config, db, files
 
 
 def make_clip(path, fps=10, frames=20, size=(64, 48)):
@@ -36,6 +38,9 @@ def test_api():
         for page, marker in [("/", 'src="/static/home.js"'), ("/label", 'src="/static/label.js"')]:
             r = c.get(page)
             assert r.status_code == 200 and r.headers["content-type"].startswith("text/html") and marker in r.text, page
+
+        # the pages' settings (TLD-0008): exactly the allowlist, no paths or pose internals
+        assert c.get("/api/config").json() == {"ui": config.DEFAULTS["ui"], "upload": config.DEFAULTS["upload"]}
 
         # dropping a video in makes it appear with its metadata
         make_clip(DATA / "test-clip.mp4")
@@ -232,15 +237,37 @@ def check_upload(c):
     assert not (DATA / "notes.mp4").exists()
 
     # over the limit -> 413 and nothing left behind, whether Content-Length says so or the stream does
-    limit, videos.MAX_UPLOAD_BYTES = videos.MAX_UPLOAD_BYTES, 1000
-    try:
-        r = c.put("/api/videos/upload/big.mp4", content=b"x" * 1001)
-        assert r.status_code == 413 and "limit" in r.json()["detail"], r.text
-        r = c.put("/api/videos/upload/big.mp4", content=iter([b"x" * 600, b"x" * 600]))  # chunked, no length
+    with settings(RICARDOVSKY_UPLOAD_MAX_MB="1"):
+        mb = 1 << 20
+        r = c.put("/api/videos/upload/big.mp4", content=b"x" * (mb + 1))
+        assert r.status_code == 413 and r.json()["detail"] == "the upload limit is 1 MB", r.text
+        r = c.put("/api/videos/upload/big.mp4", content=iter([b"x" * mb, b"x"]))  # chunked, no length
         assert r.status_code == 413, r.text
-    finally:
-        videos.MAX_UPLOAD_BYTES = limit
     assert not (DATA / "big.mp4").exists() and leftovers() == []
+
+    # [upload] extensions: anything else is refused on upload and skipped by the scan
+    with settings(RICARDOVSKY_UPLOAD_EXTENSIONS='[".webm"]'):
+        r = c.put("/api/videos/upload/clip2.mp4", content=clip)
+        assert r.status_code == 422 and r.json()["detail"].endswith("ending in .webm"), r.text
+        (DATA / "fresh.mp4").write_bytes(clip)
+        assert "fresh.mp4" not in [v["filename"] for v in c.get("/api/videos").json()]
+    assert "fresh.mp4" in [v["filename"] for v in c.get("/api/videos").json()]
+    (DATA / "fresh.mp4").unlink()
+    with db.connect() as con:
+        con.execute("DELETE FROM videos WHERE filename = 'fresh.mp4'")
+
+
+@contextmanager
+def settings(**env):
+    """Env overrides for the settings, read afresh (the app caches them once per process)."""
+    os.environ.update(env)
+    config.load.cache_clear()
+    try:
+        yield
+    finally:
+        for k in env:
+            del os.environ[k]
+        config.load.cache_clear()
 
 
 def test_migrate_from_v1():

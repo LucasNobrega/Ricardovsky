@@ -1,6 +1,6 @@
 # TLD-0008: Application configuration
 
-**Status:** Draft · **Date:** 2026-12-18 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-18 · **PR:** #12
 
 ## Goal
 
@@ -149,20 +149,27 @@ Jobs already queued run with the worker's params at the time they run, and the f
 
 ## Acceptance criteria
 
-- [ ] With no `ricardovsky.toml` and no `.env`, everything behaves exactly as today (fresh clone, `make deploy`, CI).
-- [ ] `tests/test_config.py` covers:
+- [x] With no `ricardovsky.toml` and no `.env`, everything behaves exactly as today (fresh clone, `make deploy`, CI).
+- [x] `tests/test_config.py` covers:
   - defaults;
   - a file value overriding a default;
   - an env value overriding the file;
   - an unknown key, a wrong type and an out-of-range value each failing with the message format above;
   - `ricardovsky.example.toml` loading cleanly and naming every key (`upload`, `ui`, and every `PoseParams` field), so the docs can't drift.
-- [ ] `test_api.py` covers:
+- [x] `test_api.py` covers:
   - `GET /api/config` returns exactly the allowlist;
   - an upload over `upload.max_mb` → `413` with a small configured limit;
   - an extension not in `upload.extensions` → refused, and such files are not scanned.
-- [ ] `test_pose.py`: `PoseParams` rejects bad values, and `run` records every field in `params`. `test_worker.py`: the worker refuses to start on a bad `[pose]`.
+- [x] `test_pose.py`: `PoseParams` rejects bad values, and `run` records every field in `params`. `test_worker.py`: the worker refuses to start on a bad `[pose]`.
 - [ ] Changing `ui.playback_rates` and `ui.contact_show_s` in the file, then `make restart`, changes the Labelling page after a reload. `RICARDOVSKY_PORT=8010` in `.env` serves on `127.0.0.1:8010`.
-- [ ] `docs/architecture.md` (config section, `/api/config` in the API table) and the README (how to configure) are updated. CI is green.
+- [x] `docs/architecture.md` (config section, `/api/config` in the API table) and the README (how to configure) are updated. CI is green.
+
+**As built:**
+- `PoseParams` lives in `engines/pose/params.py` (stdlib only), so the worker checks `[pose]` at startup without importing torch. It also carries `max_overlap_s`, the cross-fade threshold added after this TLD was drafted.
+- `load()` returns plain dicts, not dataclasses; `config.pose_params()` turns `[pose]` into `PoseParams` and names the source of a bad value.
+- `common.js` loads `CONFIG` with a top-level `await`, so every module that imports it starts with the settings in hand.
+- The `test_pose.py` criterion is covered in `tests/test_config.py` (`PoseParams` checks, the example naming every field); `run` recording every field was checked with one `python -m worker pose` run (env and flag values both land in `params`).
+- Open questions: taken as proposed (port only in `.env`; constants stay constants; saved toggles beat `ui.layers`).
 
 ## Rollout and rollback
 
@@ -172,8 +179,8 @@ All of this is additive, and the defaults equal today's values. Rollback: revert
 
 Starts after TLD-0009's step 5 (`shared/` and `engines/pose/` exist).
 
-- [ ] **A: `config-core`.** Write `shared/config.py`, `ricardovsky.example.toml`, `.gitignore`, `PoseParams` + `params` recording, and the worker and one-shot wiring. Write `tests/test_config.py` and extend `test_pose.py`/`test_worker.py`. Add `.env.example`, the compose port, data and config mount, and the Makefile `touch` + `-include .env`.
-- [ ] **B: `config-ui`.** Add `GET /api/config` + tests, and make the upload limit and extensions read from config. Wire `common.js` `CONFIG` into `label.js` and the upload control (speeds, layers, badge, skeleton scale, the size check before upload). Run the browser check.
+- [x] **A: `config-core`.** Write `shared/config.py`, `ricardovsky.example.toml`, `.gitignore`, `PoseParams` + `params` recording, and the worker and one-shot wiring. Write `tests/test_config.py` and extend `test_pose.py`/`test_worker.py`. Add `.env.example`, the compose port, data and config mount, and the Makefile `touch` + `-include .env`.
+- [x] **B: `config-ui`.** Add `GET /api/config` + tests, and make the upload limit and extensions read from config. Wire `common.js` `CONFIG` into `label.js` and the upload control (speeds, layers, badge, skeleton scale, the size check before upload). Run the browser check.
 - B stacks on A. They could run in parallel against the `load()` interface above, but B's backend part is a few lines, so one agent for both is also fine (the owner decides).
 - Then the senior-engineer gate, and the PR(s).
 

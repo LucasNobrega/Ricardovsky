@@ -1,6 +1,7 @@
 """Pipeline worker (TLD-0007): runs the jobs the web app queues, one at a time, on the host GPU.
 
 usage: make worker   (python -m worker [--model yolo26m-pose.pt]; RICARDOVSKY_DATA like the app, default data/)
+       Pose settings: [pose] in ricardovsky.toml (TLD-0008), read once at start; a bad value stops the worker.
        make pose     (python -m worker pose VIDEO [-o OUT] [--render MP4] [--model ...]: one run, no DB, no queue)
 
 The app (in Docker, no torch) and this process (host .venv) share data/ricardovsky.db through the bind mount.
@@ -18,17 +19,19 @@ import sys
 import threading
 import time
 import traceback
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
-from shared import db, files
+from engines.pose.params import PoseParams
+from shared import config, db, files
 
 NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 SCHEMA_VERSION = 2  # the jobs table
 PROGRESS_EVERY_S = 1.0
 HEARTBEAT_EVERY_S = 2.0
-MODEL = "yolo26m-pose.pt"  # same default as make pose; --model overrides
+PARAMS = PoseParams()  # main() and pose_once() set it from ricardovsky.toml (+ flags)
 
 
 class Cancelled(Exception):
@@ -85,7 +88,7 @@ def pose(filename, progress):
     # torch + ultralytics: only a real run needs them, so tests/test_worker.py runs without
     from engines.pose import pipeline
 
-    doc, raw, _, _ = pipeline.run(str(video), MODEL, progress=progress)  # make pose's defaults: same file
+    doc, raw, _, _ = pipeline.run(str(video), PARAMS, progress=progress)  # same settings as make pose: same file
     out = files.pose_path(filename)
     out.parent.mkdir(exist_ok=True)
     files.write_atomic(out, json.dumps(doc), lambda: progress(1.0))  # last chance to cancel: the previous file stays
@@ -144,17 +147,19 @@ def pose_once(args):
     p.add_argument("video")
     p.add_argument("-o", "--out", default="out.json", help="keypoints JSON path")
     p.add_argument("--render", metavar="MP4", help="also write a video with the skeleton burned in")
-    p.add_argument("--model", default=MODEL)
-    p.add_argument("--conf", type=float, default=0.5, help="min keypoint confidence to trust")
-    p.add_argument("--max-gap", type=float, default=0.25, help="longest gap to fill, seconds")
-    p.add_argument("--window", type=float, default=0.15, help="smoothing window, seconds")
+    p.add_argument("--model", help="pose weights (default: [pose] model)")
+    p.add_argument("--conf", type=float, help="min keypoint confidence to trust (default: [pose] conf)")
+    p.add_argument("--max-gap", type=float, dest="max_gap_s", help="longest gap to fill, seconds")
+    p.add_argument("--window", type=float, dest="window_s", help="smoothing window, seconds")
     a = p.parse_args(args)
+    flags = {k: getattr(a, k) for k in ("model", "conf", "max_gap_s", "window_s") if getattr(a, k) is not None}
+    params = replace(settings(), **flags)  # a flag beats the file; PoseParams checks it again
     from engines.pose import pipeline, render
 
-    doc, raw, sm, meta_frames = pipeline.run(a.video, a.model, a.conf, a.max_gap, a.window)
+    doc, raw, sm, meta_frames = pipeline.run(a.video, params)
     files.write_atomic(Path(a.out), json.dumps(doc))
     if a.render:
-        render.render(a.video, a.render, raw, sm, a.conf)
+        render.render(a.video, a.render, raw, sm, params.conf)
 
     fps, switches = doc["fps"], doc["id_switches"]
     print(f"{len(raw)} frames decoded ({meta_frames} in metadata), {fps:.3f} fps, "
@@ -166,14 +171,24 @@ def pose_once(args):
     print("coverage per joint:", ", ".join(f"{n} {c:.0%}" for n, c in zip(doc["keypoints"], found)))
 
 
+def settings():
+    try:
+        return config.pose_params(config.load(), PoseParams)
+    except ValueError as e:
+        sys.exit(f"worker: {e}")
+
+
 def main():
-    global MODEL
+    global PARAMS
     if sys.argv[1:2] == ["pose"]:
         return pose_once(sys.argv[2:])
     p = argparse.ArgumentParser(prog="python -m worker", description=__doc__.split("\n")[0],
                                 epilog="python -m worker pose -h: one run on a file, no DB")
-    p.add_argument("--model", default=MODEL, help="pose weights")
-    MODEL = p.parse_args().model
+    p.add_argument("--model", help="pose weights (default: [pose] model)")
+    model = p.parse_args().model
+    PARAMS = settings()
+    if model:
+        PARAMS = replace(PARAMS, model=model)
 
     version = sql("PRAGMA user_version")[0][0]
     if version < SCHEMA_VERSION:

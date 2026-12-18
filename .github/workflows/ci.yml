@@ -43,6 +43,7 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r backend/requirements.txt httpx2==2.18.1
       - run: python -m tests.test_api
+      - run: python -m tests.test_config
 
   web:
     runs-on: ubuntu-latest

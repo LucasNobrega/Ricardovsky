@@ -1,6 +1,6 @@
 // Labelling page (TLD-0004, TLD-0005), the entry module: video switcher, player, overlay, details form, keys.
 // skeleton.js, strokes.js and pipeline.js read the selected video and the player from here.
-import { $, api, dmy, say, TYPES, typeInfo } from "./common.js";
+import { $, api, CONFIG, dmy, say, TYPES, typeInfo } from "./common.js";
 import { openPipeline } from "./pipeline.js";
 import { drawPose, loadPose } from "./skeleton.js";
 import { clearStrokes, fmt, loadStrokes, mark, renderStrokes, resetMarks, saveStroke, selectedId, setType, strokes } from "./strokes.js";
@@ -129,7 +129,7 @@ if ("requestVideoFrameCallback" in video) {
 }
 
 // --- overlay over the picture: stroke + contact badges, skeleton canvas ---
-const CONTACT_SHOW_S = 0.2; // long enough to see at 1×; frame-stepping shows it exactly from the contact frame
+const CONTACT_SHOW_S = CONFIG.ui.contact_show_s; // 0.2 s default: long enough to see at 1×; frame-stepping shows it exactly from the contact frame
 export let shownFrame = 0;
 
 function fitOverlay() { // #overlay = the picture's box inside <video> (object-fit: contain letterboxes it)
@@ -159,8 +159,9 @@ export function renderOverlay(f = shownFrame) {
   $("ov-contact").hidden = !strokes.some((x) => x.contact_s !== null && f >= frameOf(x.contact_s) && f < frameOf(x.contact_s) + n);
   drawPose();
 }
-// layer toggles, kept across reloads; [checkbox, localStorage key, default]
-for (const [id, key, on] of [["overlay-on", "overlay", true], ["skeleton-on", "skeleton", true], ["raw-on", "rawPoints", false]]) {
+// layer toggles, kept across reloads; [checkbox, localStorage key, first-visit default from [ui] layers]
+const LAYERS = CONFIG.ui.layers;
+for (const [id, key, on] of [["overlay-on", "overlay", LAYERS.overlay], ["skeleton-on", "skeleton", LAYERS.skeleton], ["raw-on", "rawPoints", LAYERS.raw_points]]) {
   $(id).checked = (localStorage.getItem(key) ?? (on ? "1" : "0")) === "1";
   $(id).onchange = (e) => { localStorage.setItem(key, e.target.checked ? "1" : "0"); renderOverlay(); };
 }
@@ -171,6 +172,7 @@ $("prev-frame").onclick = () => stepFrame(-1);
 $("next-frame").onclick = () => stepFrame(1);
 $("back-1s").onclick = () => seek(video.currentTime - 1);
 $("fwd-1s").onclick = () => seek(video.currentTime + 1);
+$("speed").replaceChildren(...CONFIG.ui.playback_rates.map((r) => new Option(`${r}×`, r, r === 1, r === 1)));
 $("speed").onchange = (e) => (video.playbackRate = Number(e.target.value));
 $("seek").oninput = (e) => seek(Number(e.target.value));
 
