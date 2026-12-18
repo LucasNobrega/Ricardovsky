@@ -6,6 +6,15 @@ Biomechanical analysis of tennis player's techniques
 
 Architecture: [docs/architecture.md](docs/architecture.md).
 
+| Directory | What | Runs in |
+|---|---|---|
+| `frontend/` | the two pages (vanilla JS, no build step) | the browser |
+| `backend/` | FastAPI app and its API | Docker image (`make deploy`), `.venv-app` |
+| `shared/` | SQLite access and the `data/` layout, stdlib only | both |
+| `worker/` | runs the queued jobs (`make worker`) or one file (`make pose`) | host `.venv`, GPU |
+| `engines/pose/` | pose detection, near-player stitching, smoothing, keypoints JSON | host `.venv`, GPU |
+| `tests/` | `python -m tests.<name>` from the repo root (`make test`) | both |
+
 ## Setup
 
 ```bash

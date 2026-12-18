@@ -23,10 +23,50 @@ flowchart LR
 
 **Runtime:** `compose.yaml` runs one container, `ricardovsky-web`, on `127.0.0.1:8000`, with `./data` bind-mounted to `/srv/data`. The image (`python:3.12-slim`, non-root uid 1000, `HEALTHCHECK` on `/api/health`) has no torch. `compose.dev.yaml` adds read-only `./backend`, `./shared` and `./frontend` mounts and `uvicorn --reload` for `make dev`. The **worker** is not in a container: Docker here has no GPU runtime, so `make worker` runs `python -m worker` in the host `.venv`, in the foreground, beside `make deploy` ([TLD-0007](tld/0007-video-pipeline-runs.md)). Both processes open the same SQLite file through the bind mount (same kernel, same uid 1000), so WAL locking works between them.
 
+## Layout and dependency rules
+
+Five parts, each a top-level directory with one reason to exist ([TLD-0009](tld/0009-architecture-and-code-structure.md)):
+
+```
+frontend/   the pages: HTML, CSS, JS, no build step; served at /static/
+backend/    FastAPI app (image env): main.py + one module per resource (videos, strokes, jobs)
+shared/     stdlib only, imported by both processes: the DB (db.py, schema) and the data/ layout (files.py)
+worker/     python -m worker: the job loop, and python -m worker pose VIDEO (one run, no DB)
+engines/    pure engines (host env): engines/pose/ = video path + params in, contract v1 dict out
+tests/      one file per part, run as python -m tests.<name> from the repo root
+```
+
+```mermaid
+flowchart LR
+  FE[frontend/<br/>browser] -- "HTTP /api/*, pose file contract v1" --> BE[backend/<br/>image env]
+  BE --> SH[shared/<br/>stdlib only]
+  WK[worker/<br/>host .venv] --> SH
+  WK --> EN[engines/pose<br/>numpy, scipy, cv2, ultralytics]
+  BE -. never .-> EN
+  EN -. never .-> SH
+```
+
+- `frontend/` reaches the backend only over HTTP: the API table below and contract v1.
+- `backend/` imports `shared/`, never `engines/` or `worker/`. The image has no torch, so the rule is also physical.
+- `worker/` imports `shared/` and `engines/`; it is the only bridge between them.
+- `engines/` imports no project package (`backend`, `worker`, `shared`): no DB, no `data/` layout, no config. `tests/test_pose.py` checks this with `ast`.
+- `shared/` uses the stdlib only, since both environments import it.
+- Job statuses and stroke types are `CHECK` constraints in the schema, their single definition.
+
+| Environment | Installs | Runs | Imports |
+|---|---|---|---|
+| App image (`Dockerfile`), `.venv-app` | `backend/requirements.txt` | uvicorn `backend.main:app`; `tests/test_api.py` | `backend/`, `shared/`; serves `frontend/` |
+| Host `.venv` (torch cu126, GPU) | `engines/requirements.txt` + torch | `make worker`, `make pose`; `tests/test_pose.py`, `tests/test_worker.py` | `worker/`, `engines/`, `shared/` |
+
+The two environments exist because `ultralytics` pulls `opencv-python` and the app pins `opencv-python-headless`, and both own `cv2/`. No `pyproject.toml`: everything runs from the repo root, so imports resolve with no install step.
+
 ## Module map
 
 | File | Responsibility |
 |---|---|
+| `frontend/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, 1 GB checked first), video table with a Pose column and a "Label" link per video |
+| `frontend/label.html`, `label.js` | Labelling page: video switcher, player with frame stepping and timeline, skeleton overlay, stroke labelling, details form, Pipeline panel (Run / Cancel / progress, polls only while a job is active) |
+| `frontend/common.js`, `style.css` | shared by both pages: health check, `api()` fetch helper, stroke types, date format; one stylesheet |
 | `backend/main.py` | FastAPI app (`backend.main:app`): serves the two pages and health/info, includes the resource routers; maps `IntegrityError` to `422`; on startup migrates the DB and deletes `.upload-*.part` left by a restart mid-upload. No SQL here |
 | `backend/videos.py` | `/api/videos*`: the `data/` scan + OpenCV probe, metadata, the file (Range), the pose file, upload; their SQL and bodies |
 | `backend/strokes.py` | `/api/videos/{id}/strokes`, `/api/strokes/{id}`; their SQL and bodies |
@@ -34,16 +74,14 @@ flowchart LR
 | `shared/db.py` | `connect()` (foreign keys on, WAL, 5 s busy timeout), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version`; stdlib only, so the worker imports it too |
 | `shared/files.py` | the `data/` root (`RICARDOVSKY_DATA`) and layout: `video_path()`, `pose_path()` (`poses/<filename>.json`), the heartbeat file; `write_atomic()` (`.part` + `os.replace`); stdlib only |
 | `shared/schema.sql`, `shared/schema-2-jobs.sql` | migration steps 1 (players, videos, strokes) and 2 (jobs): tables, `CHECK` constraints, indexes |
-| `frontend/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, 1 GB checked first), video table with a Pose column and a "Label" link per video |
-| `frontend/label.html`, `label.js` | Labelling page: video switcher, player with frame stepping and timeline, skeleton overlay, stroke labelling, details form, Pipeline panel (Run / Cancel / progress, polls only while a job is active) |
-| `frontend/common.js`, `style.css` | shared by both pages: health check, `api()` fetch helper, stroke types, date format; one stylesheet |
+| `worker/__main__.py` | pipeline worker (`python -m worker`; `python -m worker pose VIDEO` runs the engine once on a file, no DB): claims queued jobs, runs the step, writes progress and the result, honours Cancel, recovers after a crash |
 | `engines/pose/pipeline.py` | `run(video, model, conf, max_gap, window, progress)`: detect → stitch → smooth → contract, and the `params` record; the one pose run, called by the worker's job loop and its one-shot CLI (`make pose`). No DB, no `data/` layout |
 | `engines/pose/detect.py` | YOLO pose + BoT-SORT per frame, progress callback; the only module importing `ultralytics` (torch) |
 | `engines/pose/stitch.py`, `smooth.py` | near-player identity across id switches and cuts; gap fill + Savitzky-Golay |
 | `engines/pose/contract.py` | contract v1: `VERSION`, `NAMES`, `SKELETON`, `contract()` |
 | `engines/pose/render.py` | debug video with the skeleton burned in (`--render`) |
-| `worker/__main__.py` | pipeline worker (`python -m worker`; `python -m worker pose VIDEO` runs the engine once on a file, no DB): claims queued jobs, runs the step, writes progress and the result, honours Cancel, recovers after a crash |
-| `tests/test_api.py` / `test_pose.py` / `test_worker.py` | API tests on a temporary `data/` / stitching, smoothing and JSON contract on synthetic tracks / the worker's claim, recovery, cancel and atomic write with fake steps (no GPU) |
+| `tests/test_api.py` / `test_pose.py` / `test_worker.py` | API tests on a temporary `data/` / stitching, smoothing, JSON contract on synthetic tracks and the engines import rule / the worker's claim, recovery, cancel and atomic write with fake steps (no GPU). Run from the repo root: `python -m tests.<name>` |
+| `backend/requirements.txt`, `engines/requirements.txt` | pins of the app image (`.venv-app`) / of the host `.venv` (plus torch cu126) |
 | `Dockerfile`, `compose.yaml`, `compose.dev.yaml`, `Makefile` | image, run config, dev override, commands |
 | `.github/workflows/ci.yml` | CI on every PR, image publish on `main` |
 
