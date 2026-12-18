@@ -96,9 +96,9 @@ The JSON lists the frames where the id changed, so a wrong jump can be found.
   - stitching bridges a synthetic id switch, and rejects a far-away id;
   - smoothing keeps a synthetic wrist peak within 5 px;
   - JSON keys and shapes match the contract.
-- [ ] `test_api.py`: pose returns 200 with the file, and 404 with the hint when there is none.
+- [x] `test_api.py`: pose returns 200 with the file, and 404 with the hint when there is none.
 - [ ] On the Labelling page, frame-stepping (`,` `.`) through one forehand, one backhand and one serve of the Djokovic clip shows the skeleton on the body at the contact frame, with no one-frame lag. This is the owner's manual check, noted in the PR without screenshots.
-- [ ] The "Skeleton" and "Raw points" toggles work and survive reload. A missing pose file shows the hint, and the page has no console errors.
+- [x] The "Skeleton" and "Raw points" toggles work and survive reload. A missing pose file shows the hint, and the page has no console errors (the browser logs the hint's `404` as a network line, which is expected).
 - [x] Coverage per joint and the number of id switches on the Djokovic clip are printed by `make pose` and recorded in the PR (numbers only).
 - [ ] CI is green: test, api, web. CI does not run pose, since it has no GPU or weights.
 
@@ -112,7 +112,7 @@ This change is additive:
 ## Tasks
 
 - [x] **A: `pose-extract`.** In `track.py`: stitching, contract v1 JSON (`--render` optional), and `params`. Add `make pose`, and tests in `test_track.py`. Update `docs/architecture.md` (pipeline section). Theory note: `docs/theory/computer-vision/multi-object-tracking.md` (stitching and id switches).
-- [ ] **B: `pose-overlay`.** The `GET /api/videos/{id}/pose` route plus tests, the canvas skeleton and toggles in `label.js`/`label.html`/`style.css`, a fixture JSON for the browser tests, and docs (API table, UI section). Theory note: `docs/theory/ui/canvas-video-sync.md`.
+- [x] **B: `pose-overlay`.** The `GET /api/videos/{id}/pose` route plus tests, the canvas skeleton and toggles in `label.js`/`label.html`/`style.css`, a fixture JSON for the browser tests, and docs (API table, UI section). Theory note: `docs/theory/ui/canvas-video-sync.md`.
 - A and B run **in parallel** (separate worktrees and branches, disjoint files, the shared contract above). A stacks on `pages`, and B stacks on A.
 - Then the senior-engineer gate on each, and two PRs.
 

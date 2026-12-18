@@ -1,6 +1,6 @@
 # Architecture
 
-Ricardovsky has two halves that are not connected yet: a **web app** for browsing local tennis videos and labelling strokes, and an **offline tracking CLI** that draws a pose skeleton over a video. Labels from the web app become the ground truth for the tracking/biomechanics work later.
+Ricardovsky has two halves: a **web app** for browsing local tennis videos and labelling strokes, and an **offline tracking CLI** that writes the near player's keypoints per frame. They meet in `data/poses/`: the Labelling page draws those keypoints as a skeleton over the video. Labels from the web app become the ground truth for the tracking/biomechanics work later.
 
 ```mermaid
 flowchart LR
@@ -72,6 +72,7 @@ Copied from [TLD-0002](tld/0002-video-database.md); keep the two in sync. Also: 
 | GET | `/api/videos` | `[{id, filename, exists, player, hand, played_on, tournament, fps, duration_s, width, height, stroke_count}]` |
 | PATCH | `/api/videos/{id}` | `{player?, hand?, played_on?, tournament?}`. The player is matched by name and created if new. |
 | GET | `/api/videos/{id}/file` | the video bytes; Range requests are supported so the browser can seek |
+| GET | `/api/videos/{id}/pose` | `data/poses/<filename>.json` (contract v1); `404` with the `make pose` hint when it is not there yet |
 | GET | `/api/videos/{id}/strokes` | `[{id, type, start_s, end_s, contact_s, notes}]` ordered by `start_s` |
 | POST | `/api/videos/{id}/strokes` | `{type, start_s, end_s, contact_s?, notes?}` → `201` and the stroke |
 | PATCH / DELETE | `/api/strokes/{id}` | partial update / `204` |
@@ -130,7 +131,8 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 ├── nav           same, "Labelling" active, plus the video switcher <select> (changes ?video= with pushState)
 └── main.layout   [viewer | strokes]
     ├── viewer    <video> (max-height keeps controls + timeline on screen at 1366×768), controls, timeline with stroke bars;
-    │             #overlay over the picture: current stroke badge + "● CONTACT" (later the skeleton canvas)
+    │             #overlay over the picture: current stroke badge + "● CONTACT", skeleton canvas + legend;
+    │             checkboxes Overlay · Skeleton · Raw points (kept in localStorage); pose hint/warning under the timeline
     ├── strokes   right column, sticky beside the video: type picker, Start/Contact/End marks, Save/Cancel,
     │             list of strokes newest first (by id; only the list scrolls)
     └── details   form under the video (collapsed once the video has a player;
@@ -141,6 +143,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 
 - **Frames:** frame `i` covers `[i/fps, (i+1)/fps)`; the clock shows `floor(t × fps)`. Frame steps, jumps to a mark and clicks on a stroke seek to the frame's **midpoint** `(i + 0.5) / fps`, because a seek to the exact boundary can show the previous frame. Pausing (`Space`, Play, click) also seeks to the midpoint of the frame on screen (rVFC's), because after a pause `currentTime` can sit one frame before or after the picture. Marks store the frame start `i / fps`.
 - **Overlay:** `#overlay` is sized to the picture inside `<video>` (`ResizeObserver`), ignores the pointer and is `aria-hidden`. It is keyed to the frame on screen: `requestVideoFrameCallback`'s `mediaTime` (rounded to a frame index), plus `seeked`. The stroke badge covers start to end frame; `● CONTACT` lasts 0.2 s from the contact frame.
+- **Skeleton** ([TLD-0006](tld/0006-body-skeleton-overlay.md)): a `<canvas>` in `#overlay`, its pixels sized to the picture × `devicePixelRatio`. Each presented frame draws `smooth[i]` from the pose file, scaled from source pixels by one factor per axis. A `null` joint draws nothing. Left side blue, right side orange and dashed (not colour alone), head white, each over a dark outline; "Raw points" adds the unsmoothed detections as green dots. Switching video clears the canvas before the new file loads. A pose file whose frame count or fps disagrees with the video (by more than one frame) gets a warning and is still drawn.
 - **Keys** (ignored while typing in a text field): `Space` play/pause, `,`/`.` frame, `←`/`→` ±1 s, `[`/`]` speed, `Q`/`W`/`E` mark start/contact/end, `1`–`7` type, `Enter` save, `Esc` cancel. Every key has a button too. Known gap: the single-key shortcuts can't be turned off or remapped (WCAG 2.1.4).
 
 ## Key flows
@@ -150,6 +153,12 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 1. Home calls `GET /api/videos`, which scans `data/`, probes new files with OpenCV (fps, duration, size), inserts their rows, and returns the list. Home then fetches the strokes of each labelled video for the per-type totals.
 2. "Label" opens `/label?video=<id>`. The Labelling page loads the list again for its switcher and points `<video>` at `/api/videos/{id}/file`. Picking another video in the switcher pushes `?video=<id>` and swaps the video without reloading the page.
 3. On a seek, the browser sends `Range: bytes=…`. Starlette's `FileResponse` answers `206 Partial Content`, so the whole file is never downloaded.
+
+**See the skeleton**
+
+1. On the host: `make pose VIDEO=data/clip.mp4` writes `data/poses/clip.mp4.json` (see Pipeline). The container sees it through the `./data` mount; nothing restarts.
+2. Selecting the video calls `GET /api/videos/{id}/pose`. `404` shows the hint; `200` loads the file once.
+3. Every presented frame (`requestVideoFrameCallback`, and `seeked` when paused) draws that frame's skeleton.
 
 **Label a stroke**
 
