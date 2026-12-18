@@ -128,10 +128,10 @@ Labelling page, "Pipeline" panel (collapsible, under the video, beside Details)
 ## Acceptance criteria
 
 - [x] Upload from Home: the progress bar fills, the video appears in the table and opens on the Labelling page. A name that already exists, a bad extension or `../` is refused with a message.
-- [ ] Run on the Pipeline panel queues a job. With `make worker` running, the bar advances and the skeleton appears when it finishes, with no reload. A second Run while active is refused (`409`).
-- [ ] Without the worker, the step says it's waiting and names `make worker`. Starting the worker picks the job up.
-- [ ] Cancel on a queued job cancels it at once. Cancel on a running job stops the worker within about 2 s, leaves no `.part` file, and keeps the previous pose file if there was one. Run works again afterwards.
-- [ ] Killing the worker mid-job, then restarting it, leaves the job `failed` ("worker restarted"). Retry then completes it. A failing video (e.g. an unreadable file) shows the error.
+- [x] Run on the Pipeline panel queues a job. With `make worker` running, the bar advances and the skeleton appears when it finishes, with no reload. A second Run while active is refused (`409`).
+- [x] Without the worker, the step says it's waiting and names `make worker`. Starting the worker picks the job up.
+- [x] Cancel on a queued job cancels it at once. Cancel on a running job stops the worker within about 2 s, leaves no `.part` file, and keeps the previous pose file if there was one. Run works again afterwards.
+- [x] Killing the worker mid-job, then restarting it, leaves the job `failed` ("worker restarted"). Retry then completes it. A failing video (e.g. an unreadable file) shows the error.
 - [x] Home shows the Pose column.
 - [x] `test_api.py` covers:
   - upload: ok, duplicate, bad name, traversal, over 1 GB → `413`;
