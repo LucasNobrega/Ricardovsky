@@ -7,10 +7,10 @@
   --text: #e8ebf0;
   --muted: #a3acb9;        /* 7.6:1 on --surface */
   --accent: #7cc4ff;
-  --left: #00a0ff;         /* player's left side, matches track.py */
+  --left: #00a0ff;         /* player's left side, matches engines/pose/render.py */
   --right: #ff8c00;        /* player's right side */
   --center: #ffffff;
-  --raw-point: #00ff00;    /* raw detections, as track.py draws them */
+  --raw-point: #00ff00;    /* raw detections, as engines/pose/render.py draws them */
   --outline: #000000;      /* under every skeleton line: keeps contrast on any court */
   --ok: #3fd27f;
   --down: #ff6b6b;
