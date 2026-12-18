@@ -6,11 +6,12 @@ from pathlib import Path
 
 DATA = Path(os.environ.get("RICARDOVSKY_DATA", "data"))  # videos + DB; /srv/data in the container
 DB = DATA / "ricardovsky.db"
-MIGRATIONS = [(Path(__file__).parent / "schema.sql").read_text()]  # index i -> user_version i+1
+HEARTBEAT = DATA / ".worker"  # touched by worker.py every 2 s; the API reads its age (TLD-0007)
+MIGRATIONS = [(Path(__file__).parent / f).read_text() for f in ("schema.sql", "schema-2-jobs.sql")]  # index i -> user_version i+1
 
 
 def connect(path=None):
-    con = sqlite3.connect(path or DB)
+    con = sqlite3.connect(path or DB, timeout=5)  # = busy_timeout: wait up to 5 s for the other process's write lock
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")  # off by default, per connection
     con.execute("PRAGMA journal_mode = WAL")

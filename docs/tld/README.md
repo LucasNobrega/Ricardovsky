@@ -8,3 +8,7 @@
 | [0004](0004-stroke-labeling.md) | Stroke labelling | Implemented | [#6](https://github.com/LucasNobrega/Ricardovsky/pull/6) |
 | [0005](0005-home-and-labelling-pages.md) | Home page and Labelling page | Implemented | [#7](https://github.com/LucasNobrega/Ricardovsky/pull/7) |
 | [0006](0006-body-skeleton-overlay.md) | Body skeleton overlay | Approved | — |
+| [0007](0007-video-pipeline-runs.md) | Video upload and pipeline runs | Approved | — |
+| [0008](0008-application-configuration.md) | Application configuration | Draft | — |
+| [0009](0009-architecture-and-code-structure.md) | Architecture and code structure | Approved | — |
+| [0010](0010-automatic-stroke-classification.md) | Automatic stroke detection and classification (evaluation) | Draft | — |

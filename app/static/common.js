@@ -20,6 +20,9 @@ fetch("/api/info").then((r) => r.json())
   .then((i) => ($("version").textContent = `${i.name} v${i.version} (${i.phase})`))
   .catch(() => {});
 
+// FastAPI error body → text: a string detail, or a validation error's list of {msg}
+const detail = (body) => (Array.isArray(body.detail) ? body.detail.map((x) => x.msg).join("; ") : String(body.detail));
+
 async function api(method, path, body) {
   const r = await fetch(path, {
     method,
@@ -29,10 +32,9 @@ async function api(method, path, body) {
   if (!r.ok) {
     let msg = r.statusText;
     try {
-      const d = (await r.json()).detail;
-      msg = Array.isArray(d) ? d.map((x) => x.msg).join("; ") : String(d);
+      msg = detail(await r.json());
     } catch {}
-    throw new Error(`${msg} (${r.status})`);
+    throw Object.assign(new Error(`${msg} (${r.status})`), { status: r.status });
   }
   return r.status === 204 ? null : r.json();
 }

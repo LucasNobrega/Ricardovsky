@@ -1,7 +1,8 @@
-"""API self-check for TLD-0002 on a temporary data dir: python test_api.py"""
+"""API self-check (TLD-0002, 0005, 0006, 0007) on a temporary data dir: python test_api.py"""
 import os
 import sqlite3
 import tempfile
+import time
 from pathlib import Path
 
 import cv2
@@ -12,7 +13,7 @@ os.environ["RICARDOVSKY_DATA"] = str(DATA)
 
 from fastapi.testclient import TestClient
 
-from app import db
+from app import db, main
 from app.main import app
 
 
@@ -25,9 +26,9 @@ def make_clip(path, fps=10, frames=20, size=(64, 48)):
 
 def test_api():
     with TestClient(app) as c:
-        # empty data dir: schema created, version 1, no videos
+        # empty data dir: schema created, version 2, no videos
         assert DATA.is_dir()
-        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) == 1
+        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) == 2
         assert c.get("/api/videos").json() == []
 
         # the two pages (TLD-0005)
@@ -95,11 +96,13 @@ def test_api():
         # pose (TLD-0006): 404 with the make hint until track.py has written poses/<filename>.json
         r = c.get(f"/api/videos/{vid}/pose")
         assert r.status_code == 404 and r.json()["detail"] == "no pose yet: make pose VIDEO=data/test-clip.mp4", r.text
+        assert c.get("/api/videos").json()[0]["has_pose"] is False
         (DATA / "poses").mkdir()
         pose = '{"version": 1, "video": "test-clip.mp4", "fps": 10, "frames": 20, "smooth": [[[1.5, 2], null]]}'
         (DATA / "poses" / "test-clip.mp4.json").write_text(pose)
         r = c.get(f"/api/videos/{vid}/pose")
         assert r.status_code == 200 and r.headers["content-type"] == "application/json" and r.text == pose, r.text
+        assert c.get("/api/videos").json()[0]["has_pose"] is True  # make pose leaves no job; Home and the panel still see it
         assert c.get("/api/videos/999/pose").status_code == 404
         # a filename that climbs out of poses/ is refused even when the target exists
         (DATA / "secret.mp4.json").write_text("{}")
@@ -110,6 +113,9 @@ def test_api():
         with db.connect() as con:
             con.execute("DELETE FROM videos WHERE id = ?", (bad,))
 
+        check_jobs(c, vid)
+        check_upload(c)
+
         # file gone from disk: row and labels stay, exists=false
         (DATA / "test-clip.mp4").rename(DATA / "moved.bin")
         v = c.get("/api/videos").json()[0]
@@ -119,7 +125,7 @@ def test_api():
     # restart: migration is a no-op, data kept
     db.migrate()
     con = db.connect()
-    assert con.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert con.execute("PRAGMA user_version").fetchone()[0] == 2
     assert con.execute("SELECT count(*) FROM strokes").fetchone()[0] == 1
 
     # FK rules: a player with videos can't be deleted; deleting a video deletes its strokes
@@ -132,10 +138,133 @@ def test_api():
     with con:
         con.execute("DELETE FROM videos WHERE id = ?", (vid,))
     assert con.execute("SELECT count(*) FROM strokes").fetchone()[0] == 0
+    assert con.execute("SELECT count(*) FROM jobs WHERE video_id = ?", (vid,)).fetchone()[0] == 0  # run history goes too
     assert con.execute("PRAGMA foreign_key_check").fetchall() == []
     assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
 
 
+def set_status(jid, status):
+    """Stand-in for worker.py, which owns the queued -> running -> done/failed/cancelled moves."""
+    with db.connect() as con:
+        con.execute("UPDATE jobs SET status = ? WHERE id = ?", (status, jid))
+
+
+def check_jobs(c, vid):
+    url = f"/api/videos/{vid}/jobs"
+    assert c.get(url).json() == {"worker_online": False, "jobs": {}}
+
+    r = c.post(url, json={"step": "pose"})
+    assert r.status_code == 201, r.text
+    j1 = r.json()
+    assert j1 == {"id": j1["id"], "video_id": vid, "step": "pose", "status": "queued", "progress": 0,
+                  "message": None, "created_at": j1["created_at"], "started_at": None, "finished_at": None}
+    r = c.post(url, json={"step": "pose"})  # second Run while one is active
+    assert r.status_code == 409 and r.json()["detail"].startswith("one_active_job"), r.text
+    r = c.post(url, json={"step": "racket"})
+    assert r.status_code == 422 and "unknown_step" in r.json()["detail"], r.text
+    assert c.post("/api/videos/999/jobs", json={"step": "pose"}).status_code == 404
+    assert c.get("/api/videos/999/jobs").status_code == 404
+
+    # cancel a queued job: cancelled at once, and the slot is free again
+    r = c.post(f"/api/jobs/{j1['id']}/cancel")
+    assert r.status_code == 200 and r.json()["status"] == "cancelled" and r.json()["finished_at"], r.text
+    assert c.post(f"/api/jobs/{j1['id']}/cancel").status_code == 409  # already finished
+    assert c.get(url).json()["jobs"]["pose"]["status"] == "cancelled"
+
+    # cancel a running job: cancelling (the worker stops it), still active, cancelling twice is harmless
+    j2 = c.post(url, json={"step": "pose"}).json()
+    set_status(j2["id"], "running")
+    r = c.post(f"/api/jobs/{j2['id']}/cancel")
+    assert r.status_code == 200 and r.json()["status"] == "cancelling" and r.json()["finished_at"] is None, r.text
+    assert c.post(f"/api/jobs/{j2['id']}/cancel").json()["status"] == "cancelling"
+    assert c.post(url, json={"step": "pose"}).status_code == 409  # cancelling still holds the slot
+    set_status(j2["id"], "cancelled")
+
+    # finished jobs can't be cancelled; latest per step is the newest run
+    j3 = c.post(url, json={"step": "pose"}).json()
+    for status in ("done", "failed"):
+        set_status(j3["id"], status)
+        r = c.post(f"/api/jobs/{j3['id']}/cancel")
+        assert r.status_code == 409 and status in r.json()["detail"], r.text
+    assert c.get(url).json()["jobs"]["pose"]["id"] == j3["id"]
+    assert c.post("/api/jobs/999/cancel").status_code == 404
+
+    # worker_online follows the heartbeat file's age
+    db.HEARTBEAT.touch()
+    assert c.get(url).json()["worker_online"] is True
+    old = time.time() - main.WORKER_TIMEOUT_S - 1
+    os.utime(db.HEARTBEAT, (old, old))
+    assert c.get(url).json()["worker_online"] is False
+    db.HEARTBEAT.unlink()
+
+
+def check_upload(c):
+    def leftovers():
+        return sorted(p.name for p in DATA.glob(".upload-*"))
+
+    src = DATA.parent / "source.mp4"  # outside data/, so the scan doesn't pick it up
+    make_clip(src)
+    clip = src.read_bytes()
+    r = c.put("/api/videos/upload/uploaded.mp4", content=clip)
+    assert r.status_code == 201, r.text
+    v = r.json()
+    assert v["filename"] == "uploaded.mp4" and v["exists"] and v["fps"] == 10 and v["duration_s"] == 2, v
+    assert (DATA / "uploaded.mp4").read_bytes() == clip and leftovers() == []
+    assert "uploaded.mp4" in [x["filename"] for x in c.get("/api/videos").json()]
+
+    r = c.put("/api/videos/upload/uploaded.mp4", content=clip)
+    assert r.status_code == 409 and "already" in r.json()["detail"], r.text
+    for bad in ("clip.avi", "clip", ".hidden.mp4", "..%2Fescape.mp4", "sub%2Fclip.mp4", "%2Ftmp%2Fclip.mp4",
+                "a%00.mp4", "x" * 252 + ".mp4"):  # NUL and > 255 bytes were 500s
+        r = c.put(f"/api/videos/upload/{bad}", content=clip)
+        assert r.status_code == 422 and "plain file name" in r.json()["detail"], (bad, r.text)
+    assert not (DATA.parent / "escape.mp4").exists() and not (DATA / "sub").exists()
+
+    # the file of a known row went missing ("Missing" on Home): uploading it again restores it, same row
+    vid = v["id"]
+    (DATA / "uploaded.mp4").unlink()
+    r = c.put("/api/videos/upload/uploaded.mp4", content=clip)
+    assert r.status_code == 201 and r.json()["id"] == vid and r.json()["exists"], r.text
+
+    r = c.put("/api/videos/upload/notes.mp4", content=b"not a video")  # right suffix, unreadable: removed again
+    assert r.status_code == 422 and "can't read" in r.json()["detail"], r.text
+    assert not (DATA / "notes.mp4").exists()
+
+    # over the limit -> 413 and nothing left behind, whether Content-Length says so or the stream does
+    limit, main.MAX_UPLOAD_BYTES = main.MAX_UPLOAD_BYTES, 1000
+    try:
+        r = c.put("/api/videos/upload/big.mp4", content=b"x" * 1001)
+        assert r.status_code == 413 and "limit" in r.json()["detail"], r.text
+        r = c.put("/api/videos/upload/big.mp4", content=iter([b"x" * 600, b"x" * 600]))  # chunked, no length
+        assert r.status_code == 413, r.text
+    finally:
+        main.MAX_UPLOAD_BYTES = limit
+    assert not (DATA / "big.mp4").exists() and leftovers() == []
+
+
+def test_migrate_from_v1():
+    """A DB created before TLD-0007 (user_version 1) gains the jobs table and keeps its rows."""
+    full, path = db.MIGRATIONS, db.DB
+    db.DB = Path(tempfile.mkdtemp()) / "v1.db"
+    try:
+        db.MIGRATIONS = full[:1]
+        db.migrate()
+        with db.connect() as con:
+            con.execute("INSERT INTO videos (filename, fps, duration_s, width, height) VALUES ('old.mp4', 25, 3, 64, 48)")
+        db.MIGRATIONS = full
+        db.migrate()
+        con = db.connect()
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 2
+        with con:
+            con.execute("INSERT INTO jobs (video_id, step) SELECT id, 'pose' FROM videos WHERE filename = 'old.mp4'")
+        assert tuple(con.execute("SELECT status, progress FROM jobs").fetchone()) == ("queued", 0)
+        assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        con.close()
+    finally:
+        db.MIGRATIONS, db.DB = full, path
+
+
 if __name__ == "__main__":
-    test_api()
+    test_api()  # first: it checks that startup creates the missing data dir
+    test_migrate_from_v1()
     print("ok")
