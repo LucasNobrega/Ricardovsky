@@ -1,6 +1,6 @@
 # TLD-0023: Pick the player (#49)
 
-**Status:** Approved · **Date:** 2026-12-19 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-19 · **PR:** #56
 
 ## Goal
 On real footage, other people stand on the near half: a coach feeding balls, ball kids, someone walking past. The near-player rule (biggest summed box) picks the coach, because the coach is often closer to the camera than the player. The owner clicks on the player once, and the pose step follows that person. This is roadmap **phase 6** (real footage).
