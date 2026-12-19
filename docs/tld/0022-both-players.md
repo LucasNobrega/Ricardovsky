@@ -1,6 +1,6 @@
 # TLD-0022: Both players (phase 7, part 1)
 
-**Status:** Approved · **Date:** 2026-12-19 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-19 · **PR:** #55
 
 ## Goal
 Track the far player's body as well as the near player's, so opponent metrics (reaction time from their hit, the split step against it) and match stats (phase 9) have both players. The owner chooses whether to track one player or both, and whether the page shows one or both. This is roadmap **phase 7**.

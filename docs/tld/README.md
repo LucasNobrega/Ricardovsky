@@ -22,4 +22,4 @@
 | [0019](0019-near-player-by-court.md) | The near player by court half, in the pose step | Implemented | [#44](https://github.com/LucasNobrega/Ricardovsky/pull/44) |
 | [0020](0020-videos-folder.md) | The videos in their own folder, the folders and port as settings | Implemented | [#45](https://github.com/LucasNobrega/Ricardovsky/pull/45) |
 | [0021](0021-court-follows-the-camera.md) | The court follows the camera (#23) | Implemented | [#47](https://github.com/LucasNobrega/Ricardovsky/pull/47) |
-| [0022](0022-both-players.md) | Both players: the far player tracked, near / far / both | Approved | — |
+| [0022](0022-both-players.md) | Both players: the far player tracked, near / far / both | Implemented | [#55](https://github.com/LucasNobrega/Ricardovsky/pull/55) |
