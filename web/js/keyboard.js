@@ -1,12 +1,14 @@
 // Shortcuts (TLD-0004): the labelling page's keys, listed in its help dialog. Off while typing, and while no
-// playable video is selected.
+// playable video is selected. In Live mode (L, TLD-0030) Q W E A S D are held through a stroke, Backspace undoes one.
 import { TYPES } from "./common.js";
+import { LIVE_KEYS } from "./live.js";
 
 const isTyping = (el) => el.matches("textarea, select, input:not([type=range], [type=radio], [type=checkbox])");
 
 export class Shortcuts {
-  constructor(player, editor, enabled) {
+  constructor(player, editor, liveView, enabled) {
     const p = player, e = editor;
+    this.live = liveView.live;
     this.enabled = enabled; // fn() -> bool
     this.keys = {
       " ": () => p.toggle(),
@@ -21,9 +23,12 @@ export class Shortcuts {
       e: () => e.mark("end"),
       Enter: () => e.save(),
       Escape: () => e.reset(),
+      l: () => liveView.toggle(),
     };
     TYPES.forEach(([type], n) => (this.keys[n + 1] = () => e.setType(type)));
     document.addEventListener("keydown", (ev) => this.press(ev));
+    document.addEventListener("keyup", (ev) => this.live.up(ev.key.toLowerCase()));
+    window.addEventListener("blur", () => this.live.blur());
   }
 
   press(e) {
@@ -33,7 +38,13 @@ export class Shortcuts {
     if (e.key === " " && t.matches("button, summary, input[type=radio], input[type=checkbox]")) return;
     if (e.key === "Enter" && t.matches("button, a, summary")) return;
     if (e.key.startsWith("Arrow") && t.matches("input[type=radio]")) return; // native radio navigation
-    const fn = this.keys[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key, live = this.live;
+    if (live.on && (LIVE_KEYS[key] || key === "Backspace") && this.enabled()) {
+      e.preventDefault();
+      if (!e.repeat) key === "Backspace" ? live.undo() : live.down(key); // a key held down repeats: one stroke, one undo
+      return;
+    }
+    const fn = this.keys[key];
     if (!fn || !this.enabled()) return;
     e.preventDefault();
     fn();

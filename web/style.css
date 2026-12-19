@@ -134,7 +134,8 @@ video { display: block; width: 100%; max-height: calc(100vh - 16rem); /* leaves 
 .controls { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; margin-top: var(--space-1); }
 .inline { display: inline-flex; gap: 0.35rem; align-items: center; }
 #clock { margin-left: auto; font-variant-numeric: tabular-nums; }
-.timeline { margin-top: var(--space-1); }
+.timeline { margin-top: var(--space-1); position: relative; }
+.seg.live-band { bottom: auto; height: 1.5rem; opacity: 0.7; } /* over the strokes row while a live key is held */
 #seek { width: 100%; padding: 0; accent-color: var(--accent); background: none; border: 0; }
 .help { margin-top: var(--space-2); color: var(--muted); }
 .help summary { cursor: pointer; color: var(--text); }

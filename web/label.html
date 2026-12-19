@@ -71,6 +71,7 @@
         </div>
         <div class="timeline">
           <div id="segments" class="segments" aria-hidden="true"></div>
+          <div id="live-band" class="seg live-band" aria-hidden="true" hidden></div> <!-- the live stroke being held, over the row above -->
           <div id="segments-compare" class="segments compare" aria-hidden="true" hidden></div>
           <div id="play-segments" class="segments play" aria-hidden="true"></div>
           <input type="range" id="seek" min="0" max="0" step="any" value="0" aria-label="Seek">
@@ -105,9 +106,14 @@
             <dt>← and →</dt><dd>Back / forward 1 s</dd>
             <dt>[ and ]</dt><dd>Slower / faster</dd>
             <dt>Q, W, E</dt><dd>Mark stroke start, contact, end</dd>
-            <dt>1 to 7</dt><dd>Stroke type</dd>
+            <dt>1 to 9</dt><dd>Stroke type</dd>
             <dt>Enter / Esc</dt><dd>Save / cancel the stroke</dd>
+            <dt>L</dt><dd>Live labelling on / off</dd>
           </dl>
+          <p><strong>Live</strong>: hold a key from the start of the backswing (the unit turn; for a serve, the toss) to the
+            end of the follow-through, while the video plays. Q backhand, W serve, E forehand, A BH slice, D FH slice,
+            S anything else (retype it later). Backspace deletes the last live stroke. The strokes go to the set shown if
+            it's by hand, else to a new set, Live dd/mm. Half speed (<kbd>[</kbd>) makes the edges tighter.</p>
           <p class="hint">Shortcuts are ignored while typing in a text field.</p>
         </details>
       </div>
@@ -143,6 +149,7 @@
             </div>
             <fieldset id="stroke-form">
               <legend id="stroke-legend">New stroke</legend>
+              <label class="inline"><input type="checkbox" id="live-on" aria-keyshortcuts="L"> Live (L): hold Q W E A S D through a stroke</label>
               <fieldset class="types">
                 <legend>Type</legend>
                 <div id="types"></div>

@@ -1,6 +1,7 @@
 // Labelling page (TLD-0004, TLD-0005, TLD-0015), the entry module: builds the page's objects and wires them together.
-import { $, api } from "./common.js";
+import { $, api, CONFIG } from "./common.js";
 import { Shortcuts } from "./keyboard.js";
+import { Live } from "./live.js";
 import { StrokeBadges } from "./layers/badges.js";
 import { CourtLayer } from "./layers/court.js";
 import { BallLayer, ObjectsFile, PlaySkipper, RacketLayer } from "./layers/objects.js";
@@ -11,7 +12,7 @@ import { CourtEditor } from "./panels/court-editor.js";
 import { CourtMap } from "./panels/court-map.js";
 import { PlayerPicker } from "./panels/picks.js";
 import { PipelinePanel } from "./panels/pipeline.js";
-import { StrokeEditor, StrokeList, StrokeSets, StrokeStore } from "./panels/strokes.js";
+import { LiveView, StrokeEditor, StrokeList, StrokeSets, StrokeStore } from "./panels/strokes.js";
 import { MetadataForm, VideoSwitcher } from "./panels/video.js";
 import { Player } from "./player.js";
 
@@ -25,6 +26,7 @@ const overlay = new Overlay(player).add(new StrokeBadges(store, player), skeleto
 const editor = new StrokeEditor(store, player);
 const sets = new StrokeSets(store, editor);
 new StrokeList(store, editor, player, overlay);
+const live = new LiveView(new Live(player, store, CONFIG.ui.live_lag_s), editor, player);
 const courtEditor = new CourtEditor(api, court, player);
 const picker = new PlayerPicker(api, player, ball.canvas); // the top canvas (ball and racket)
 const cameraCheck = new CameraCheck(api);
@@ -38,10 +40,10 @@ const pipeline = new PipelinePanel(api, { // a finished job's result, without a 
   objects: () => ball.load(switcher.video),
   strokes: () => store.load(),
 });
-new Shortcuts(player, editor, () => switcher.video?.exists);
+new Shortcuts(player, editor, live, () => switcher.video?.exists);
 
 switcher.onSelect = (v) => {
   player.open(v); // opens on frame 0: the layers below load into it
-  for (const part of [meta, editor, sets, store, overlay, courtEditor, picker, cameraCheck, pipeline, map]) part.open(v);
+  for (const part of [meta, editor, sets, live, store, overlay, courtEditor, picker, cameraCheck, pipeline, map]) part.open(v);
 };
 switcher.load();

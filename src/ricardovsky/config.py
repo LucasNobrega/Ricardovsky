@@ -14,7 +14,8 @@ DEFAULTS = {
     "paths": {"data": "data", "videos": ""},  # relative to the checkout; videos "" = the data dir (TLD-0020)
     "upload": {"max_mb": 1024, "extensions": [".mp4", ".webm", ".mov"]},
     "ui": {"contact_show_s": 0.2, "playback_rates": [0.25, 0.5, 1],
-           "layers": {"overlay": True, "skeleton": True, "raw_points": False, "court": True, "ball": True, "racket": True}, "skeleton_scale": 1.0},
+           "layers": {"overlay": True, "skeleton": True, "raw_points": False, "court": True, "ball": True, "racket": True}, "skeleton_scale": 1.0,
+           "live_lag_s": 0.2},
     "pose": {},
     "worker": {"host": "local"},
     "court": {},
@@ -42,6 +43,7 @@ RULES = {  # setting -> (check, what was expected)
     "ui.playback_rates": (lambda v: v and all(type(r) in (int, float) and r > 0 for r in v),
                           "a non-empty list of positive numbers"),
     "ui.skeleton_scale": (lambda v: v > 0, "> 0"),
+    "ui.live_lag_s": (lambda v: v >= 0, ">= 0"),
     "worker.host": (lambda v: v == "local", '"local" (another machine comes with TLD-0013 phase 2)'),
 }
 
@@ -145,6 +147,7 @@ class Ui:
     playback_rates: list
     layers: dict
     skeleton_scale: float
+    live_lag_s: float
 
 
 @dataclass(frozen=True)
