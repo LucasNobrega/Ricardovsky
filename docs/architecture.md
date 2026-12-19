@@ -73,14 +73,15 @@ The two environments exist because `ultralytics` pulls `opencv-python` and the a
 
 | File | Responsibility |
 |---|---|
-| `web/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, `[upload]` limits checked first), video table with a Pose column and a "Label" link per video |
-| `web/label.html`, `label.js` | Labelling page, entry module: video switcher and the selected video, player with frame stepping and timeline, the overlay's stroke/contact badges and layer toggles, details form, keys |
-| `web/skeleton.js` | loads the pose file (contract v1) and draws the skeleton on the overlay canvas |
-| `web/strokes.js` | stroke labelling: the stroke set shown (New, Copy, Rename, Set as best, Delete) and the one compared with, type picker, marks, save/edit/delete, the list and the timeline bars (a thin second lane for the compared set) |
-| `web/court.js` | the Court layer ([TLD-0014](tld/0014-court-geometry.md)): the court of the shot on screen on its own canvas under the skeleton, with the division under the net (dashed) and the net (white), the shot line under the timeline, and Edit court (drag a point, the server re-fits), Place, Reset to auto, Remove |
-| `web/objects.js` | the Ball and Racket layers ([TLD-0011](tld/0011-ball-and-racket-tracking.md)) on their own canvas over the skeleton: the ball as a dot with a fading 0.3 s trail, filled points hollow, a ring for a moment at each bounce (solid) or hit (dashed); the near racket as its 5 keypoints, the head outline through top, right, bottom, left and the shaft to the handle, dark-outlined, low-confidence points faded |
-| `web/pipeline.js` | Pipeline panel: Run / Cancel / progress for Body pose, Court, Ball and Strokes, polls only while a job is active |
-| `web/common.js`, `style.css` | shared by both pages (`common.js` is imported by `home.js` and the Labelling modules): health check, `CONFIG` (`GET /api/config`, fetched once, top-level `await`), `api()` fetch helper, stroke types, date format; one stylesheet |
+| `web/index.html`, `js/home.js` | Home page, entry module: builds `LibraryTable` and `TypeTotals` (`js/panels/library.js`: the video table with a Pose column and a "Label" link per video, totals per stroke type) and `Uploader` (`js/panels/upload.js`: Upload video, XHR with progress, `[upload]` limits checked first) |
+| `web/label.html`, `js/label.js` | Labelling page, entry module (~40 lines): builds the page's objects below and wires them; selecting a video calls `open(video)` on each |
+| `web/js/api.js` | `ApiClient` ([TLD-0015](tld/0015-object-oriented-structure.md)): every request; a failure throws with the server's detail and status; `file()` reads a result file (null on 404), `upload()` the raw PUT with progress |
+| `web/js/player.js` | `Player`: the `<video>`, frames (`frameOf`, `seekFrame`, `step`), the transport controls and the clock; `frameListeners` get the frame on screen (rVFC, else `timeupdate`), `tickListeners` each clock update |
+| `web/js/overlay.js` | `Overlay` and `Layer`: the box over the picture, its canvases (device pixels) and the layer toggles (kept in `localStorage`); `draw(frame)` clears the canvases and draws every layer in order. A layer is one class with `load(video)` and `draw(frame)`, added with `overlay.add()` |
+| `web/js/layers/` | `SkeletonLayer` (the pose file, contract v1, on the pose canvas); `CourtLayer` + `NetDrawer` ([TLD-0014](tld/0014-court-geometry.md): the court of the shot on screen under the skeleton, the division under the net dashed and the net white); `BallLayer` and `RacketLayer` ([TLD-0011](tld/0011-ball-and-racket-tracking.md), one `ObjectsFile` fetch, their canvas over the skeleton: the ball as a dot with a fading 0.3 s trail, filled points hollow, a ring at each bounce (solid) or hit (dashed); the near racket's head and shaft, dark-outlined, low-confidence points faded); `StrokeBadges` (the stroke and contact badges) |
+| `web/js/panels/` | `StrokeStore` (the video's stroke sets and the strokes of the set shown) with `StrokeEditor` (type picker, marks, Save), `StrokeSets` (New, Copy, Rename, Set as best, Delete, Compare with) and `StrokeList` (the list, the timeline bars, a thin second lane for the compared set, Loop); `CourtEditor` (the shot line, Edit court: drag a point and the server re-fits, Place, Reset to auto, Remove); `PipelinePanel` (Run / Cancel / progress per step, polls only while a job is active, reloads what a finished job wrote); `VideoSwitcher` (`?video=<id>`) and `MetadataForm` |
+| `web/js/keyboard.js` | `Shortcuts`: the labelling keys, off while typing |
+| `web/js/common.js`, `style.css` | shared by both pages: the server status line, `CONFIG` (`GET /api/config`, fetched once, top-level `await`), the shared `api` client, stroke types, date format, `token()` (a CSS colour); one stylesheet |
 | `api/main.py` | FastAPI app (`ricardovsky.api.main:app`, built by `create_app()`): serves the two pages and health/info, includes the resource routers; maps the domain errors to 404/409/413/422/507 in one handler; sends `Cache-Control: no-cache` on the pages and `/static/*`, so a deploy reaches the browser on the next load; `GET /api/config`; on startup checks the settings, migrates the DB and deletes `.upload-*.part` left by a restart mid-upload. No SQL here |
 | `api/services.py` | the API's rules, one service per resource, no HTTP: `VideoService` (the library scan, metadata, the files), `UploadService` (name and size checks, the streamed `.part`, link and probe), `StrokeService`, `CourtService` (re-fit through the pinned points, reset, the net per shot), `JobService` (the objects step needs a pose file, the worker's heartbeat age); built once by `App.api`. A broken rule raises a domain error |
 | `api/videos.py` | `/api/videos*`: the routes and their bodies, each one call to `VideoService` / `UploadService` |
@@ -276,10 +277,10 @@ Index `strokes_set_start (set_id, start_s)` serves "strokes of a set in time ord
 
 ## UI
 
-Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-video-library-player.md), [TLD-0004](tld/0004-stroke-labeling.md), [TLD-0005](tld/0005-home-and-labelling-pages.md)). Desktop only (≥1280 px; checked at 1366×768 and 1920×1080). Both pages share the nav bar (markup duplicated in the two HTML files), `common.js` and `style.css`. The scripts are native ES modules (`<script type="module">`, `import`/`export` between files, no bundler): `home.js` on Home; `label.js` on Labelling, which imports `skeleton.js`, `court.js`, `objects.js`, `strokes.js` and `pipeline.js`. Those five read the selected video and the player (`current`, `frameOf`, `seekFrame`…) from `label.js`; ES modules allow that import cycle because none of them reads it while the modules load.
+Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-video-library-player.md), [TLD-0004](tld/0004-stroke-labeling.md), [TLD-0005](tld/0005-home-and-labelling-pages.md)). Desktop only (≥1280 px; checked at 1366×768 and 1920×1080). Both pages share the nav bar (markup duplicated in the two HTML files), `common.js` and `style.css`. The scripts are native ES modules in `web/js/` (`<script type="module">`, `import`/`export` between files, no bundler), one class per layer and panel ([TLD-0015](tld/0015-object-oriented-structure.md)): `home.js` and `label.js` only build the page's objects and hand each the ones it needs (the `Player`, the `StrokeStore`, the `Overlay`); no module imports an entry module.
 
 ```
-/                 Home (index.html + home.js)
+/                 Home (index.html + js/home.js)
 ├── nav           Ricardovsky · Home · Labelling (aria-current="page" on the active one) · server status
 ├── intro         what the project does; pipeline record → label → track (soon) → analyse (soon)
 ├── totals        videos · labelled strokes · strokes per type (GET /api/videos, then the best stroke set of each labelled video)
@@ -287,7 +288,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 └── videos table  file · player · date dd/mm/yyyy · tournament · duration · strokes · pose · status; "Label" → /label?video=<id>
                   (missing files get a badge and no link; pose = latest pose job: — · queued · NN % · ✓ · failed · cancelled)
 
-/label?video=<id> Labelling (label.html + label.js)
+/label?video=<id> Labelling (label.html + js/label.js)
 ├── nav           same, "Labelling" active, plus the video switcher <select> (changes ?video= with pushState)
 └── main.layout   [viewer | strokes]
     ├── viewer    <video> (max-height keeps controls + timeline on screen at 1366×768), controls, timeline with stroke bars;

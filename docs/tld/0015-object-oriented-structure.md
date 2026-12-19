@@ -1,6 +1,6 @@
 # TLD-0015: Object-oriented structure, pluggable algorithms
 
-**Status:** Approved · **Date:** 2026-12-19 · **PR:** #31 (layout), #32 (core), #33 (backend), #34 (engines)
+**Status:** Implemented · **Date:** 2026-12-19 · **PR:** #31 (layout), #32 (core), #33 (backend), #34 (engines), #35 (frontend)
 
 ## Goal
 
@@ -158,14 +158,14 @@ detector = "tracknet_v3"       # registered: tracknet_v3
 
 ## Acceptance criteria
 
-- [ ] The root holds only `src/`, `web/`, `tests/`, `docs/` and tooling files; `app/` and the stray weights are gone.
-- [ ] Every algorithm in the table is an implementation of its base class, registered by name; a test builds each from a config and fails on an unknown name with the key in the message.
-- [ ] `ricardovsky.example.toml` lists each section's `detector` (or equivalent) and the implementation's parameters; `test_config` checks the example names every key.
-- [ ] No function over ~25 lines in `src/` without stages; ruff with a complexity limit (`C901`, max 10) in CI.
-- [ ] Routers hold no SQL and no rules; repositories hold all SQL; an import test enforces that `api/` never loads `engines/` at module level.
-- [ ] Frontend: one class per layer and panel; `label.js` and `home.js` under 60 lines each; browser check of both pages, console clean.
-- [ ] Behaviour unchanged: every existing test passes with only import changes; the pose, objects and court outputs on one clip are byte-identical before and after (the `params.commit` field aside); `make deploy` healthy; CI green.
-- [ ] `docs/architecture.md` rewritten for the new structure; README commands unchanged.
+- [x] The root holds only `src/`, `web/`, `tests/`, `docs/` and tooling files; `app/` and the stray weights are gone. As built: the two root weights are untracked and stay, since `[pose] model` and `make train-racket` read them from the checkout; moving them goes with a config default change.
+- [x] Every algorithm in the table is an implementation of its base class, registered by name; a test builds each from a config and fails on an unknown name with the key in the message.
+- [x] `ricardovsky.example.toml` lists each section's `detector` (or equivalent) and the implementation's parameters; `test_config` checks the example names every key.
+- [x] No function over ~25 lines in `src/` without stages; ruff with a complexity limit (`C901`, max 10) in CI.
+- [x] Routers hold no SQL and no rules; repositories hold all SQL; an import test enforces that `api/` never loads `engines/` at module level.
+- [x] Frontend: one class per layer and panel; `label.js` and `home.js` under 60 lines each; browser check of both pages, console clean.
+- [x] Behaviour unchanged: every existing test passes with only import changes; the pose, objects and court outputs on one clip are byte-identical before and after (the `params.commit` field aside); `make deploy` healthy; CI green.
+- [x] `docs/architecture.md` rewritten for the new structure; README commands unchanged.
 
 ## Rollout and rollback
 
@@ -177,7 +177,7 @@ Five PRs in order, each behaviour-preserving and green on its own. Rollback is a
 - [x] **PR 2, core:** `config.py` (typed Settings), `app.py`, `domain/` (Court, Net, Camera, errors), `storage/` (Database, DataDir, repositories). As built: `registry.py` moves to PR 4 with the first strategies it registers; rows stay dicts (no row dataclasses until a rule needs a type).
 - [x] **PR 3, backend:** services and thin routers on top of PR 2.
 - [x] **PR 4, engines and worker:** base classes, today's algorithms as implementations split into stages, config sections choosing them, `Step` classes, `Worker`, `cli.py`. As built: `registry.py` lands here; the engine sections stay flat (`[court] detector = "line_fit"` beside its parameters, not `[court.line_fit]`), so an existing `ricardovsky.toml` keeps working; `objects/` became `ball/` and `racket/`; the camera stays `domain/geometry.Camera` (the API draws the net with it) rather than an engine strategy; ruff C901 (max 10) is on in `pyproject.toml`.
-- [ ] **PR 5, frontend:** `ApiClient`, `Player`, `Overlay` + `Layer` classes, panels, thin entry points.
+- [x] **PR 5, frontend:** `ApiClient`, `Player`, `Overlay` + `Layer` classes, panels, thin entry points. As built: the scripts move to `web/js/` (`layers/`, `panels/`); the stroke and contact badges are a DOM `Layer` (`StrokeBadges`); the strokes panel is a `StrokeStore` shown by `StrokeEditor`, `StrokeSets` and `StrokeList`; Home gets `LibraryTable`, `TypeTotals` and `Uploader`.
 
 ## Skills
 

@@ -1,0 +1,100 @@
+// SkeletonLayer (TLD-0006): data/poses/<file>.json from the pose engine, contract v1, drawn on the pose canvas.
+import { $, CONFIG, say, token } from "../common.js";
+import { Layer } from "../overlay.js";
+
+const sideOf = (name) => (name.startsWith("l_") ? "left" : name.startsWith("r_") ? "right" : "center");
+
+export class SkeletonLayer extends Layer {
+  constructor(client) {
+    super("pose");
+    this.api = client;
+    this.pose = null; // the current video's pose file, or null
+    this.id = null;
+  }
+
+  async load(v) {
+    this.id = v.id;
+    this.pose = null; // never draw the previous video's skeleton
+    this.changed();
+    say($("pose-msg"), "");
+    if (!v.exists) return;
+    let p = null, msg = "", warn = false;
+    try {
+      p = await this.api.file(`/api/videos/${v.id}/pose`);
+      if (!p) msg = "No skeleton for this video yet: run Body pose in the Pipeline panel below the video.";
+    } catch (e) {
+      [msg, warn] = [`Could not load the skeleton: ${e.message}`, true];
+    }
+    if (v.id !== this.id) return; // another video was selected meanwhile
+    if (p && p.version !== 1) [p, msg, warn] = [null, `The pose file is version ${p.version}; this page reads version 1.`, true];
+    const frames = Math.round(v.duration_s * v.fps);
+    if (p && (Math.abs(p.frames - frames) > 1 || Math.abs(p.fps - v.fps) > 0.01)) {
+      [msg, warn] = [`Warning: the pose file has ${p.frames} frames at ${p.fps.toFixed(3)} fps, the video ${frames} at ` +
+        `${v.fps.toFixed(3)} fps. The skeleton may drift; re-run Body pose.`, true];
+    }
+    this.pose = p;
+    say($("pose-msg"), msg, warn);
+    this.changed();
+  }
+
+  draw(f) {
+    const pose = this.pose, skel = $("skeleton-on").checked;
+    $("pose-legend").hidden = !pose || !skel;
+    if (!pose) return;
+    const c = this.canvas, g = this.g, pts = pose.smooth[f];
+    // source pixels -> canvas pixels, one factor per axis (keypoints are in the decoder's pixels)
+    this.sx = c.width / pose.width;
+    this.sy = c.height / pose.height;
+    this.lw = Math.max(2 * devicePixelRatio, c.height / 180) * CONFIG.ui.skeleton_scale;
+    g.lineCap = "round";
+    if (skel && pts) {
+      this.bones(g, pts);
+      this.joints(g, pts);
+    }
+    if ($("raw-on").checked) this.raw(g, pose.raw[f] || []);
+  }
+
+  bones(g, pts) {
+    const { keypoints, skeleton } = this.pose, lw = this.lw;
+    for (const outline of [true, false]) { // a dark stroke under each line holds contrast on any court
+      for (const [a, b] of skeleton) {
+        const p = pts[a], q = pts[b];
+        if (!p || !q) continue; // a joint not seen: draw nothing rather than guess
+        const sa = sideOf(keypoints[a]), side = sa === sideOf(keypoints[b]) ? sa : "center";
+        g.setLineDash(!outline && side === "right" ? [2 * lw, 1.5 * lw] : []); // dashed right: not colour alone
+        g.strokeStyle = token(outline ? "--outline" : `--${side}`);
+        g.lineWidth = outline ? lw + 2 * devicePixelRatio : lw;
+        g.beginPath();
+        g.moveTo(p[0] * this.sx, p[1] * this.sy);
+        g.lineTo(q[0] * this.sx, q[1] * this.sy);
+        g.stroke();
+      }
+    }
+  }
+
+  joints(g, pts) { // a dot on every tracked joint, in its side's colour: shows exactly which points the model found
+    g.setLineDash([]);
+    g.lineWidth = devicePixelRatio;
+    g.strokeStyle = token("--outline");
+    pts.forEach((p, k) => {
+      if (!p) return;
+      g.fillStyle = token(`--${sideOf(this.pose.keypoints[k])}`);
+      this.dot(g, p, this.lw * 1.6);
+    });
+  }
+
+  raw(g, pts) { // the detector's points before stitching and smoothing (a debugging layer)
+    g.fillStyle = token("--raw-point");
+    g.strokeStyle = token("--outline");
+    g.lineWidth = devicePixelRatio;
+    g.setLineDash([]);
+    for (const p of pts) if (p) this.dot(g, p, this.lw * 0.8);
+  }
+
+  dot(g, p, r) {
+    g.beginPath();
+    g.arc(p[0] * this.sx, p[1] * this.sy, r, 0, 2 * Math.PI);
+    g.fill();
+    g.stroke();
+  }
+}
