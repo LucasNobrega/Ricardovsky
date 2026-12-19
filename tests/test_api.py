@@ -239,6 +239,9 @@ def check_court(c, vid):
     moves = c.get(f"/api/stroke-sets/{sets[0]['id']}/movement").json()
     assert [m["id"] for m in moves] == [s["id"] for s in strokes] and strokes and {"stance", "split_s"} <= moves[0].keys(), moves
     assert c.get("/api/stroke-sets/999/movement").status_code == 404
+    motion = c.get(f"/api/stroke-sets/{sets[0]['id']}/motion").json()  # TLD-0029: the body unseen, no objects file
+    assert [m["id"] for m in motion] == [s["id"] for s in strokes] and motion[0]["head_speed"] is None, motion
+    assert c.get("/api/stroke-sets/999/motion").status_code == 404
     pose.write_text(before)
     assert c.get("/api/videos/999/court-track").status_code == 404
     r = c.post(f"/api/court-shots/{none['id']}/reset")  # no auto court: a default one to drag into place

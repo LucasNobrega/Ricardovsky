@@ -96,7 +96,7 @@ flowchart LR
 | 8 · Movement v2 | 🔜 next | 4, 5 | split-step width, steps to the ball, reaction time, median speed, a view without the video | — |
 | 9 · Rallies + match stats | 🔜 planned | 3, 5, 7 | rallies and points from the ball's hits and bounces; serve %, in/out, placement, speeds, coverage | — |
 | 10 · Strokes v2: fusion | 🔨 in progress | 5, 6, labels | precise contact and classes from pose + ball + racket ✅; the racket tracked through the swing ✅; live labelling, then a learned spotter on the pose (the rules keep the contact) | [TLD-0016](tld/0016-strokes-v2-fusion.md), [TLD-0028](tld/0028-racket-tracking.md), [TLD-0030](tld/0030-live-stroke-labelling.md), [TLD-0031](tld/0031-learned-stroke-spotter.md), #40, #19 |
-| 11 · Swing metrics 2D | 🔜 planned | 5, 10 | racket drop, end of swing, head speed, wrist angle, contact relative to the body | — |
+| 11 · Swing metrics 2D | ✅ done | 5, 10 | the motion model: the chain's angles and angular speeds, phases, sequencing, racket drop, finish, head speed (in the picture), lag, contact relative to the body | [TLD-0029](tld/0029-motion-model.md) |
 | 12 · Sessions: several videos | 🔜 planned | 4 | videos of one scene grouped, synced by sound, one court frame, fused tracks | — |
 | 13 · Ball in 3D | 🔜 planned | 9 (12 for triangulation) | flight between bounces in 3D; contact height, rising/falling, net clearance, serve speed | — |
 | 14 · Body in 3D + comparison | 🔜 planned | 10, 11 (12 for triangulation) | 3D skeleton, strokes aligned in time, overlay with a reference, a 3D view without the video | — |
