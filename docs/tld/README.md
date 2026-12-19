@@ -29,4 +29,4 @@
 | [0025](0025-capture-guide.md) | Capture guide and camera check (#50) | Implemented | [#57](https://github.com/LucasNobrega/Ricardovsky/pull/57) |
 | [0028](0028-racket-tracking.md) | The racket tracked as a body held in the hand | Implemented | [#61](https://github.com/LucasNobrega/Ricardovsky/pull/61) |
 | [0029](0029-motion-model.md) | The motion model: strokes as movement of a body chain | Draft | — |
-| [0032](0032-algorithm-tables.md) | Every algorithm kept and selectable: shared keys, a table per algorithm | Approved | — |
+| [0032](0032-algorithm-tables.md) | Every algorithm kept and selectable: shared keys, a table per algorithm | Implemented | [#62](https://github.com/LucasNobrega/Ricardovsky/pull/62) |

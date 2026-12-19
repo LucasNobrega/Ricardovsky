@@ -1,6 +1,6 @@
 # TLD-0032: Every algorithm kept and selectable
 
-**Status:** Approved · **Date:** 2026-12-20 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-20 · **PR:** #62
 
 ## Goal
 Architecture, for every phase: no algorithm is thrown away. Each one stays registered, and the toml picks it, so any alternative can be run, compared or brought back by changing one line. The owner asked for this on 2026-12-20: "Never throw away anything… in case we want to compare or go back to a previous solution."
