@@ -1,6 +1,6 @@
 # TLD-0015: Object-oriented structure, pluggable algorithms
 
-**Status:** Draft · **Date:** 2026-12-19 · **PR:** —
+**Status:** Approved · **Date:** 2026-12-19 · **PR:** —
 
 ## Goal
 
