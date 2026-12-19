@@ -1,6 +1,6 @@
 # TLD-0016: Strokes v2, fusion of pose, ball and racket
 
-**Status:** Approved · **Date:** 2026-12-19 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-19 · **PR:** #59
 
 ## Goal
 Roadmap phase 10 (strokes v2), first ticket. Strokes v1 ([TLD-0010](0010-automatic-stroke-classification.md)) reads the body alone: contact is the wrist-speed peak (62 ms mean error), forehand vs backhand is the gap between the wrists, and slice vs topspin is the wrist's height change. The objects file ([TLD-0011](0011-ball-and-racket-tracking.md)) now has the ball and the near racket per frame. This ticket uses them: contact where the ball turns at the racket, timed between frames, and the class from the side the ball is struck on and the racket head's path.
