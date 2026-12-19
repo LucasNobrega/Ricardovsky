@@ -1,6 +1,6 @@
 # TLD-0021: The court follows the camera (#23)
 
-**Status:** Approved · **Date:** 2026-12-19 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-19 · **PR:** #47
 
 ## Goal
 When the camera pans or zooms, the court overlay should follow it, not hold still and then jump. This is roadmap **phase 4** (court geometry). #46 set the first half: keyframes every 0.1 s, and each one compared with its shot's first so that no shot drifts. The court still stepped from shot to shot, and a pan cut every per-shot measure into pieces: ball flights broke and speed was dropped at each shot.
