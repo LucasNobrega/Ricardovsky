@@ -1,6 +1,6 @@
 # TLD-0028: The racket tracked as a body held in the hand
 
-**Status:** Approved · **Date:** 2026-12-20 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-20 · **PR:** #61
 
 ## Goal
 Today the racket is found frame by frame: the detection whose handle is nearest the racket-hand wrist. A frame where the detector misses (motion blur at contact, the racket edge-on, the body in front) has no racket, and nothing carries it over. Yet the racket is not a free object. During a stroke its handle is in the dominant hand, its length is fixed, and its angle to the forearm changes continuously. This ticket tracks the racket as that: a rigid body hanging from the wrist, fitted over time to the detections, filled where they are missing. It's roadmap **phase 10** (strokes v2) and the base of **phase 11** (swing metrics), and the racket half of [TLD-0029](0029-motion-model.md).
