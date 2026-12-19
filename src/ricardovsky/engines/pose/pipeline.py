@@ -19,18 +19,20 @@ class PosePipeline:
         self.estimator, self.stitcher, self.smoother = estimator, stitcher, smoother
         self.params = estimator.params
 
-    def run(self, video, progress=None, ground=None):
+    def run(self, video, progress=None, ground=None, picks=None):
         """progress(fraction of the metadata frame count, below 1) is called after every frame. ground: the court, for
-        the stitcher (PlayerStitcher.stitch), or None.
+        the stitcher (PlayerStitcher.stitch), or None. picks: {"near": [(frame, x, y)], "far": [...]}, the owner's
+        clicks on each player (#49), or None.
         Returns (keypoints file as a dict, raw (frames, 17, 3), smoothed (frames, 17, 2), frame count in the metadata)."""
         fps, meta_frames, width, height = self.probe(video)
         tick = progress and (lambda n: progress(min(n / max(meta_frames, 1), 0.99)))
         boxes, kp, frames = self.estimator.track(video, tick)
-        raw, switches = self.player(boxes, kp, frames, fps, ground)
+        picks = picks or {}
+        raw, switches = self.player(boxes, kp, frames, fps, ground, "near", picks.get("near", ()))
         sm = self.smoother.smooth(raw, fps, cuts=switches)
         far = None
         if self.params.players == "both" and ground:
-            far_raw, far_switches = self.player(boxes, kp, frames, fps, ground, "far")
+            far_raw, far_switches = self.player(boxes, kp, frames, fps, ground, "far", picks.get("far", ()))
             far = far_raw, self.smoother.smooth(far_raw, fps, cuts=far_switches), far_switches
         return contract(video, fps, width, height, raw, sm, self.record(), switches, far), raw, sm, meta_frames
 
@@ -44,11 +46,11 @@ class PosePipeline:
             raise ValueError(f"OpenCV can't read {os.path.basename(video)}")
         return fps, frames, width, height
 
-    def player(self, boxes, kp, frames, fps, ground=None, half="near"):
+    def player(self, boxes, kp, frames, fps, ground=None, half="near", picks=()):
         """The stitched player's raw keypoints (frames, 17, 3), NaN when absent, and the id switches."""
         raw, switches = np.full((frames, len(NAMES), 3), np.nan), []
         if boxes:
-            chosen, switches = self.stitcher.stitch(boxes, fps, ground, half)
+            chosen, switches = self.stitcher.stitch(boxes, fps, ground, half, picks)
             for i, tid in chosen.items():
                 raw[i] = kp[tid, i]
         return raw, switches

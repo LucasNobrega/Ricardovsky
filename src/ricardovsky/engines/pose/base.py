@@ -27,9 +27,10 @@ class PlayerStitcher(Strategy, ABC):
     Params = PoseParams
 
     @abstractmethod
-    def stitch(self, boxes, fps, ground=None, half="near"):
+    def stitch(self, boxes, fps, ground=None, half="near", picks=()):
         """({frame: track id}, sorted frames where the id changes). ground(frames, points) -> (n, 2) court metres
-        (NaN without a court), or None. half: "near" or "far" (TLD-0022; the far one needs ground)."""
+        (NaN without a court), or None. half: "near" or "far" (TLD-0022; the far one needs ground). picks: [(frame, x,
+        y)], the owner's clicks on this player (#49), which seed it instead of the stitcher's own choice."""
 
 
 class Smoother(Strategy, ABC):

@@ -37,7 +37,7 @@ def test_api():
     with TestClient(app) as c:
         # empty data dir: schema created, latest version, no videos
         assert DATA.is_dir()
-        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.migrations) == 6
+        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.migrations) == 7
         assert c.get("/api/videos").json() == []
 
         # the two pages (TLD-0005)
@@ -69,6 +69,17 @@ def test_api():
             r = c.patch(f"/api/videos/{vid}", json=bad)
             assert r.status_code == 422 and isinstance(r.json()["detail"], str), r.text
         assert c.patch("/api/videos/999", json={}).status_code == 404
+
+        # picked players (#49): stored, shown with the video, checked against its frames and picture, cleared
+        assert v["picks"] == {"near": [], "far": []}
+        r = c.put(f"/api/videos/{vid}/picks", json={"near": [[5, 32.0, 40.5]], "far": []})
+        assert r.status_code == 200 and r.json()["picks"] == {"near": [[5, 32.0, 40.5]], "far": []}, r.text
+        assert c.get("/api/videos").json()[0]["picks"]["near"] == [[5, 32.0, 40.5]]
+        for bad in ({"near": [[20, 1, 1]]}, {"far": [[0, 64, 1]]}, {"near": [[0, 1]]}):  # frame 20 of 20, x = width
+            assert c.put(f"/api/videos/{vid}/picks", json=bad).status_code == 422, bad
+        assert c.put(f"/api/videos/{vid}/picks", json={}).json()["picks"] == {"near": [], "far": []}
+        with db.connect() as con:
+            assert con.execute("SELECT picks FROM videos WHERE id = ?", (vid,)).fetchone()[0] is None
 
         sets = check_stroke_sets(c, vid)
 
@@ -149,7 +160,7 @@ def test_api():
     # restart: migration is a no-op, data kept
     db.migrate()
     con = db.connect()
-    assert con.execute("PRAGMA user_version").fetchone()[0] == 6
+    assert con.execute("PRAGMA user_version").fetchone()[0] == len(db.migrations)
     assert con.execute("SELECT count(*) FROM strokes").fetchone()[0] == 1
 
     # FK rules: a player with videos can't be deleted; deleting a video deletes its strokes
@@ -433,7 +444,7 @@ def test_migrate_from_v1():
         db.migrations = full
         db.migrate()
         con = db.connect()
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert con.execute("PRAGMA user_version").fetchone()[0] == len(full)
         with con:
             con.execute("INSERT INTO jobs (video_id, step) SELECT id, 'pose' FROM videos WHERE filename = 'old.mp4'")
         assert tuple(con.execute("SELECT status, progress FROM jobs").fetchone()) == ("queued", 0)
@@ -498,7 +509,7 @@ def test_migrate_stroke_sets():
         db.migrations = full
         db.migrate()
         con = db.connect()
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert con.execute("PRAGMA user_version").fetchone()[0] == len(full)
         assert [tuple(r) for r in con.execute("SELECT ss.video_id, name, source, params, is_best FROM stroke_sets ss ORDER BY video_id")] \
             == [(a, "Manual", "manual", None, 1), (b, "Manual", "manual", None, 1)]  # no set for a video without strokes
         after = [tuple(r) for r in con.execute("SELECT s.id, ss.video_id, type, start_s, end_s, contact_s, notes, s.created_at"

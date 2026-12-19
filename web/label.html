@@ -85,6 +85,12 @@
           </div>
         </div>
         <p id="court-hint" class="hint" aria-live="polite"></p>
+        <div class="court-bar" role="group" aria-label="Who the players are">
+          <button type="button" id="pick-near" aria-pressed="false" title="Then click on the near player: Body pose follows them, not a coach or a ball kid">Pick near player</button>
+          <button type="button" id="pick-far" aria-pressed="false" title="Then click on the far player (Body pose needs Court for the far player)">Pick far player</button>
+          <button type="button" id="pick-clear" hidden>Clear picks</button>
+          <p id="pick-msg" class="hint" role="status" aria-live="polite"></p>
+        </div>
         <details class="help">
           <summary>Keyboard shortcuts</summary>
           <dl>
