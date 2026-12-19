@@ -1,6 +1,6 @@
 # TLD-0030: Live stroke labelling
 
-**Status:** Implemented (calibration pending) · **Date:** 2026-12-20 · **PR:** —
+**Status:** Implemented (calibration pending) · **Date:** 2026-12-20 · **PR:** [#63](https://github.com/LucasNobrega/Ricardovsky/pull/63)
 
 ## Goal
 Roadmap phase 10 (strokes v2): the labelled strokes a learned stroke spotter needs ([TLD-0031](0031-learned-stroke-spotter.md)), and an evaluation set bigger than today's 33 contacts on 2 videos. Labelling a stroke today takes about 4 keys plus seeking, frame by frame. Live labelling takes one key held through the stroke while the video plays, so an hour of tennis is labelled in about an hour, or two at half speed.
