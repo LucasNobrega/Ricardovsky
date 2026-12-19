@@ -41,8 +41,8 @@ host = "local"                           # where make deploy runs the worker: "l
 [court]
 detector = "line_fit"                    # registered: line_fit (white lines fitted to the court model, Farin)
 work_width = 1280                        # frames are fitted at this width
-every_s = 0.5                            # a keyframe this often, seconds (and the first frame after a cut)
-move = 0.01                              # a new shot when the court's points move this share of the frame width
+every_s = 0.1                            # a keyframe this often, seconds (and the first frame after a cut)
+move = 0.005                             # a new shot when the court's points move this share of the frame width from the shot's start
 cut = 0.5                                # a cut: colour histogram distance between two frames above this
 bright = 150                             # line pixel: at least this bright (0-255),
 contrast = 20                            # and this much brighter than the pixels beside it

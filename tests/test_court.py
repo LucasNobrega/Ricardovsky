@@ -66,9 +66,9 @@ def test_run_cuts_and_shots():
         out.write(np.full((H, W, 3), (60, 120 + i, 200), np.uint8))
     out.release()
     seen = []
-    doc = run(path, court.METRES, court.LINES, CourtParams(), progress=seen.append)  # keyframes every 12 frames + cuts
+    doc = run(path, court.METRES, court.LINES, CourtParams(), progress=seen.append)  # keyframes every 2 frames + cuts
     assert (doc["frames"], doc["width"], doc["height"]) == (50, W, H) and seen and max(seen) < 1
-    assert [(s["start"], s["end"]) for s in doc["shots"]] == [(0, 18), (18, 30), (30, 50)], doc["shots"]
+    assert [(s["start"], s["end"]) for s in doc["shots"]] == [(0, 15), (15, 30), (30, 50)], doc["shots"]  # the pan at its frame
     for s, h in zip(doc["shots"], (TRUTH, panned)):
         assert np.abs(np.array(s["keypoints"]) - project(h, court.METRES)).max() < 4  # mp4v blurs the lines a little
     assert doc["shots"][2]["keypoints"] is None
@@ -184,11 +184,22 @@ def test_movement_stats():
     assert row["top_speed"] == 2.0 and row["moved_m"] > 2 and row["split_s"] == 0.88, row  # the dip at 38, 22 frames before
 
 
+def test_slow_pan_starts_shots():
+    """A pan moving under tol per keyframe still starts a new shot each time it has moved tol from the shot's start."""
+    from ricardovsky.engines.court.line_fit import ShotTracker
+    court = np.zeros((14, 2))
+    pan = [(i, court + [3.0 * i, 0], 1.0) for i in range(10)]  # 3 px a keyframe, 27 px in all
+    groups = ShotTracker.groups(pan, tol=10)
+    assert [[kf[0] for kf in g] for g in groups] == [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9]], groups
+    assert len(ShotTracker.groups([(0, None, 0), (1, None, 0), (2, court, 1)], tol=10)) == 2  # no court, then one
+
+
 if __name__ == "__main__":
     test_court_track_and_near_only()
     test_on_court()
     test_ankles_at_ankle_height()
     test_movement_stats()
+    test_slow_pan_starts_shots()
     test_fit_finds_the_court()
     test_no_court()
     test_run_cuts_and_shots()
