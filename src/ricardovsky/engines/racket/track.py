@@ -20,7 +20,8 @@ ARM = {"right": (8, 10), "left": (7, 9)}  # COCO elbow, wrist
 @dataclass(frozen=True)
 class HeldParams:
     kp_conf: float = 0.3  # a detected keypoint below this confidence is unseen
-    smooth: float = 2.0  # the weight of the angle's and length's second difference (at 25 fps; higher: smoother)
+    smooth: float = 0.05  # the weight of the second difference (at 25 fps; higher: smoother): the fit through the kept
+    stiff: float = 2.0  # detections, and the stiffer one that finds the wrong detections first
     max_gap_s: float = 0.3  # a frame is filled only this close to a detection
     huber: float = 0.3  # radians: an angle further than this from the fit counts less
     reject: float = 0.7  # radians: a detection further than this from the fit is wrong, and the fit replaces it
@@ -55,21 +56,19 @@ class HeldRacketTracker(Strategy):
         for f, r in enumerate(near):
             if r:
                 kp[f] = r[1]
-        seen = (kp[:, [HANDLE, TOP], 2] >= p.kp_conf).all(axis=1) & np.isfinite(phi)
-        shaft = kp[:, TOP, :2] - kp[:, HANDLE, :2]
+        # the axis from the head's bottom to its top: the detector's two surest points (the handle is its weakest)
+        seen = (kp[:, [BOTTOM, TOP], 2] >= p.kp_conf).all(axis=1) & np.isfinite(phi)
+        shaft = kp[:, TOP, :2] - kp[:, BOTTOM, :2]
         theta = np.arctan2(shaft[:, 1], shaft[:, 0])
         length = np.linalg.norm(shaft, axis=1)
         seen &= length > 1
         if seen.sum() < 2:
             return [self.out(r, False) for r in near]
-        shape, grip = self.shape(kp, theta, length, wrist, seen)
-        delta, log_l, gap = np.full(n, np.nan), np.full(n, np.nan), np.zeros(n, bool)
-        for a, b in self.stretches(np.isfinite(phi), cuts):
-            obs = seen[a:b]
-            if obs.sum() >= 2:
-                delta[a:b] = self.fit(wrap(theta[a:b] - phi[a:b]), obs, fps, p.huber, p.reject)
-                log_l[a:b] = self.fit(np.log(np.where(obs, length[a:b], 1.0)), obs, fps, np.inf, np.inf)
-                gap[a:b] = self.between(obs, round(p.max_gap_s * fps))
+        # every point from the wrist, in the racket's own frame (along the axis, across it) / L: near-constant while
+        # the hand holds the handle, but the pose's wrist, the hand's angle and the head turning about the shaft move
+        # them, so each is fitted per frame too, between the detections
+        local = np.einsum("nji,nkj->nki", rot(np.nan_to_num(theta)), kp[:, :, :2] - wrist[:, None]) / np.maximum(length, 1)[:, None, None]
+        delta, log_l, held, gap = self.fit_all(theta - phi, length, local, seen, np.isfinite(phi), cuts, fps)
         off = seen & ~(np.abs(wrap(theta - phi - delta)) <= p.reject)  # NaN delta: off too
         off &= ~self.long_runs(off, seen, round(p.max_gap_s * fps))  # detections off the fit for long: not held
         out = []                                                       # by the racket hand (a handover), kept as seen
@@ -77,22 +76,29 @@ class HeldRacketTracker(Strategy):
             if seen[f] and not off[f]:
                 out.append(self.out(near[f], False))
             elif gap[f] and np.isfinite(delta[f]):
-                out.append(self.filled(phi[f] + delta[f], np.exp(log_l[f]), wrist[f], shape, grip))
+                out.append(self.filled(phi[f] + delta[f], np.exp(log_l[f]), wrist[f], held[f]))
             else:
                 out.append(self.out(near[f], False) if near[f] and not seen[f] else None)
         return out
 
-    def shape(self, kp, theta, length, wrist, seen):
-        """The racket's points in its own frame, (along, across) / L, and the grip's offset from the wrist, (along,
-        across) / L: medians over the confident detections. ponytail: one shape per video, so a racket turning about its
-        shaft (the head's width changing) is drawn at its median width."""
-        r_inv = np.transpose(rot(theta[seen]), (0, 2, 1))
-        local = np.einsum("nij,nkj->nki", r_inv, kp[seen, :, :2] - kp[seen, HANDLE, None, :2]) / length[seen, None, None]
-        ok = kp[seen, :, 2] >= self.params.kp_conf
-        shape = np.array([np.median(local[ok[:, k], k], axis=0) if ok[:, k].any() else (np.nan, np.nan) for k in range(5)])
-        shape[[LEFT, RIGHT], 1] = np.sign(shape[[LEFT, RIGHT], 1]) * np.abs(shape[[LEFT, RIGHT], 1]).mean()  # symmetric
-        g = np.einsum("nij,nj->ni", r_inv, kp[seen, HANDLE, :2] - wrist[seen]) / length[seen, None]
-        return shape, np.median(g[np.isfinite(g).all(axis=1)], axis=0) if np.isfinite(g).any() else np.zeros(2)
+    def fit_all(self, delta_seen, length, local, seen, posed, cuts, fps):
+        """Per frame, over each stretch with at least 2 detections: the angle to the forearm, log L, every point in the
+        racket's frame, and whether the frame lies between detections close enough to fill."""
+        p, n = self.params, len(seen)
+        delta, log_l, gap, held = np.full(n, np.nan), np.full(n, np.nan), np.zeros(n, bool), np.full((n, 5, 2), np.nan)
+        for a, b in self.stretches(posed, cuts):
+            obs = seen[a:b]
+            if obs.sum() < 2:
+                continue
+            delta[a:b] = self.fit(wrap(delta_seen[a:b]), obs, fps, p.huber, p.reject)
+            obs = obs & (np.abs(wrap(delta_seen[a:b] - delta[a:b])) <= p.reject)  # the rest: only the kept detections
+            if obs.sum() < 2:
+                continue
+            log_l[a:b] = self.fit(np.log(np.where(obs, length[a:b], 1.0)), obs, fps, np.inf, np.inf)
+            for k, i in np.ndindex(5, 2):
+                held[a:b, k, i] = self.fit(np.where(obs, local[a:b, k, i], 0.0), obs, fps, p.huber, np.inf)
+            gap[a:b] = self.between(obs, round(p.max_gap_s * fps))
+        return delta, log_l, held, gap
 
     @staticmethod
     def hand_of(near, smooth):
@@ -117,28 +123,25 @@ class HeldRacketTracker(Strategy):
         return out
 
     def fit(self, y, obs, fps, huber, reject):
-        """x minimising sum over the observed frames of w (x - y)^2 + lam * sum (second difference of x)^2, with Huber
-        weights w from the residuals (a few reweighting rounds), then a last round without the observations further
-        than reject from the fit. y and x per frame of one stretch."""
+        """x minimising sum over the observed frames of w (x - y)^2 + lam * sum (second difference of x)^2. First
+        stiff: Huber weights w from the residuals (a few reweighting rounds), and the observations further than reject
+        from it get w = 0. Then the last round at the light smoothness, which a lone wrong detection can't bend (a light
+        fit alone would pass through it). y and x per frame of one stretch."""
         from scipy import sparse
         from scipy.sparse.linalg import spsolve
 
         n = len(y)
-        lam = self.params.smooth * (fps / 25) ** 3  # the same smoothness in time at any frame rate
         if n < 3:
             return np.where(obs, y, np.nanmean(y[obs]))
         d2 = sparse.diags([1.0, -2.0, 1.0], [0, 1, 2], shape=(n - 2, n))
-        penalty = lam * (d2.T @ d2)
-        w = obs.astype(float)
-        target = np.where(obs, y, 0.0)
-        x = target
-        for i in range(6):
-            x = spsolve((sparse.diags(w) + penalty).tocsc(), w * target)
+        rough = (d2.T @ d2) * (fps / 25) ** 3  # the same smoothness in time at any frame rate
+        w, target = obs.astype(float), np.where(obs, y, 0.0)
+        for _ in range(5):
+            x = spsolve((sparse.diags(w) + self.params.stiff * rough).tocsc(), w * target)
             r = np.abs(np.where(obs, y - x, 0.0))
             w = np.where(obs, np.where(r <= huber, 1.0, huber / np.maximum(r, 1e-9)), 0.0)
-            if i == 4:
-                w[r > reject] = 0.0  # the last round: a wrong detection counts for nothing
-        return x
+        w[r > reject] = 0.0  # a wrong detection counts for nothing
+        return spsolve((sparse.diags(w) + self.params.smooth * rough).tocsc(), w * target)
 
     @staticmethod
     def long_runs(off, seen, k):
@@ -168,13 +171,11 @@ class HeldRacketTracker(Strategy):
         return (f - before <= k) & (after - f <= k)
 
     @staticmethod
-    def filled(theta, length, wrist, shape, grip):
-        r = rot(np.array([theta]))[0]
-        g = wrist + r @ grip * length
-        pts = g + (r @ (np.nan_to_num(shape) * length).T).T
+    def filled(theta, length, wrist, local):
+        pts = wrist + (rot(np.array([theta]))[0] @ (local * length).T).T
         lo, hi = pts.min(axis=0), pts.max(axis=0)
         return {"box": [*((lo + hi) / 2).round(1).tolist(), *(hi - lo).round(1).tolist()],
-                "kp": [[*pt.round(1).tolist(), 0.0 if np.isnan(shape[k, 0]) else 0.5] for k, pt in enumerate(pts)],
+                "kp": [[*pt.round(1).tolist(), 0.5] for pt in pts],
                 "tracked": True}
 
     @staticmethod
