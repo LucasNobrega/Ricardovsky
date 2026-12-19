@@ -12,7 +12,7 @@ Issue #37. These are the first footwork measures (roadmap phase 8), built on the
 - the Court map panel shows the video's numbers, and for the stroke under the playhead its numbers and its path on the map.
 
 **Out:**
-- the ankle-height correction (#39): positions carry its ~0.2 m bias, and the base width and stance mostly cancel it;
+- the ankle-height correction (#39): positions carry its ~0.2 m bias, and the base width and stance mostly cancel it; (done in #39 after this PR)
 - joint angles, knee bend, rotation (3D, phases 7–8);
 - comparing players, and storing the stats: they are computed on request, like the track.
 

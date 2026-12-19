@@ -24,9 +24,15 @@ class Court:
         """An image point on the ground -> court metres."""
         return self.metres([point])[0]
 
-    def metres(self, points):
-        """Image points on the ground -> court metres [[x, y]], through the inverse of this court's homography."""
-        h, _ = cv2.findHomography(np.array(self.keypoints, float), METRES, 0)
+    def metres(self, points, height=0.0, size=None):
+        """Image points -> court metres [[x, y]] under them: points on the ground through the inverse of this court's
+        homography, or points `height` m up through its camera (size: the image's (width, height)). Without a camera,
+        on the ground."""
+        camera = height and size and Camera.from_homography(self.homography(), *size)
+        if camera:
+            h = np.linalg.inv(camera.plane(height))
+        else:
+            h, _ = cv2.findHomography(np.array(self.keypoints, float), METRES, 0)
         return cv2.perspectiveTransform(np.array([points], float), h)[0].round(2).tolist()
 
     @classmethod
@@ -86,6 +92,10 @@ class Camera:
         rhs = -np.array([a[2] * b[2], a[2] ** 2 - b[2] ** 2])
         w = lhs @ rhs / (lhs @ lhs)  # 1 / f²
         return w ** -0.5 if w > 0 and 0.2 * width < w ** -0.5 < 20 * width else None
+
+    def plane(self, z):
+        """The homography of the horizontal plane z metres up: (x, y) metres -> pixels."""
+        return self.p[:, [0, 1, 3]] + np.outer(self.p[:, 2], [0, 0, z])
 
     def project(self, pts):
         q = np.column_stack([pts, np.ones(len(pts))]) @ self.p.T
