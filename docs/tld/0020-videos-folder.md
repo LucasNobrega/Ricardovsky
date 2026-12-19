@@ -1,6 +1,6 @@
 # TLD-0020: The videos in their own folder (a big disk)
 
-**Status:** Approved · **Date:** 2026-12-19 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-19 · **PR:** #45
 
 ## Goal
 Keep the videos on a big disk (the owner's HDD at `/home/lucas/movies/ricardovsky`), and keep everything else on the SSD where it is today. This is infrastructure under roadmap phase 2 (web app): more labelled videos (#40) need the room.
