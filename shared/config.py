@@ -8,7 +8,7 @@ import tomllib
 DEFAULTS = {
     "upload": {"max_mb": 1024, "extensions": [".mp4", ".webm", ".mov"]},
     "ui": {"contact_show_s": 0.2, "playback_rates": [0.25, 0.5, 1],
-           "layers": {"overlay": True, "skeleton": True, "raw_points": False, "court": True, "ball": True}, "skeleton_scale": 1.0},
+           "layers": {"overlay": True, "skeleton": True, "raw_points": False, "court": True, "ball": True, "racket": True}, "skeleton_scale": 1.0},
     "pose": {},
     "worker": {"host": "local"},
 }

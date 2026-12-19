@@ -4,6 +4,7 @@ usage: make worker   (python -m worker [--model yolo26m-pose.pt]; RICARDOVSKY_DA
        Pose settings: [pose] in ricardovsky.toml (TLD-0008), read once at start; a bad value stops the worker.
        make pose     (python -m worker pose VIDEO [-o OUT] [--render MP4] [--model ...]: one run, no DB, no queue)
        make eval-strokes (python -m worker eval-strokes [-o REPORT.md]: stroke spotting vs the labels, DB read-only)
+       make train-racket (python -m worker train-racket: racket keypoints fine-tuned on RacketVision, TLD-0011)
        make deploy   (python -m worker service: installs and restarts the worker as a systemd user service, TLD-0013)
 
 The app (in Docker, no torch) and this process (host .venv) share data/ricardovsky.db through the bind mount.
@@ -154,11 +155,12 @@ def court(filename, progress):
 
 
 def objects(filename, progress):
-    """The ball (TLD-0011): detected on every frame, cleaned into flights, bounces placed on the court."""
+    """The ball and the near racket (TLD-0011): the ball detected on every frame, cleaned into flights, bounces placed
+    on the court; the racket nearest the racket hand, when make train-racket has made its weights."""
     import subprocess
     from dataclasses import asdict
 
-    from engines.objects import ball
+    from engines.objects import ball, racket
     from engines.objects.track import TrackParams, clean, pick, to_court
     from shared import court as model
 
@@ -171,7 +173,10 @@ def objects(filename, progress):
     shots = [(s, e, kp and json.loads(kp)) for s, e, kp in sql(
         "SELECT start_frame, end_frame, keypoints FROM court_shots s JOIN videos v ON v.id = s.video_id"
         " WHERE v.filename = ? ORDER BY start_frame", filename)]
-    dets, frames, fps, (width, height) = ball.detect(video, weights, cuts=[s for s, _, _ in shots], progress=progress)
+    racket_weights = files.DATA / "models" / RACKET_WEIGHTS
+    share = 0.6 if racket_weights.is_file() else 1.0  # of the progress bar: the ball pass, then the racket pass
+    dets, frames, fps, (width, height) = ball.detect(video, weights, cuts=[s for s, _, _ in shots],
+                                                     progress=lambda x: progress(x * share))
     params = TrackParams()
     dets = pick(dets, fps, width, params)  # {frame: (x, y, conf)}
     pose = json.loads(files.pose_path(filename).read_text())["smooth"]
@@ -181,19 +186,31 @@ def objects(filename, progress):
         ground=lambda f, xy: to_court(xy, court_of[f], model.METRES) if f in court_of else None,
         court=(model.DOUBLES, model.HALF_LENGTH))
     fill = set(filled)  # a filled frame may hold a dropped detection: its conf is not the ball's
+    rackets = None  # no racket model yet: the page says so
+    if racket_weights.is_file():
+        [(hand,)] = sql("SELECT p.hand FROM videos v LEFT JOIN players p ON p.id = v.player_id WHERE v.filename = ?",
+                        filename)
+        every = racket.detect(video, racket_weights, total=frames, progress=lambda x: progress(share + x * (1 - share)))
+        rackets = [None if (r := racket.near(rs, pose[f] if f < len(pose) else None, hand)) is None
+                   else {"box": r[0], "kp": r[1]}
+                   for f, rs in enumerate(every[:frames] + [[]] * (frames - len(every)))]  # one entry per frame, like ball
     commit = subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True,
                             cwd=Path(__file__).parent).stdout.strip() or None
     doc = {"version": 1, "video": filename, "fps": fps, "frames": frames, "width": width, "height": height,
            "ball": [None if p is None else [round(p[0], 1), round(p[1], 1), None if f in fill else dets[f][2]]
                     for f, p in enumerate(track)],
            "ball_fill": filled, "events": [{"frame": f, "kind": k, "court": m} for f, k, m in events],
-           "params": {"ball_model": ball.URL, "ball_sha256": ball.SHA256, **asdict(params), "commit": commit}}
+           "racket": rackets,
+           "params": {"ball_model": ball.URL, "ball_sha256": ball.SHA256, **asdict(params),
+                      "racket_model": racket_weights.name if rackets is not None else None, "commit": commit}}
     out = files.objects_path(filename)
     out.parent.mkdir(exist_ok=True)
     files.write_atomic(out, json.dumps(doc), lambda: progress(1.0))  # last chance to cancel: the previous file stays
     seen = sum(p is not None for p in track) - len(filled)
+    near = "no racket model: make train-racket" if rackets is None else \
+        f"racket in {sum(r is not None for r in rackets)}/{frames}"
     return (f"ball in {seen + len(filled)}/{frames} frames ({len(filled)} filled, {len(dropped)} dropped), "
-            f"{sum(k == 'bounce' for _, k, _ in events)} bounces")
+            f"{sum(k == 'bounce' for _, k, _ in events)} bounces; {near}")
 
 
 STEPS = {"pose": pose, "strokes": strokes, "court": court, "objects": objects}  # step name (jobs.step CHECK) -> fn(filename, progress) -> summary message
@@ -224,6 +241,16 @@ def run_job(job):
     else:
         finish(job["id"], "done", message)
         print(f"job {job['id']}: done in {time.monotonic() - t0:.1f} s, {message}", flush=True)
+    finally:
+        free_gpu()
+
+
+def free_gpu():
+    """Give the step's GPU memory back: torch keeps it cached, and an idle worker held 4.8 of the 6 GB."""
+    if torch := sys.modules.get("torch"):
+        import gc
+        gc.collect()
+        torch.cuda.empty_cache()
 
 
 def heartbeat(stop):
@@ -356,12 +383,42 @@ def settings():
         sys.exit(f"worker: {e}")
 
 
+RACKET_WEIGHTS = "racket-yolo26s-pose.pt"  # in data/models/, written by make train-racket
+
+
+def train_racket(args):
+    """Fine-tune YOLO26-pose on RacketVision's tennis rackets, score it on the test split, keep it for the objects step."""
+    p = argparse.ArgumentParser(prog="python -m worker train-racket", description=train_racket.__doc__)
+    p.add_argument("--rv", default=str(files.DATA / "datasets" / "racketvision" / "tennis"),
+                   help="RacketVision's tennis/ dir: info/*_coco.json and videos/ (default: data/datasets/racketvision/tennis)")
+    p.add_argument("--epochs", type=int, default=40)
+    p.add_argument("--hours", type=float, default=8.0, help="stop after this long at most (default 8)")
+    a = p.parse_args(args)
+    import shutil
+
+    from engines.objects import train_racket as t
+
+    ds = files.DATA / "datasets" / "racket-yolo"
+    if not (ds / "data.yaml").is_file():
+        print("frames:", t.prepare(a.rv, ds), flush=True)
+    best = t.train(ds / "data.yaml", epochs=a.epochs, hours=a.hours, project=str(files.DATA / "models" / "racket-runs"))
+    score, per, recall, n = t.pck(best, ds)
+    print(f"test: PCK@0.1 {score:.3f} {per}, box recall {recall:.3f} over {n} rackets")
+    out = files.DATA / "models" / RACKET_WEIGHTS
+    shutil.copy(best, out)
+    out.with_suffix(".json").write_text(json.dumps({"pck": score, "per_keypoint": per, "box_recall": recall,
+                                                    "rackets": n, "epochs": a.epochs, "hours": a.hours}))
+    print("->", out)
+
+
 def main():
     global PARAMS
     if sys.argv[1:2] == ["pose"]:
         return pose_once(sys.argv[2:])
     if sys.argv[1:2] == ["eval-strokes"]:
         return eval_strokes(sys.argv[2:])
+    if sys.argv[1:2] == ["train-racket"]:
+        return train_racket(sys.argv[2:])
     if sys.argv[1:2] == ["service"]:
         return service()
     p = argparse.ArgumentParser(prog="python -m worker", description=__doc__.split("\n")[0],

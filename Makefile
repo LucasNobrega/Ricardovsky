@@ -9,7 +9,7 @@ URL := http://localhost:$(or $(RICARDOVSKY_PORT),8000)
 PY ?= .venv/bin/python
 APP_PY ?= .venv-app/bin/python
 
-.PHONY: deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes
+.PHONY: deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes train-racket
 
 deploy: ## build and start the web app, wait until healthy, then (re)start the worker service
 	mkdir -p $(DATA)  # else docker creates it as root and the app can't write the DB
@@ -53,6 +53,9 @@ pose: ## pose of the near player: make pose VIDEO=data/clip.mp4 -> data/poses/cl
 	@test -n "$(VIDEO)" || { echo "usage: make pose VIDEO=data/<clip>"; exit 1; }
 	mkdir -p $(DATA)/poses
 	$(PY) -m worker pose $(VIDEO) -o $(DATA)/poses/$(notdir $(VIDEO)).json
+
+train-racket: ## racket keypoints (TLD-0011): fine-tune YOLO26-pose on RacketVision tennis in data/datasets/ (host .venv, GPU, hours)
+	$(PY) -m worker train-racket
 
 eval-strokes: ## stroke spotting (TLD-0010) on every labelled video with a pose file, scored against the labels (host .venv)
 	$(PY) -m worker eval-strokes

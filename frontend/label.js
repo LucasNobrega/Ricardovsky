@@ -170,7 +170,7 @@ export function renderOverlay(f = shownFrame) {
 }
 // layer toggles, kept across reloads; [checkbox, localStorage key, first-visit default from [ui] layers]
 const LAYERS = CONFIG.ui.layers;
-for (const [id, key, on] of [["overlay-on", "overlay", LAYERS.overlay], ["skeleton-on", "skeleton", LAYERS.skeleton], ["raw-on", "rawPoints", LAYERS.raw_points], ["court-on", "court", LAYERS.court], ["ball-on", "ball", LAYERS.ball]]) {
+for (const [id, key, on] of [["overlay-on", "overlay", LAYERS.overlay], ["skeleton-on", "skeleton", LAYERS.skeleton], ["raw-on", "rawPoints", LAYERS.raw_points], ["court-on", "court", LAYERS.court], ["ball-on", "ball", LAYERS.ball], ["racket-on", "racket", LAYERS.racket]]) {
   $(id).checked = (localStorage.getItem(key) ?? (on ? "1" : "0")) === "1";
   $(id).onchange = (e) => { localStorage.setItem(key, e.target.checked ? "1" : "0"); renderOverlay(); };
 }
