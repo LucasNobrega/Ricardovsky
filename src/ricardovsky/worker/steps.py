@@ -41,6 +41,11 @@ class Step(ABC):
             raise FileNotFoundError("no pose file yet: run Body pose first")
         return json.loads(path.read_text())
 
+    def objects(self, filename):
+        """The objects file (the ball and the near racket), or None before the Ball step ran."""
+        path = self.data.objects_path(filename)
+        return json.loads(path.read_text()) if path.is_file() else None
+
     def write(self, path, doc, progress):
         path.parent.mkdir(exist_ok=True)
         self.data.write_atomic(path, json.dumps(doc), lambda: progress(1.0))  # last chance to cancel: the previous file stays
@@ -80,8 +85,9 @@ class PoseStep(Step):
 
 
 class StrokesStep(Step):
-    """Stroke spotting (TLD-0010) on the pose file, saved as a new auto stroke set (TLD-0012); none is overwritten.
-    A stroke with its contact on the far half of the court is the far player's, and is dropped (TLD-0017)."""
+    """Stroke spotting (TLD-0010) on the pose file, and the objects file when there is one (the fusion spotter reads it,
+    TLD-0016), saved as a new auto stroke set (TLD-0012); none is overwritten. A stroke with its contact on the far half
+    of the court is the far player's, and is dropped (TLD-0017)."""
 
     name = "strokes"
 
@@ -94,7 +100,8 @@ class StrokesStep(Step):
         with self.session() as s:
             vid, hand = s.videos.by_filename(filename)
             shots = s.court.shots_of(filename)
-        pred, far = near_only(self.spotter.detect(pose, hand or "right"), court_track(pose, shots), pose["fps"])
+        pred, far = near_only(self.spotter.detect(pose, hand or "right", self.objects(filename)), court_track(pose, shots),
+                              pose["fps"])
         progress(1.0)  # last chance to cancel: nothing is written yet
         name = f"Auto {time.strftime('%Y-%m-%d %H:%M:%S')}"  # ponytail: two runs in one second clash (UNIQUE, the job fails)
         with self.session() as s:  # the set and its strokes land together

@@ -40,9 +40,11 @@ class StrokeEvaluator:
 
     def data(self):
         counts = {t: sum(lab["type"] == t for v in self.videos for lab in v["labels"]) for t in TYPES}
+        pred = [p for v in self.videos for p in v["pred"]]
         return ["## Data", "",
                 (f"{len(self.videos)} videos, {sum(counts.values())} labelled contacts ({self.skipped} labels without a "
-                 f"contact skipped), {sum(len(v['pred']) for v in self.videos)} predicted."), "",
+                 f"contact skipped), {len(pred)} predicted, the contact of "
+                 f"{sum(p.get('contact_from') == 'ball' for p in pred)} of them from the ball (TLD-0016)."), "",
                 "| Class | Labels |", "|---|---|", *[f"| {t} | {n} |" for t, n in counts.items()], ""]
 
     def contacts(self):

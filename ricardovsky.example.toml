@@ -78,7 +78,7 @@ conf = 0.25                              # the lowest box confidence kept
 reach = 1.0                              # forearms from the wrist to the handle, at most
 
 [strokes]
-spotter = "rules"                        # registered: rules (stage 1, TLD-0010)
+spotter = "fusion"                       # registered: fusion (the rules plus the ball and racket, TLD-0016), rules (stage 1, TLD-0010)
 min_speed = 8.0                          # contact: peak wrist speed, torso lengths per second
 overhead = 0.5                           # serve: racket wrist this far above the shoulders at contact
 toss = 0.5                               # serve: the other wrist this far above the shoulders earlier
@@ -98,3 +98,12 @@ end_speed = 2.0                          # end: the racket wrist slows below thi
 end_max_s = 1.0
 start_fallback_s = 1.0
 end_fallback_s = 0.6
+search_s = 0.1                           # fusion: the ball's turn looked for this far either side of the wrist peak, seconds
+fit_frames = 6                           # fusion: ball points fitted each side of the turn
+turn = 0.5                               # fusion: the ball's velocity changes by this share of its speed (a hit)
+ball_speed = 3.0                         # fusion: the ball this fast on one side of the turn, torso lengths per second
+fit_tol = 0.05                           # fusion: each side's points this close to one flight (rms, torso lengths)
+reach = 1.5                              # fusion: the turn this close to the racket head, torso lengths
+wrist_reach = 2.5                        # fusion: or to the racket wrist when the racket is unseen
+ball_side = 0.3                          # fusion: forehand when the ball is this far to the racket side of the hips
+head_conf = 0.3                          # fusion: a racket point below this confidence is unseen

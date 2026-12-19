@@ -61,8 +61,8 @@ pose: ## pose of the near player: make pose VIDEO=data/clip.mp4 -> data/poses/cl
 train-racket: ## racket keypoints (TLD-0011): fine-tune YOLO26-pose on RacketVision tennis in data/datasets/ (host .venv, GPU, hours)
 	$(PY) -m ricardovsky.worker train-racket
 
-eval-strokes: ## stroke spotting (TLD-0010) on every labelled video with a pose file, scored against the labels (host .venv)
-	$(PY) -m ricardovsky.worker eval-strokes
+eval-strokes: ## stroke spotting (TLD-0010, TLD-0016) on every labelled video with a pose file, scored against the labels (host .venv); ARGS="--spotter rules"
+	$(PY) -m ricardovsky.worker eval-strokes $(ARGS)
 
 worker: ## the worker in the foreground, for debugging (stop the service first: systemctl --user stop ricardovsky-worker)
 	$(PY) -m ricardovsky.worker

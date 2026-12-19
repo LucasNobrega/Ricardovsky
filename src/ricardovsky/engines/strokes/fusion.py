@@ -1,0 +1,122 @@
+"""Stroke spotting v2 (TLD-0016, #40): the rules of v1 plus the ball and the near racket from the objects file
+(TLD-0011). Each cue falls back to v1's when its track is missing, so without an objects file this is v1.
+- contact: where the ball's flight into the player and its flight out meet, between frames, near the racket head;
+- forehand or backhand: the side of the body the ball is struck on;
+- slice or topspin: the racket head's path through contact, not the wrist's."""
+from dataclasses import dataclass
+
+import numpy as np
+
+from ricardovsky.engines.strokes.rules import RuleStrokeSpotter, StrokeParams
+from ricardovsky.registry import register
+
+HEAD = [0, 1, 3, 4]  # the racket's top, bottom (head base), left and right keypoints (racket/train.KEYPOINTS)
+
+
+@dataclass(frozen=True)
+class FusionParams(StrokeParams):
+    search_s: float = 0.1  # contact: the ball's turn is looked for this far either side of the wrist-speed peak
+    fit_frames: int = 6  # contact: ball points fitted on each side of the turn (at least 3)
+    turn: float = 0.5  # contact: the ball's velocity changes by this share of its speed or more (a hit, not a pass)
+    ball_speed: float = 3.0  # contact: the ball moves this fast on one side of the turn, torso lengths/s (not a ball lying still)
+    fit_tol: float = 0.05  # contact: each side's points this close to its quadratic (rms, torso lengths): one ball, one flight
+    reach: float = 1.5  # contact: the turn this close to the racket head, torso lengths
+    wrist_reach: float = 2.5  # contact: or this close to the racket wrist when the racket is unseen
+    ball_side: float = 0.3  # forehand: the ball this far to the racket side of the hips at contact (backhand: the other)
+    head_conf: float = 0.3  # a racket keypoint below this confidence is unseen
+
+
+@register("strokes.spotter", "fusion")
+class FusionStrokeSpotter(RuleStrokeSpotter):
+    """v1's candidates (wrist-speed peaks), start and end; contact and class from the ball and the racket where seen."""
+
+    Params = FusionParams
+
+    def body(self, pose, hand, objects=None):
+        """v1's tracks, plus ball and head: (frames, 2) image points, NaN where unseen, mirrored like the pose."""
+        b = super().body(pose, hand)
+        n, p = len(b.pts), self.params
+        b.ball, b.head, b.meets = np.full((n, 2), np.nan), np.full((n, 2), np.nan), {}
+        for f, xy in enumerate((objects or {}).get("ball", [])[:n]):
+            if xy is not None and xy[2] is not None:  # conf None: filled from a fit, not seen
+                b.ball[f] = xy[:2]
+        for f, r in enumerate(((objects or {}).get("racket") or [])[:n]):
+            kp = np.array(r["kp"], float)[HEAD] if r else None
+            if kp is not None and (kp[:, 2] >= p.head_conf).sum() >= 2:
+                b.head[f] = kp[kp[:, 2] >= p.head_conf, :2].mean(axis=0)
+        if hand == "left":
+            b.ball[:, 0], b.head[:, 0] = pose["width"] - b.ball[:, 0], pose["width"] - b.head[:, 0]
+        return b
+
+    def contact(self, b, c):
+        m = self.meet(b, c)
+        return (m[0], "ball") if m else super().contact(b, c)
+
+    def meet(self, b, c):
+        """(t in frames, (x, y)) where the ball turned at the racket near the wrist-speed peak c, or None. Every split
+        of the ball's points within search_s of c is tried: a quadratic x(t), y(t) through fit_frames points each side,
+        meeting between the last point before and the first after; the split whose fits are closest wins. It counts
+        only when the ball turned there and the meeting point is within reach of the racket."""
+        if c in b.meets:
+            return b.meets[c]
+        p, seen = self.params, np.flatnonzero(np.isfinite(b.ball[:, 0]))
+        s_max, k, best = max(1, round(p.search_s * b.fps)), max(3, p.fit_frames), None
+        for s in range(c - s_max, c + s_max + 1):
+            pre, post = seen[seen <= s][-k:], seen[seen > s][:k]
+            if len(pre) < 3 or len(post) < 3 or s - pre[0] > k + s_max or post[-1] - s > k + s_max:
+                continue
+            qa, qb = (np.polyfit(f - c, b.ball[f], 2) for f in (pre, post))  # (3, 2): one quadratic per coordinate
+            if max(self.rms(q, f - c, b.ball[f]) for q, f in ((qa, pre), (qb, post))) / b.torso[c] > p.fit_tol:
+                continue  # a side mixes two objects (the ball and a spot), or isn't one flight
+            grid = np.arange(pre[-1], post[0] + 1e-9, 0.05) - c
+            xa, xb = (np.stack([np.polyval(q[:, i], grid) for i in (0, 1)], -1) for q in (qa, qb))
+            inside = np.abs(grid) <= s_max  # the meeting point too stays within search_s of the wrist peak
+            if not inside.any():
+                continue
+            grid, xa, xb = grid[inside], xa[inside], xb[inside]
+            i = int(np.argmin(np.linalg.norm(xa - xb, axis=1)))
+            gap = float(np.linalg.norm(xa[i] - xb[i])) / b.torso[c]
+            if best is None or gap < best[0]:
+                va, vb = (np.array([np.polyval(np.polyder(q[:, j]), grid[i]) for j in (0, 1)]) for q in (qa, qb))
+                best = (gap, c + grid[i], (xa[i] + xb[i]) / 2, va, vb)
+        b.meets[c] = None
+        if best is not None:
+            _, t, xy, va, vb = best
+            fast = max(np.linalg.norm(va), np.linalg.norm(vb))  # px per frame
+            turned = fast * b.fps / b.torso[c] >= p.ball_speed and np.linalg.norm(va - vb) >= p.turn * fast
+            if turned and self.at_racket(b, round(float(t)), xy):
+                b.meets[c] = (round(float(t), 2), xy)
+        return b.meets[c]
+
+    @staticmethod
+    def rms(q, t, xy):
+        """The rms distance of the points xy at times t from the quadratics q (3, 2)."""
+        fit = np.stack([np.polyval(q[:, i], t) for i in (0, 1)], -1)
+        return float(np.sqrt(np.mean(np.sum((fit - xy) ** 2, axis=1))))
+
+    def at_racket(self, b, f, xy):
+        """The point is within reach of the racket head seen within 2 frames of f, else of the racket wrist."""
+        p, near = self.params, range(max(f - 2, 0), min(f + 3, len(b.head)))
+        heads = [b.head[g] for g in near if np.isfinite(b.head[g, 0])]
+        if heads:
+            return min(np.linalg.norm(xy - h) for h in heads) / b.torso[f] <= p.reach
+        return np.isfinite(b.racket[f, 0]) and np.linalg.norm(xy - b.racket[f]) / b.torso[f] <= p.wrist_reach
+
+    def forehand(self, b, c):
+        m = self.meet(b, c)
+        if m:
+            side = (m[1][0] - b.hips[c, 0]) / b.torso[c]
+            if abs(side) > self.params.ball_side:
+                return bool(side > 0)
+        return super().forehand(b, c)
+
+    def drop(self, b, c):
+        """The racket head's fall through contact where it is seen at both ends (within 2 frames), else the wrist's."""
+        frame, p = lambda s: round(s * b.fps), self.params
+        ends = []
+        for f in (max(c - frame(p.swing_s), 0), min(c + frame(p.swing_s), len(b.pts) - 1)):
+            seen = [g for g in range(max(f - 2, 0), min(f + 3, len(b.head))) if np.isfinite(b.head[g, 1])]
+            ends.append(b.head[min(seen, key=lambda g: abs(g - f)), 1] if seen else np.nan)
+        if np.isfinite(ends).all():
+            return (ends[1] - ends[0]) / b.torso[c]
+        return super().drop(b, c)

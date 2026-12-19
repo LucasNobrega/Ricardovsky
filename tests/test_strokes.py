@@ -102,6 +102,50 @@ def test_evaluate():
     assert "| backhand | 0 | 1 | 0 | 0 | 0 | 0 |" in r  # the confusion matrix row
 
 
+def forehand_swing():
+    """A topspin forehand by v1's rules (the wrists far apart, the racket wrist rising), fastest at frame 50."""
+    p = body()
+    p[:, 10, 0] = move(560, 960)
+    p[:, 10, 1] = move(470, 330)
+    return p
+
+
+def ball_turning(t0, meet, seen=lambda f: f not in (50, 51)):
+    """The objects file's ball: in towards the camera, struck at frame t0 (fractional) at meet, then away; gravity on
+    both flights; unseen (blurred) at frames 50 and 51."""
+    def at(f):
+        d = f - t0
+        v = (12.0, 30.0) if d < 0 else (-6.0, -24.0)  # px per frame: 7.5 and 4.8 torso lengths/s at 25 fps
+        return [meet[0] + v[0] * d, meet[1] + v[1] * d + 0.15 * d * d, 0.9]
+    return {"ball": [at(f) if 38 <= f <= 62 and seen(f) else None for f in range(N)], "racket": None}
+
+
+def test_fusion_contact_and_side():
+    """TLD-0016: contact where the ball's flights meet, between frames; the ball's side of the body decides forehand
+    or backhand over the wrists."""
+    from ricardovsky.engines.strokes.fusion import FusionStrokeSpotter
+
+    fusion, p = FusionStrokeSpotter().detect, forehand_swing()
+    (s,) = fusion(pose(p), objects=ball_turning(50.4, (900, 400)))
+    assert s["contact_from"] == "ball" and abs(s["contact_s"] - 50.4 / FPS) <= 0.01 and s["type"] == "forehand", s
+    (s,) = fusion(pose(p), objects=ball_turning(50.4, (560, 400)))  # on the left of the hips (x 640), wrists apart
+    assert s["type"] == "backhand", s
+    (s,) = fusion(pose(p), objects=ball_turning(50.4, (1250, 100)))  # far from the racket: not this stroke's ball
+    assert s["contact_from"] == "wrist" and s["contact_s"] == 50 / FPS, s
+    assert fusion(pose(p)) == fusion(pose(p), objects={"ball": [None] * N}) == RuleStrokeSpotter().detect(pose(p))
+
+
+def test_fusion_slice_from_the_racket_head():
+    """The racket head falls through contact while the wrist rises: a slice by the head, a topspin by the wrist."""
+    from ricardovsky.engines.strokes.fusion import FusionStrokeSpotter
+
+    head_y = move(330, 470)
+    racket = [{"box": [0, 0, 1, 1], "kp": [[800, y - 40, 0.9], [800, y + 40, 0.9], [760, y + 150, 0.9], [770, y, 0.9],
+                                           [830, y, 0.9]]} for y in head_y]
+    (s,) = FusionStrokeSpotter().detect(pose(forehand_swing()), objects={"ball": [None] * N, "racket": racket})
+    assert s["type"] == "forehand_slice", s
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
