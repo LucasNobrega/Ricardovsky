@@ -4,8 +4,12 @@ services:
     build: .
     container_name: ricardovsky-web
     ports:
-      - "127.0.0.1:${RICARDOVSKY_PORT:-8000}:8000"  # .env (TLD-0008); bound to localhost only
+      - "127.0.0.1:${RICARDOVSKY_HOST_PORT:-8000}:8000"  # make passes [server] port; bound to localhost only
     volumes:
-      - ${RICARDOVSKY_DATA:-./data}:/srv/data  # videos + ricardovsky.db, survive rebuilds (TLD-0002)
+      - ${RICARDOVSKY_HOST_DATA:-./data}:/srv/data  # [paths] data: ricardovsky.db, poses, objects, models (TLD-0002)
+      - ${RICARDOVSKY_HOST_VIDEOS:-./data}:/srv/videos  # [paths] videos: the videos and uploads (TLD-0020)
       - ./ricardovsky.toml:/srv/ricardovsky.toml:ro  # settings (TLD-0008); make deploy creates it empty
+    environment:  # inside the container: its mount points, over the host paths in the mounted ricardovsky.toml
+      RICARDOVSKY_PATHS_DATA: /srv/data
+      RICARDOVSKY_PATHS_VIDEOS: /srv/videos
     restart: unless-stopped

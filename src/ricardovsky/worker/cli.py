@@ -1,6 +1,6 @@
 """The worker's command line (TLD-0007, 0010, 0011, 0013).
 
-usage: make worker   (python -m ricardovsky.worker [--model yolo26m-pose.pt]; RICARDOVSKY_DATA like the app, default data/)
+usage: make worker   (python -m ricardovsky.worker [--model yolo26m-pose.pt]; [paths] in ricardovsky.toml like the app)
        Engine settings: [pose], [court], [ball], [racket], [strokes] in ricardovsky.toml (TLD-0008, TLD-0015), read once
        at start; a bad name or value stops the worker.
        make pose     (python -m ricardovsky.worker pose VIDEO [-o OUT] [--render MP4] [--model ...]: one run, no DB, no queue)
@@ -110,11 +110,12 @@ def predictions(spotter):
     return videos, missing
 
 
-def unit(checkout, python, data, config=None):
-    """The unit file: this checkout's worker in the host .venv, on the absolute data dir, restarted after a crash."""
+def unit(checkout, python, config=None):
+    """The unit file: this checkout's worker in the host .venv, run from the checkout so it reads the same settings
+    (and [paths]) as make, restarted after a crash."""
     def q(s):  # one quoted systemd word: "%" is a specifier, backslash and quote are escapes
         return '"' + str(s).replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"') + '"'
-    env = ["PYTHONUNBUFFERED=1", f"RICARDOVSKY_DATA={Path(data).resolve()}"] + ([f"RICARDOVSKY_CONFIG={Path(config).resolve()}"] if config else [])
+    env = ["PYTHONUNBUFFERED=1"] + ([f"RICARDOVSKY_CONFIG={Path(config).resolve()}"] if config else [])
     return "\n".join([
         "# Written by make deploy (python -m ricardovsky.worker service, TLD-0013); rewritten on every deploy.",
         "[Unit]", "Description=Ricardovsky worker",
@@ -131,7 +132,7 @@ def service(args=()):
     except ValueError as e:
         sys.exit(f"worker: {e}")
     path = Path.home() / ".config/systemd/user" / f"{SERVICE}.service"
-    text = unit(Path(__file__).parents[3], sys.executable, DATA.root, os.environ.get("RICARDOVSKY_CONFIG"))
+    text = unit(Path(__file__).parents[3], sys.executable, os.environ.get("RICARDOVSKY_CONFIG"))
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.is_file() or path.read_text() != text:
         path.write_text(text)

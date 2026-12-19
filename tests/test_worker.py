@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 DATA = Path(tempfile.mkdtemp())
-os.environ["RICARDOVSKY_DATA"] = str(DATA)
+os.environ["RICARDOVSKY_PATHS_DATA"] = str(DATA)
 os.environ["RICARDOVSKY_CONFIG"] = str(DATA / "none.toml")  # defaults, never the checkout's file
 
 from ricardovsky import config
@@ -239,15 +239,15 @@ def test_bad_pose_setting_stops_the_worker():
 
 
 def test_service_unit():
-    """TLD-0013: the systemd unit make deploy installs: absolute paths, quoted where systemd parses quotes, % escaped."""
-    text = cli.unit("/home/u/my repo", "/home/u/my repo/.venv/bin/python", "/srv/da%ta", "/home/u/cfg.toml")
+    """TLD-0013: the systemd unit make deploy installs: absolute paths, quoted where systemd parses quotes, % escaped.
+    It runs from the checkout, so the worker reads the same ricardovsky.toml and [paths] as make (TLD-0020)."""
+    text = cli.unit("/home/u/my 100% repo", "/home/u/my 100% repo/.venv/bin/python", "/home/u/cfg.toml")
     lines = text.splitlines()
-    for line in ["WorkingDirectory=/home/u/my repo", 'Environment="RICARDOVSKY_DATA=/srv/da%%ta"',
-                 'Environment="RICARDOVSKY_CONFIG=/home/u/cfg.toml"', 'ExecStart="/home/u/my repo/.venv/bin/python" -m ricardovsky.worker',
+    for line in ["WorkingDirectory=/home/u/my 100%% repo", 'Environment="RICARDOVSKY_CONFIG=/home/u/cfg.toml"',
+                 'ExecStart="/home/u/my 100%% repo/.venv/bin/python" -m ricardovsky.worker',
                  'Environment="PYTHONUNBUFFERED=1"', "Restart=on-failure", "WantedBy=default.target"]:
         assert line in lines, (line, text)
-    assert f"RICARDOVSKY_DATA={Path('data').resolve()}" in cli.unit("/c", "/c/py", "data")  # relative data dir made absolute
-    assert "RICARDOVSKY_CONFIG" not in cli.unit("/c", "/c/py", "data")
+    assert "RICARDOVSKY_CONFIG" not in cli.unit("/c", "/c/py") and "RICARDOVSKY_PATHS" not in text
 
 
 def test_single_worker():

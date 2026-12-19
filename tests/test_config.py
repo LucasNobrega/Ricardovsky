@@ -38,14 +38,17 @@ def test_layers():
     assert config.pose_params(cfg, PoseParams).conf == 0.3
 
     env = {"RICARDOVSKY_UPLOAD_MAX_MB": "20", "RICARDOVSKY_POSE_CONF": "0.4", "RICARDOVSKY_UI_PLAYBACK_RATES": "[0.1, 1]",
-           "RICARDOVSKY_POSE_MODEL": "other.pt", "RICARDOVSKY_DATA": "/elsewhere", "RICARDOVSKY_PORT": "9000"}
-    cfg = config.read(path, env)  # env beats the file; DATA and PORT are compose's, not settings
+           "RICARDOVSKY_POSE_MODEL": "other.pt", "RICARDOVSKY_PATHS_VIDEOS": "/mnt/hdd/v", "RICARDOVSKY_HOST_PORT": "9000"}
+    cfg = config.read(path, env)  # env beats the file; RICARDOVSKY_HOST_* are compose's, from make, not settings
     assert cfg["upload"]["max_mb"] == 20 and cfg["ui"]["playback_rates"] == [0.1, 1]
+    assert cfg["paths"] == {"data": "data", "videos": "/mnt/hdd/v"} and cfg["server"] == {"port": 8000}  # TLD-0020
     assert config.pose_params(cfg, PoseParams) == PoseParams(conf=0.4, model="other.pt")
     assert config.read(None, {"RICARDOVSKY_CONFIG": str(path)})["upload"]["max_mb"] == 10
 
 
 def test_errors():
+    assert fails("[server]\nport = 0\n").endswith("server.port = 0: expected a port, 1 to 65535")
+    assert fails("[paths]\ndata = ''\n").endswith("paths.data = '': expected a folder")
     assert fails("[upload]\nmax_md = 10\n") == f"{TMP}/ricardovsky.toml: unknown setting upload.max_md"
     assert fails("[uploads]\n") == f"{TMP}/ricardovsky.toml: unknown section [uploads]"
     assert fails("[ui]\nlayers = { skel = true }\n").endswith("unknown setting ui.layers.skel")
@@ -69,6 +72,7 @@ def test_example_names_every_setting():
     example = tomllib.loads(EXAMPLE.read_text())
     assert example["upload"] == config.DEFAULTS["upload"] and example["ui"] == config.DEFAULTS["ui"]
     assert example["worker"] == config.DEFAULTS["worker"]
+    assert example["paths"] == config.DEFAULTS["paths"] and example["server"] == config.DEFAULTS["server"]
     assert config.pose_params(cfg, PoseParams) == PoseParams()
     assert set(example["pose"]) == {f.name for f in fields(PoseParams)} | set(config.ENGINES["pose"])
     for section, keys in config.ENGINES.items():  # every engine section names its default implementations

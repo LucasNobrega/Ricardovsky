@@ -1,10 +1,14 @@
-# .env (optional, see .env.example): RICARDOVSKY_PORT and RICARDOVSKY_DATA, shared with compose (TLD-0008)
--include .env
-ifdef RICARDOVSKY_DATA
-export RICARDOVSKY_DATA
+# [server] port and [paths] from ricardovsky.toml, read by the app's own settings code (stdlib only), so make, the
+# worker and the app agree; they go to docker compose on its command line only (TLD-0020)
+SETTINGS := $(shell PYTHONPATH=src python3 -c 'from ricardovsky import config; s = config.load(); print(s.paths.data, s.paths.videos or s.paths.data, s.server.port)')
+ifneq ($(words $(SETTINGS)),3)
+$(error ricardovsky.toml: bad [paths] or [server] (see the message above; paths with spaces are not supported))
 endif
-DATA := $(or $(RICARDOVSKY_DATA),data)
-URL := http://localhost:$(or $(RICARDOVSKY_PORT),8000)
+DATA := $(abspath $(word 1,$(SETTINGS)))
+VIDEOS := $(abspath $(word 2,$(SETTINGS)))
+PORT := $(word 3,$(SETTINGS))
+URL := http://localhost:$(PORT)
+COMPOSE := RICARDOVSKY_HOST_PORT=$(PORT) RICARDOVSKY_HOST_DATA=$(DATA) RICARDOVSKY_HOST_VIDEOS=$(VIDEOS) docker compose
 # Two envs: ultralytics pulls opencv-python, the app pins opencv-python-headless (both own cv2/)
 PY ?= .venv/bin/python
 APP_PY ?= .venv-app/bin/python
@@ -12,27 +16,27 @@ APP_PY ?= .venv-app/bin/python
 .PHONY: deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes train-racket
 
 deploy: ## build and start the web app, wait until healthy, then (re)start the worker service
-	mkdir -p $(DATA)  # else docker creates it as root and the app can't write the DB
+	mkdir -p $(DATA) $(VIDEOS)  # else docker creates them as root and the app can't write the DB or uploads
 	touch ricardovsky.toml  # likewise: docker would mount a directory in its place
-	docker compose up -d --build --wait
+	$(COMPOSE) up -d --build --wait
 	@curl -fsS $(URL)/api/health && echo "  -> $(URL)"
 	@$(MAKE) --no-print-directory worker-service
 
 dev: ## like deploy, but src/ and web/ are bind-mounted and uvicorn reloads on every edit
-	mkdir -p $(DATA)
+	mkdir -p $(DATA) $(VIDEOS)
 	touch ricardovsky.toml
-	docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait
+	$(COMPOSE) -f compose.yaml -f compose.dev.yaml up -d --build --wait
 	@curl -fsS $(URL)/api/health && echo "  -> $(URL) (live reload)"
 	@$(MAKE) --no-print-directory worker-service
 
 down: ## stop and remove the container, stop the worker service
-	docker compose down
+	$(COMPOSE) down
 	-systemctl --user stop ricardovsky-worker
 
 restart: down deploy
 
 logs: ## follow app logs
-	docker compose logs -f
+	$(COMPOSE) logs -f
 
 status: ## container state + health
 	@docker compose ps
