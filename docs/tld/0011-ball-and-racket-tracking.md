@@ -1,6 +1,6 @@
 # TLD-0011: Ball and racket tracking
 
-**Status:** Approved · **Date:** 2026-12-19 · **PR:** #25 (ball); racket next
+**Status:** Approved · **Date:** 2026-12-19 · **PR:** #25 (ball), #30 (racket)
 
 ## Goal
 
