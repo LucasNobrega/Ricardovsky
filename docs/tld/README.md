@@ -16,4 +16,4 @@
 | [0012](0012-stroke-sets.md) | Stroke sets (several per video) | Implemented | [#14](https://github.com/LucasNobrega/Ricardovsky/pull/14) |
 | [0013](0013-managed-worker.md) | Managed worker (started by deploy, location in the settings) | Implemented (phase 1) | [#16](https://github.com/LucasNobrega/Ricardovsky/pull/16) |
 | [0014](0014-court-geometry.md) | Court geometry (court per camera shot, overlay, hand corrections) | Implemented | [#21](https://github.com/LucasNobrega/Ricardovsky/pull/21) |
-| [0015](0015-object-oriented-structure.md) | Object-oriented structure, pluggable algorithms | Approved (PR 1 in review) | #31 |
+| [0015](0015-object-oriented-structure.md) | Object-oriented structure, pluggable algorithms | Approved (PR 1 merged, PR 2 in review) | #31, #32 |
