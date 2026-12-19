@@ -1,6 +1,6 @@
 # TLD-0025: Capture guide and camera check (#50)
 
-**Status:** Approved · **Date:** 2026-12-19 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-19 · **PR:** #57
 
 ## Goal
 Most failures on a player's own footage come from where the phone stood. On the ground (the Japan Open practice) or at court level (the Nadal practice), the lines look almost flat and the court fit finds nothing. Tell the player before they record, and right after they upload. This is roadmap **phase 6** (real footage).
