@@ -1,5 +1,6 @@
 """/api/videos/{id}/stroke-sets, /api/stroke-sets/{id}[/strokes], /api/strokes/{id}: a video's stroke sets, each a
-whole set of strokes, by hand or from an automatic run, and the strokes in them (TLD-0002, 0004, 0012)."""
+whole set of strokes, by hand or from an automatic run, and the strokes in them (TLD-0002, 0004, 0012);
+/api/stroke-sets/{id}/motion (TLD-0029): each stroke as movement of the body chain."""
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, ConfigDict
 
@@ -62,6 +63,11 @@ def delete_set(set_id: int):
 @router.get("/api/stroke-sets/{set_id}/strokes")
 def list_strokes(set_id: int):
     return strokes().strokes(set_id)
+
+
+@router.get("/api/stroke-sets/{set_id}/motion")
+def stroke_set_motion(set_id: int):
+    return strokes().motion(set_id)
 
 
 @router.post("/api/stroke-sets/{set_id}/strokes", status_code=201)

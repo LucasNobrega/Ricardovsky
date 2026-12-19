@@ -1,6 +1,6 @@
 # TLD-0029: The motion model, strokes as movement of a body chain
 
-**Status:** Draft · **Date:** 2026-12-20 · **PR:** —
+**Status:** Implemented (2D; the real-stroke criteria unmet, see Results) · **Date:** 2026-12-20 · **PR:** —
 
 ## Goal
 Most of the analysis so far reads points in frames: the wrist's peak speed, the wrists' gap at one frame, a height change between two frames. A stroke is movement, though: the legs push, the hips turn, then the trunk, the arm and the racket, each one peaking after the one before (the kinetic chain). This ticket gives the pipeline a **motion model**: the player as a chain of segments with angles over time, their angular velocities, and the phases of each stroke found from that motion. Every biomechanics measure in the roadmap reads from it. It's roadmap **phase 11** (swing metrics), built on the racket held in the hand ([TLD-0028](0028-racket-tracking.md)), and ready to take 3D in **phase 14**.
@@ -55,19 +55,47 @@ The split step stays from the hips (v1).
 - **Rotation proxies need a reference width** (the player square to the camera). It's taken per video as the 95th percentile of the width while standing, and reported as a proxy.
 - **Ground truth:** there's no motion capture. The checks are physics ranges from the literature (pro forehand head speed at contact ~25–45 m/s; serve ~35–50 m/s), proximal-to-distal order on pro strokes in the large majority, repeatability across a player's strokes of one type, and the frame-rate test above.
 
+## Changes made while building it
+- **The scale is the racket's head, not the whole racket:** tip to head base (0.33 m), the detector's two surest points; the handle is its weakest. Its longest (95th percentile) over the stroke and 0.5 s around it is the head at the player's depth.
+- **Savitzky-Golay window 0.1 s,** not the pose smoother's: wider flattens the racket's peak (a 0.15 s window read a synthetic peak 6 % low).
+- **numpy only:** the API's env has no scipy, so `savgol()` is a dozen lines of least squares.
+- **Contact without a label** (live strokes, TLD-0030): the head's peak speed, else the racket wrist's.
+- **Proximal to distal over the segments seen** (at least 3), so strokes without a racket still get an order (pelvis, trunk, elbow).
+- **Contact point and finish are [out, up]:** forward is depth, which a camera behind the player doesn't see.
+
+## Results
+Evaluated on the best manual set of each video with a pose: Indian Wells (17, contacts labelled), US Open serves (17), Ferrer (176, labelled live with no contact). The racket is the objects file's detections, re-tracked with the held tracker; only Indian Wells has an objects file, as the Ferrer objects run was cancelled.
+
+| video | type | n | head speed at contact, median | in the published range | proximal to distal | racket at contact |
+|---|---|---|---|---|---|---|
+| Indian Wells | forehand | 8 | 3.5 m/s | 0/3 | 1/8 | 3/8 |
+| Indian Wells | backhand | 9 | 7.3 m/s | 0/4 | 2/9 | 4/9 |
+| US Open | serve | 17 | — | — | 10/17 | 0/17 |
+| Ferrer | forehand | 106 | — | — | 53/106 | 0/106 |
+| Ferrer | backhand | 66 | — | — | 23/66 | 0/66 |
+| Ferrer | BH slice | 4 | — | — | 0/4 | 0/4 |
+
+Pairwise, over all 210 strokes: pelvis before trunk 128/210, trunk before elbow 164/210, elbow before racket 4/16.
+
+- **Head speed is a lower bound, not a speed:** from behind, the head's motion at contact is mostly towards the net, along the camera's axis, and the picture doesn't see it. 3–15 m/s against 25–45 published. This criterion can't be met in 2D from this view, so the page says "in the picture" and the number is kept for comparing strokes with each other.
+- **The racket's angular peak comes early** (median 0.29 s before contact): its angle on the picture spins fastest when it points at the camera, foreshortened, not when it turns fastest. The same holds for the arm.
+- **Pelvis and trunk:** `arccos` of a width amplifies noise near square-on, so their peaks are noisy and often within a frame of each other.
+- **What it takes:** the body in 3D (phase 14), the step after the camera-angle test. The measures are defined on angle series, so they read 3D angles unchanged.
+- **Frame rate:** the synthetic 60 fps vs 25 fps test passes (head speed within 15 %, peaks within 20 ms). There's no 60 fps video with labelled strokes and a racket yet (Nadal's live set is empty).
+
 ## Acceptance criteria
-- [ ] Unit tests: a synthetic arm and racket rotating with known angular velocities give the right angles, velocities (within 5 %), peak order and head speed. A left-hander's mirror gives the same measures.
-- [ ] On the labelled strokes (Indian Wells, US Open; Nadal once labelled): head speed at contact within the published ranges for at least 80 % of the strokes, and proximal-to-distal order in at least 70 %. A table per stroke type goes in the PR.
-- [ ] Frame rate: a 60 fps video and its 25 fps subsample give head speeds within 15 % and peak times within 20 ms.
+- [x] Unit tests (`tests/test_motion.py`): a synthetic arm and racket rotating with known angular velocities give the right angles, velocities (within 5 %), peak order and head speed. A left-hander's mirror gives the same measures.
+- [ ] **Unmet, see Results.** On the labelled strokes (Indian Wells, US Open; Nadal once labelled): head speed at contact within the published ranges for at least 80 % of the strokes, and proximal-to-distal order in at least 70 %. A table per stroke type goes in the PR.
+- [x] Frame rate, synthetic only (no 60 fps video is labelled yet): a 60 fps video and its 25 fps subsample give head speeds within 15 % and peak times within 20 ms.
 
 ## Rollout and rollback
 It's new and read-only: the endpoint and the panel. To roll back, revert.
 
 ## Tasks
-- [ ] `domain/motion.py`: segments, angle series, derivatives, peaks with sub-frame timing, with tests
-- [ ] phases from the racket's motion; the per-stroke measures, with tests
-- [ ] the endpoint, and the stroke panel's measures and chain timeline
-- [ ] the evaluation, docs, the roadmap (phase 11)
+- [x] `domain/motion.py`: segments, angle series, derivatives, peaks with sub-frame timing, with tests
+- [x] phases from the racket's motion; the per-stroke measures, with tests
+- [x] the endpoint, and the Motion panel's measures and chain chart (under the court map)
+- [x] the evaluation, docs, the roadmap (phase 11)
 
 ## Skills
 | Task | Skill(s) | Agent / branch |

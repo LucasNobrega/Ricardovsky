@@ -13,6 +13,7 @@ import cv2
 from ricardovsky.domain import court as model
 from ricardovsky.domain.errors import Conflict, Invalid, NoSpace, NotFound, TooLarge
 from ricardovsky.domain.geometry import Court, Net, framing, glides
+from ricardovsky.domain.motion import stroke_motion
 from ricardovsky.domain.movement import ankles, stroke_stats, track_of, video_stats
 
 log = logging.getLogger("uvicorn.error")
@@ -236,6 +237,20 @@ class StrokeService(Service):
         with self.session() as s:
             s.strokes.get(sid)
             s.strokes.delete(sid)
+
+    def motion(self, set_id):
+        """Each stroke of the set as movement of the body chain (TLD-0029), computed on request from the pose and
+        objects files, so a corrected stroke shows at once. 404 without a pose; without the objects file, no racket."""
+        with self.session() as s:
+            vid = s.strokes.get_set(set_id)["video_id"]
+            strokes, hand = s.strokes.strokes(set_id), s.videos.get(vid)["hand"]
+        videos = self.app.api.videos
+        pose = json.loads(videos.pose_file(vid).read_text())
+        try:
+            objects = json.loads(videos.objects_file(vid).read_text())
+        except NotFound:
+            objects = None
+        return stroke_motion(pose, objects, hand, strokes)
 
 
 class CourtService(Service):

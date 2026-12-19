@@ -233,6 +233,14 @@
         <dl id="move-stats" class="move-stats"></dl>
         <p id="move-stroke" class="move-stroke"></p> <!-- not live: it changes with every stroke while the video plays -->
       </details>
+      <details id="motion-box" open>
+        <summary><h2 id="motion-h">Motion</h2></summary>
+        <p id="motion-msg" class="hint"></p> <!-- not live: it follows the stroke under the playhead -->
+        <canvas id="motion-chart" role="img" aria-label="Angular speed of the pelvis, trunk, elbow and racket over the stroke, each scaled to its peak; dots at the peaks, a dashed line at contact" hidden></canvas>
+        <ul id="motion-legend" class="motion-legend" aria-hidden="true"></ul>
+        <dl id="motion-stats" class="move-stats"></dl>
+        <p class="hint">Peaks are from contact. 2D, in the picture: speed towards the net is unseen, so head speed reads low. Drop, contact and finish in racket lengths.</p>
+      </details>
     </aside>
 
     <aside class="panel details" aria-labelledby="details-h">
