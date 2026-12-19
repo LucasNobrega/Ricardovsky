@@ -141,6 +141,8 @@ video { display: block; width: 100%; max-height: calc(100vh - 16rem); /* leaves 
 .help dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem var(--space-2); margin: var(--space-1) 0 0; }
 .help dt { font-family: ui-monospace, monospace; color: var(--text); }
 .help dd { margin: 0; }
+.help ul { margin: var(--space-1) 0; padding-left: 1.2rem; }
+.help li + li { margin-top: 0.2rem; }
 
 fieldset { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); margin: 0; padding: var(--space-1) var(--space-2) var(--space-2); }
 legend { padding: 0 0.35rem; font-weight: 600; }

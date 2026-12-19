@@ -11,3 +11,8 @@ class CourtDetector(Strategy, ABC):
     def run(self, video, metres, lines, progress=None):
         """{fps, frames, width, height, shots: [{start, end, keypoints | None, score}]}: frames as decoded, end
         exclusive, keypoints in source pixels in the model's order (metres), None where no court was found."""
+
+    @abstractmethod
+    def sample(self, video, metres, lines, n):
+        """The court on n frames spread over the video, each fitted from scratch (the camera check, #50):
+        ([keypoints | None], (width, height))."""

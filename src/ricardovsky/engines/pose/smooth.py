@@ -1,6 +1,5 @@
 """Time: drop low-confidence points, fill short gaps, zero-lag Savitzky-Golay per joint."""
 import numpy as np
-from scipy.signal import savgol_filter
 
 from ricardovsky.engines.pose.base import Smoother
 from ricardovsky.registry import register
@@ -23,6 +22,8 @@ class SavitzkyGolaySmoother(Smoother):
 
     def joint(self, kp, out, fps):
         """One joint's (frames, 3) into out (frames, 2): good points kept, short gaps filled, each run smoothed."""
+        # here, not at the top: the catalog stays cheap (the app has no scipy)
+        from scipy.signal import savgol_filter
         p, t = self.params, np.arange(len(kp))
         ok = kp[:, 2] >= p.conf
         if ok.sum() < 2:

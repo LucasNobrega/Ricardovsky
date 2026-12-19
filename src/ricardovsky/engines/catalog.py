@@ -1,5 +1,5 @@
-"""Every implementation, imported so that it registers (registry.py). Cheap: torch and ultralytics load only when a
-model runs."""
+"""Every implementation, imported so that it registers (registry.py). Cheap: torch, ultralytics and scipy load only when
+a model runs, so the app (without them) can build an engine too: the camera check, #50."""
 from ricardovsky.engines.ball import track, tracknet
 from ricardovsky.engines.court import line_fit
 from ricardovsky.engines.pose import smooth, stitch, yolo

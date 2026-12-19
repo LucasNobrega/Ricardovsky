@@ -16,6 +16,30 @@ PIN_WEIGHT = 100  # fewer than 4 pinned points: each counts as this many of the 
 GLIDE = 0.1  # two neighbouring shots whose courts moved less than this share of the court's width: one camera move (#23)
 
 
+LOW = 0.2  # the court's depth on the picture (near baseline to far, a share of its height) below this: a low camera
+
+
+def framing(fits, height):
+    """The camera check (#50) from the court fitted on a few frames ([keypoints | None], source pixels):
+    (verdict, what to change): "no_court", "cut_off" (the near baseline below the picture), "low" or "ok".
+    ponytail: LOW from 7 videos (court-level practice cameras 0.24-0.34, broadcast 0.45-0.66; a camera on the ground
+    finds no court at all); tune with the owner's own recordings (#53)."""
+    found = [np.array(k, float) for k in fits if k is not None]
+    if not fits or len(found) * 2 < len(fits):
+        return "no_court", (f"No court found in {len(fits) - len(found)} of {len(fits)} frames. Film from behind the "
+                            "baseline, raised 2 m or more (a fence or a tripod), with both baselines and both sidelines "
+                            "in view: from the ground the lines look almost flat and can't be found.")
+    near = float(np.median([k[[2, 3], 1].mean() for k in found])) / height  # model.POINTS: 2, 3 the near corners
+    far = float(np.median([k[[0, 1], 1].mean() for k in found])) / height
+    if near > 1:
+        return "cut_off", ("The near baseline is below the picture: tilt the camera down or move it back, so the near "
+                           "player's feet stay in view.")
+    if near - far < LOW:
+        return "low", (f"The camera is low: the court is only {near - far:.0%} of the picture's height, so the far "
+                       "half is squashed and its distances are rough. Raise it to 2 m or more.")
+    return "ok", f"Court found in {len(found)} of {len(fits)} frames: the camera is well placed."
+
+
 def glides(shots):
     """[bool] per shot of [(start, end, keypoints or None)]: its court glides into the next shot's, a pan or zoom, not
     a cut: both have a court, and its points moved less than GLIDE of the court's width (median). The page and
