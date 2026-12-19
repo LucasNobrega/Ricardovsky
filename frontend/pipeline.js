@@ -8,7 +8,7 @@ import { loadPose } from "./skeleton.js";
 import { loadStrokes } from "./strokes.js";
 
 const ACTIVE = ["queued", "running", "cancelling"];
-const STEPS = { pose: "Body pose", court: "Court", objects: "Ball", strokes: "Strokes" }; // jobs.step -> name; the #<step>-state/-run/-cancel/-progress ids
+const STEPS = { pose: "Body pose", court: "Court", objects: "Ball and racket", strokes: "Strokes" }; // jobs.step -> name; the #<step>-state/-run/-cancel/-progress ids
 let latest = {}; // the current video's latest job of each step
 let jobsSeq = 0, pollTimer = null; // every loadJobs() call supersedes the ones before it (and their timers)
 const two = (n) => String(n).padStart(2, "0");

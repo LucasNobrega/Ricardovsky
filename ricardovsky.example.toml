@@ -9,7 +9,7 @@ extensions = [".mp4", ".webm", ".mov"]   # video files listed and accepted
 [ui]
 contact_show_s = 0.2                     # how long the contact badge stays on, seconds
 playback_rates = [0.25, 0.5, 1]          # the Labelling page's speeds
-layers = { overlay = true, skeleton = true, raw_points = false, court = true, ball = true }  # first-visit defaults; the page then remembers
+layers = { overlay = true, skeleton = true, raw_points = false, court = true, ball = true, racket = true }  # first-visit defaults; the page then remembers
 skeleton_scale = 1.0                     # skeleton line and dot thickness
 
 [pose]

@@ -60,6 +60,7 @@
           <label class="inline"><input type="checkbox" id="raw-on"> Raw points</label>
           <label class="inline"><input type="checkbox" id="court-on" checked> Court</label>
           <label class="inline"><input type="checkbox" id="ball-on" checked> Ball</label>
+          <label class="inline"><input type="checkbox" id="racket-on" checked> Racket</label>
           <output id="clock" aria-live="off">0.00 s · frame 0</output>
         </div>
         <div class="timeline">
@@ -178,9 +179,9 @@
               <button type="button" id="court-run">Run</button>
               <button type="button" id="court-cancel" hidden>Cancel</button>
             </span></li>
-          <li><span class="n" aria-hidden="true">4</span><span class="step-name">Ball</span>
+          <li><span class="n" aria-hidden="true">4</span><span class="step-name">Ball and racket</span>
             <span class="step-state">
-              <progress id="objects-progress" max="1" value="0" aria-label="Ball progress" hidden></progress>
+              <progress id="objects-progress" max="1" value="0" aria-label="Ball and racket progress" hidden></progress>
               <span id="objects-state"></span>
               <button type="button" id="objects-run">Run</button>
               <button type="button" id="objects-cancel" hidden>Cancel</button>

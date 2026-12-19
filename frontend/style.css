@@ -11,6 +11,7 @@
   --right: #ff8c00;        /* player's right side */
   --center: #ffffff;
   --raw-point: #00ff00;    /* raw detections, as engines/pose/render.py draws them */
+  --racket: #ff4fd8;       /* the near racket (TLD-0011): magenta, apart from the ball, court and body sides */
   --ball: #c6ff00;         /* the ball (TLD-0011): optic yellow-green, apart from the court lines and the skeleton */
 --court: #ffe14d;        /* court lines and points (TLD-0014): apart from the white paint, the skeleton and the ball */
   --net: #ffffff;          /* the net's posts and tape over the court (#24) */

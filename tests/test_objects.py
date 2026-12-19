@@ -1,7 +1,9 @@
 """Ball and racket self-check (TLD-0011) on synthetic tracks, no GPU, no weights: python -m tests.test_objects"""
 import numpy as np
 
+from engines.objects.racket import near
 from engines.objects.track import TrackParams, clean, in_reach, pick, to_court
+from engines.objects.train_racket import label
 from shared.court import METRES
 
 FPS, W = 50, 1280
@@ -84,7 +86,29 @@ def test_bounce_to_court_metres():
     assert np.allclose(to_court(px((1.5, -7.0)), kps, METRES), (1.5, -7.0), atol=0.01)
 
 
+def test_near_racket():
+    joints = [None] * 17
+    joints[8], joints[10] = (500, 300), (500, 350)  # right elbow, wrist: a 50 px forearm
+    joints[7], joints[9] = (300, 300), (300, 350)  # left
+    kp = lambda hx, hy: [[hx, hy - 80, 0.9], [hx, hy - 30, 0.9], [hx, hy, 0.9], [hx - 15, hy - 55, 0.9], [hx + 15, hy - 55, 0.9]]
+    held, other = ([0, 0, 40, 90], kp(510, 360)), ([0, 0, 40, 90], kp(900, 360))  # handle 14 px from the right wrist
+    assert near([other, held], joints, "right") == held
+    assert near([other], joints, "right") is None  # nearest, but 400 px away: beyond a forearm
+    assert near([held], joints, "left") is None  # the left hand holds nothing
+    assert near([held], joints, None) == held  # hand unknown: either wrist
+    assert near([held], None, "right") is None
+
+
+def test_racket_label():
+    a = {"bbox": [960, 540, 192, 108], "keypoints": [1056, 594, 1, 960, 540, 2, 0, 0, 0, 1000, 600, 1, 1100, 500, 1]}
+    v = label(a, 1920, 1080).split()
+    assert v[:5] == ["0", "0.550000", "0.550000", "0.100000", "0.100000"], v
+    assert v[5:8] == ["0.550000", "0.550000", "1"] and v[11:14] == ["0.000000", "0.000000", "0"], v
+
+
 if __name__ == "__main__":
+    test_near_racket()
+    test_racket_label()
     test_near_player_hit_is_not_a_bounce()
     test_court_decides_bounce_or_hit()
     test_bounce_to_court_metres()
