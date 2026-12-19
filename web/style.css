@@ -120,7 +120,8 @@ video { display: block; width: 100%; max-height: calc(100vh - 16rem); /* leaves 
 .ov-stroke { background: var(--c); color: var(--bg); } /* same pairing as .chip: >= 7.9:1 */
 .ov-contact { background: var(--overlay-shade); color: var(--text); }
 #pose, #court, #objects { position: absolute; inset: 0; width: 100%; height: 100%; } /* label.js sizes their pixels (devicePixelRatio) */
-#court.editing { pointer-events: auto; cursor: crosshair; } /* the overlay lets clicks through to the video otherwise */
+#court.editing, #objects.picking { pointer-events: auto; cursor: crosshair; } /* the overlay lets clicks through to the video otherwise */
+#pick-near[aria-pressed="true"], #pick-far[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
 .court-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .court-bar .hint { margin: 0; }
 .court-tools { display: flex; gap: var(--space-1); }

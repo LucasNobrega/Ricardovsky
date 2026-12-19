@@ -155,6 +155,19 @@ def test_stitch_the_far_player():
     assert HeightStitcher().stitch(boxes, fps, None, "far") == ({}, [])  # no court: no far player
 
 
+def test_stitch_follows_the_picks():
+    """#49: a coach bigger than the player on the near half is seeded by size; a click on the player seeds them
+    instead, and nobody else is seeded: the coach is never taken."""
+    fps = 25
+    boxes = {1: box_track(range(100), 300, 600, 150, 300),  # the coach, near the camera, all along
+             2: box_track(range(60), 700, 500),  # the player
+             3: box_track(range(62, 100), 690, 505)}  # the player again, after an id switch
+    assert set(stitch(boxes, fps)[0].values()) == {1}  # by size: the coach
+    chosen, switches = HeightStitcher().stitch(boxes, fps, picks=[(30, 710, 520)])
+    assert set(chosen.values()) == {2, 3} and switches == [62]
+    assert HeightStitcher().stitch(boxes, fps, picks=[(30, 1500, 100)]) == ({}, [])  # a click on nobody: no player
+
+
 def test_contract():
     fps, n = 23.976, 10
     raw = np.full((n, 17, 3), np.nan)

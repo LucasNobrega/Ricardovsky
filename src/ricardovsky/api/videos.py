@@ -1,7 +1,7 @@
 """/api/videos*: the library, metadata, the file, its pose and objects files, upload (TLD-0002, 0006, 0007, 0011)."""
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ricardovsky.app import App
 
@@ -10,6 +10,15 @@ router = APIRouter()
 
 def videos():
     return App.get().api.videos
+
+
+Pick = tuple[int, float, float]  # frame, x, y in source pixels
+
+
+class Picks(BaseModel):
+    """Where the owner clicked on each player (#49): the pose step follows the person under each click."""
+    near: list[Pick] = Field(default=[], max_length=50)
+    far: list[Pick] = Field(default=[], max_length=50)
 
 
 class VideoPatch(BaseModel):
@@ -35,6 +44,11 @@ async def upload_video(filename: str, request: Request):
 def patch_video(vid: int, body: VideoPatch):
     f = {k: (v.strip() or None) if isinstance(v, str) else v for k, v in body.model_dump(exclude_unset=True).items()}
     return videos().update(vid, f)
+
+
+@router.put("/api/videos/{vid}/picks")
+def put_picks(vid: int, body: Picks):
+    return videos().set_picks(vid, body.model_dump())
 
 
 @router.get("/api/videos/{vid}/file")

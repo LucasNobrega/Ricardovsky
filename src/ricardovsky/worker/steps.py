@@ -52,7 +52,8 @@ class Step(ABC):
 
 class PoseStep(Step):
     """The players' bodies (TLD-0006): the pose file, contract v1. With the video's court (TLD-0019, #18), nobody
-    standing on the far half is the near player, and the far player is a second track (TLD-0022, [pose] players)."""
+    standing on the far half is the near player, and the far player is a second track (TLD-0022, [pose] players). The
+    owner's picks (TLD-0023, #49) seed each player instead of the stitcher's own choice."""
 
     name = "pose"
 
@@ -63,14 +64,17 @@ class PoseStep(Step):
     def run(self, filename, progress):
         video = self.video(filename)
         with self.session() as s:
-            shots = s.court.shots_of(filename)
+            shots, picks = s.court.shots_of(filename), s.videos.picks_of(filename)
         court = any(kp for _, _, kp in shots)
-        doc, raw, _, _ = self.pipeline.run(str(video), progress=progress, ground=on_court(shots) if court else None)
-        doc["params"]["court"] = court
+        doc, raw, _, _ = self.pipeline.run(str(video), progress=progress, ground=on_court(shots) if court else None,
+                                           picks=picks)
+        doc["params"]["court"], doc["params"]["picks"] = court, picks
         self.write(self.data.pose_path(filename), doc, progress)
         seen = int((~np.isnan(raw[:, 0, 0])).sum())  # frames with the stitched player, as make pose prints
         far = doc["far"] and sum(any(p is not None for p in f) for f in doc["far"]["raw"])
+        n = len(picks["near"]) + len(picks["far"])
         return (f"{seen}/{len(raw)} frames, {len(doc['id_switches'])} id switches"
+                + (f", from {n} pick{'s' * (n != 1)}" if n else "")
                 + (f"; far player in {far} frames" if doc["far"] else "")
                 + ("" if court else "; no court yet: run Court, then this, to tell the near player from the far one"))
 

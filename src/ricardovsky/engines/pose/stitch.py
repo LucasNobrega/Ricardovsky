@@ -23,17 +23,27 @@ class HeightStitcher(PlayerStitcher):
     With the court (#18, TLD-0019), an id whose feet stand on the far half is never the player: a close-up of the far
     player after a cut passes the height gate. The far player (TLD-0022) is stitched the same way among the ids whose
     feet stand on the far half, so it needs the court.
-    ponytail: the far player is the biggest id on the far half; a line judge there the whole video can outweigh them."""
+    ponytail: the far player is the biggest id on the far half; a line judge there the whole video can outweigh them.
+    Picks (#49): where the owner clicked on the player. The id under each click seeds a chain instead, and nobody is
+    seeded by size, so a coach or a line judge is never taken: where the chains stop, the player is a gap."""
 
-    def stitch(self, boxes, fps, ground=None, half="near"):
+    def stitch(self, boxes, fps, ground=None, half="near", picks=()):
         """boxes: {track id: {frame: (cx, cy, w, h)}} in source pixels. ground(frames, points): (n, 2) court metres of
         image points on the ground, NaN where the frame's shot has no court; None: no court, box size alone.
-        half: "near", or "far" (only ids seen on the far half; none without ground)."""
+        half: "near", or "far" (only ids seen on the far half; none without ground). picks: [(frame, x, y)] in source
+        pixels, the owner's clicks on this player."""
         self.boxes, self.fps = boxes, fps
         self.chosen, self.used = {}, set()
         self.overlap = int(self.params.max_overlap_s * fps)
         far = self.far_ids(boxes, ground) if ground else set()
         self.out = far if half == "near" else set(boxes) - far  # the ids that can't be this player
+        if picks:
+            for t in filter(lambda t: t is not None and t not in self.used, (self.under(*p) for p in picks)):
+                self.out.discard(t)  # the owner's word beats the court half
+                self.take(t)
+                for d in (1, -1):
+                    self.follow(t, d)
+            return self.chosen, self.switches()
         area = {t: sum(w * h for _, _, w, h in b.values()) for t, b in boxes.items() if t not in self.out}
         if not area:
             return {}, []
@@ -51,6 +61,12 @@ class HeightStitcher(PlayerStitcher):
         p = self.params
         return self.free(t) and height >= p.min_height * first_height and \
             not (self.chosen and len(self.boxes[t]) < p.min_seed_s * self.fps)
+
+    def under(self, f, x, y):
+        """The id whose box at frame f holds the point (the smallest, when boxes overlap), or None."""
+        hits = [(w * h, t) for t, b in self.boxes.items() if f in b
+                for cx, cy, w, h in [b[f]] if abs(x - cx) <= w / 2 and abs(y - cy) <= h / 2]
+        return min(hits)[1] if hits else None
 
     @staticmethod
     def far_ids(boxes, ground):

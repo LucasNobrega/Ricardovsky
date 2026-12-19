@@ -83,6 +83,19 @@ class VideoService(Service):
             s.videos.update(vid, {k: f[k] for k in ("played_on", "tournament") if k in f} | {"player_id": pid})
             return self.view(s.videos.get(vid))
 
+    def set_picks(self, vid, picks):
+        """The picked players (#49), each click inside the video's frames and picture; the pose step reads them."""
+        with self.session() as s:
+            v = s.videos.get(vid)
+            frames = round(v["duration_s"] * v["fps"])
+            for half, clicks in picks.items():
+                for f, x, y in clicks:
+                    if not (0 <= f < frames and 0 <= x < v["width"] and 0 <= y < v["height"]):
+                        raise Invalid(f"{half} pick ({f}, {x}, {y}) is outside the video's {frames} frames or "
+                                      f"{v['width']} x {v['height']} picture")
+            s.videos.set_picks(vid, {half: [list(c) for c in clicks] for half, clicks in picks.items()})
+            return self.view(s.videos.get(vid))
+
     def filename(self, vid):
         with self.session() as s:
             return s.videos.get(vid)["filename"]

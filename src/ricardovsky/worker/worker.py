@@ -13,7 +13,7 @@ import traceback
 
 from ricardovsky.worker.steps import Cancelled
 
-SCHEMA_VERSION = 6  # the objects step (TLD-0011)
+SCHEMA_VERSION = 7  # the picked players (TLD-0023)
 SERVICE = "ricardovsky-worker"  # the systemd user unit make deploy installs (TLD-0013)
 
 

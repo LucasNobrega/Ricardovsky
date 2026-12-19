@@ -23,16 +23,28 @@ class VideoRepo(Repo):
     """videos and players (TLD-0002)."""
 
     SQL = """SELECT v.id, v.filename, p.name AS player, p.hand, v.played_on, v.tournament,
-        v.fps, v.duration_s, v.width, v.height,
+        v.fps, v.duration_s, v.width, v.height, v.picks,
         b.id AS best_set_id, (SELECT count(*) FROM strokes s WHERE s.set_id = b.id) AS stroke_count  -- the best set's (TLD-0012)
         FROM videos v LEFT JOIN players p ON p.id = v.player_id
         LEFT JOIN stroke_sets b ON b.video_id = v.id AND b.is_best"""
 
+    @staticmethod
+    def row(r):
+        return {**dict(r), "picks": json.loads(r["picks"]) if r["picks"] else {"near": [], "far": []}}
+
     def get(self, vid):
-        return dict(self.one(f"video {vid}", self.SQL + " WHERE v.id = ?", vid))
+        return self.row(self.one(f"video {vid}", self.SQL + " WHERE v.id = ?", vid))
 
     def all(self):
-        return [dict(r) for r in self.con.execute(self.SQL + " ORDER BY v.filename")]
+        return [self.row(r) for r in self.con.execute(self.SQL + " ORDER BY v.filename")]
+
+    def set_picks(self, vid, picks):
+        """picks: {"near": [[frame, x, y], ...], "far": [...]}; none at all is stored as NULL."""
+        self.con.execute("UPDATE videos SET picks = ? WHERE id = ?", (json.dumps(picks) if any(picks.values()) else None, vid))
+
+    def picks_of(self, filename):
+        r = self.con.execute("SELECT picks FROM videos WHERE filename = ?", (filename,)).fetchone()
+        return json.loads(r[0]) if r and r[0] else {"near": [], "far": []}
 
     def filenames(self):
         return {r[0] for r in self.con.execute("SELECT filename FROM videos")}
