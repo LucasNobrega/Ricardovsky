@@ -381,3 +381,30 @@ export class StrokeList {
     return bar;
   }
 }
+
+// Live labelling (TLD-0030): the Live switch, the band that grows on the timeline while a stroke key is held, and the
+// messages. The keys are in keyboard.js, the strokes made in live.js.
+export class LiveView {
+  constructor(live, editor, player) {
+    this.live = live;
+    const box = $("live-on"), band = $("live-band");
+    box.onchange = () => {
+      live.blur(); // a stroke held while the switch flips is dropped
+      live.on = box.checked;
+      editor.say(live.on ? "Live: hold Q W E A S D through each stroke while the video plays; Backspace undoes." : "");
+      box.blur(); // a focused checkbox would take Space
+    };
+    const draw = () => {
+      const h = live.held, d = player.duration() || 1;
+      band.hidden = !h;
+      if (!h) return;
+      band.style.cssText = `left:${(100 * h.start_s) / d}%;width:${(100 * Math.max(live.now() - h.start_s, 0)) / d}%;--c:var(--stroke-${h.type})`;
+      band.textContent = typeInfo(h.type)[2];
+    };
+    player.tickListeners.push(draw);
+    live.onChange = (msg, err) => { draw(); if (msg) editor.say(msg, err); };
+  }
+
+  open() { this.live.open(); this.live.onChange(""); }
+  toggle() { $("live-on").click(); }
+}

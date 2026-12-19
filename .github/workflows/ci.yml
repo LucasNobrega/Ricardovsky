@@ -48,6 +48,7 @@ jobs:
       - run: pip install -r requirements-app.txt httpx2==2.18.1 && pip install --no-deps -e .
       - run: python -m tests.test_api
       - run: python -m tests.test_config
+      - run: node tests/test_live.mjs
 
   web:
     runs-on: ubuntu-latest
