@@ -13,7 +13,7 @@ import cv2
 from ricardovsky.domain import court as model
 from ricardovsky.domain.errors import Conflict, Invalid, NoSpace, NotFound, TooLarge
 from ricardovsky.domain.geometry import Court, Net
-from ricardovsky.domain.movement import court_track
+from ricardovsky.domain.movement import ankles, stroke_stats, track_of, video_stats
 
 log = logging.getLogger("uvicorn.error")
 WORKER_TIMEOUT_S = 10  # the worker touches its heartbeat file every 2 s
@@ -241,12 +241,27 @@ class CourtService(Service):
         return {"points": [name for name, _, _ in model.POINTS], "lines": model.LINES, "shots": shots}
 
     def track(self, vid):
-        """The near player's feet in court metres per pose frame (TLD-0017), with the court model in metres to draw
-        them on; computed on request, so a court correction shows at once."""
+        """The near player's feet in court metres per pose frame (TLD-0017), the court model in metres to draw them on,
+        and the video's movement stats (TLD-0018); computed on request, so a court correction shows at once."""
+        pose, a, shot, _ = self.ankles(vid)
+        return {"fps": pose["fps"], "track": track_of(a),
+                "points": model.METRES, "lines": model.LINES, "stats": video_stats(a, shot, pose["fps"])}
+
+    def movement(self, set_id):
+        """Each stroke of the set: where the player hit from, their stance, how they got there (TLD-0018)."""
+        with self.session() as s:
+            vid = s.strokes.get_set(set_id)["video_id"]
+            strokes = s.strokes.strokes(set_id)
+        pose, a, shot, hand = self.ankles(vid)
+        return stroke_stats(a, shot, pose["smooth"], pose["fps"], strokes, hand or "right")
+
+    def ankles(self, vid):
+        """(the pose file, its ankles in court metres, each frame's shot, the player's hand); 404 without a pose."""
         pose = json.loads(self.app.api.videos.pose_file(vid).read_text())
         with self.session() as s:
-            shots = s.court.shots_of(s.videos.get(vid)["filename"])
-        return {"fps": pose["fps"], "track": court_track(pose["smooth"], shots), "points": model.METRES, "lines": model.LINES}
+            video = s.videos.get(vid)
+            shots = s.court.shots_of(video["filename"])
+        return pose, *ankles(pose["smooth"], shots), video["hand"]
 
     def edit(self, sid, keypoints, pinned):
         """The court through the points the owner placed (pinned), or no court (keypoints None)."""

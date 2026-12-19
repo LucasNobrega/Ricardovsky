@@ -207,6 +207,12 @@ def check_court(c, vid):
     r = c.get(f"/api/videos/{vid}/court-track").json()
     assert r["fps"] == 10 and r["lines"] == [list(x) for x in court.LINES] and len(r["points"]) == len(court.POINTS)
     assert np.allclose(r["track"][1], (0, -8), atol=0.01) and r["track"][0] is None and r["track"][13] is None, r["track"]
+    assert r["stats"]["seconds"] == 0.1 and r["stats"]["zones_s"]["middle"] == 0.1, r["stats"]  # TLD-0018
+    sets = c.get(f"/api/videos/{vid}/stroke-sets").json()
+    strokes = c.get(f"/api/stroke-sets/{sets[0]['id']}/strokes").json()
+    moves = c.get(f"/api/stroke-sets/{sets[0]['id']}/movement").json()
+    assert [m["id"] for m in moves] == [s["id"] for s in strokes] and strokes and {"stance", "split_s"} <= moves[0].keys(), moves
+    assert c.get("/api/stroke-sets/999/movement").status_code == 404
     pose.write_text(before)
     assert c.get("/api/videos/999/court-track").status_code == 404
     r = c.post(f"/api/court-shots/{none['id']}/reset")  # no auto court: a default one to drag into place
