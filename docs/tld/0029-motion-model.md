@@ -1,6 +1,6 @@
 # TLD-0029: The motion model, strokes as movement of a body chain
 
-**Status:** Implemented (2D; the real-stroke criteria unmet, see Results) · **Date:** 2026-12-20 · **PR:** —
+**Status:** Implemented (2D; the real-stroke criteria unmet, see Results) · **Date:** 2026-12-20 · **PR:** [#64](https://github.com/LucasNobrega/Ricardovsky/pull/64)
 
 ## Goal
 Most of the analysis so far reads points in frames: the wrist's peak speed, the wrists' gap at one frame, a height change between two frames. A stroke is movement, though: the legs push, the hips turn, then the trunk, the arm and the racket, each one peaking after the one before (the kinetic chain). This ticket gives the pipeline a **motion model**: the player as a chain of segments with angles over time, their angular velocities, and the phases of each stroke found from that motion. Every biomechanics measure in the roadmap reads from it. It's roadmap **phase 11** (swing metrics), built on the racket held in the hand ([TLD-0028](0028-racket-tracking.md)), and ready to take 3D in **phase 14**.
