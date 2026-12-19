@@ -93,6 +93,17 @@ def test_court_track_and_near_only():
     assert dropped == 1 and [s["contact_s"] * 25 for s in kept] == [0, 2, 3]
 
 
+def test_on_court():
+    """#18: image points on the ground -> metres through their frame's shot; NaN in a shot without a court."""
+    from ricardovsky.domain.movement import on_court
+
+    kp = project(TRUTH, court.METRES).tolist()
+    ground = on_court([(0, 10, kp), (10, 20, None)])
+    px = project(TRUTH, [(2.0, -9.0), (-1.0, 5.0)])
+    m = ground([3, 4, 15], [px[0], px[1], px[0]])
+    assert np.abs(m[:2] - [(2.0, -9.0), (-1.0, 5.0)]).max() < 0.01 and np.isnan(m[2]).all(), m
+
+
 def test_ankles_at_ankle_height():
     """#39: an ankle 8 cm up, seen by a known broadcast-like camera, lands over the foot through the shot's camera;
     taken as on the ground it reads ~0.2 m deeper."""
@@ -175,6 +186,7 @@ def test_movement_stats():
 
 if __name__ == "__main__":
     test_court_track_and_near_only()
+    test_on_court()
     test_ankles_at_ankle_height()
     test_movement_stats()
     test_fit_finds_the_court()

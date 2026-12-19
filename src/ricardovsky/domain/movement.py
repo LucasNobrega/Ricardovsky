@@ -3,6 +3,7 @@ camera shot (the far half, y > 0, is the far player's), and how the near player 
 No 3D: the feet are on the ground. numpy + OpenCV."""
 import math
 
+import cv2
 import numpy as np
 
 from ricardovsky.domain import court as model
@@ -33,6 +34,22 @@ def ankles(pose, shots):
         for (f, k), xy in zip(seen, Court(kp).metres([smooth[f][(L_ANK, R_ANK)[k]] for f, k in seen], ANKLE_H, size) if seen else []):
             a[f, k] = xy
     return a, shot
+
+
+def on_court(shots):
+    """fn(frames, points) -> (n, 2) court metres of image points on the ground, NaN where the frame's shot has no
+    court; one inverse homography per shot (the pose step's stitcher maps every box's feet, #18)."""
+    inv = [(s, e, np.linalg.inv(Court(kp).homography())) for s, e, kp in shots if kp]
+
+    def ground(frames, points):
+        f, p = np.asarray(frames), np.asarray(points, float).reshape(-1, 2)
+        out = np.full((len(f), 2), np.nan)
+        for s, e, h in inv:
+            i = (f >= s) & (f < e)
+            if i.any():
+                out[i] = cv2.perspectiveTransform(p[i][None], h)[0]
+        return out
+    return ground
 
 
 def midpoint(a):

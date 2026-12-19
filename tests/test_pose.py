@@ -14,8 +14,8 @@ def smooth(kps, fps, cuts=()):
     return SavitzkyGolaySmoother().smooth(kps, fps, cuts)
 
 
-def stitch(boxes, fps):
-    return HeightStitcher().stitch(boxes, fps)
+def stitch(boxes, fps, ground=None):
+    return HeightStitcher().stitch(boxes, fps, ground)
 
 
 def test_smooth():
@@ -123,6 +123,21 @@ def test_stitch_reseeds_after_a_cut():
     chosen, switches = stitch(boxes, fps)
     assert chosen == {**dict.fromkeys(range(50), 1), **dict.fromkeys(range(52, 100), 2)}
     assert switches == [52]
+
+
+def test_stitch_skips_the_far_half():
+    """#18: after a cut, a close-up of the far player passes the height gate; with the court it is never taken."""
+    fps = 25
+    boxes = {1: box_track(range(50), 500, 600),  # the near player, feet at y 700 px
+             2: box_track(range(52, 100), 1200, 300, 100, 210)}  # after a cut: the far player in close-up, feet at y 405
+    chosen, _ = stitch(boxes, fps)
+    assert 2 in chosen.values()  # box size alone takes it
+
+    def ground(frames, points):  # the court: feet below image y 500 are on the near half; frames 95+ have no court
+        return np.array([[0.0, np.nan if f >= 95 else (-10.0 if y > 500 else 8.0)] for f, (_, y) in zip(frames, points)])
+    chosen, switches = stitch(boxes, fps, ground)
+    assert chosen == dict.fromkeys(range(50), 1) and switches == []
+    assert stitch({2: boxes[2]}, fps, ground) == ({}, [])  # nobody on the near half: no player
 
 
 def test_contract():

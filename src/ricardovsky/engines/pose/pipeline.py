@@ -17,13 +17,14 @@ class PosePipeline:
         self.estimator, self.stitcher, self.smoother = estimator, stitcher, smoother
         self.params = estimator.params
 
-    def run(self, video, progress=None):
-        """progress(fraction of the metadata frame count, below 1) is called after every frame.
+    def run(self, video, progress=None, ground=None):
+        """progress(fraction of the metadata frame count, below 1) is called after every frame. ground: the court, for
+        the stitcher (PlayerStitcher.stitch), or None.
         Returns (keypoints file as a dict, raw (frames, 17, 3), smoothed (frames, 17, 2), frame count in the metadata)."""
         fps, meta_frames, width, height = self.probe(video)
         tick = progress and (lambda n: progress(min(n / max(meta_frames, 1), 0.99)))
         boxes, kp, frames = self.estimator.track(video, tick)
-        raw, switches = self.player(boxes, kp, frames, fps)
+        raw, switches = self.player(boxes, kp, frames, fps, ground)
         sm = self.smoother.smooth(raw, fps, cuts=switches)
         return contract(video, fps, width, height, raw, sm, self.record(), switches), raw, sm, meta_frames
 
@@ -37,11 +38,11 @@ class PosePipeline:
             raise ValueError(f"OpenCV can't read {os.path.basename(video)}")
         return fps, frames, width, height
 
-    def player(self, boxes, kp, frames, fps):
+    def player(self, boxes, kp, frames, fps, ground=None):
         """The stitched player's raw keypoints (frames, 17, 3), NaN when absent, and the id switches."""
         raw, switches = np.full((frames, len(NAMES), 3), np.nan), []
         if boxes:
-            chosen, switches = self.stitcher.stitch(boxes, fps)
+            chosen, switches = self.stitcher.stitch(boxes, fps, ground)
             for i, tid in chosen.items():
                 raw[i] = kp[tid, i]
         return raw, switches
