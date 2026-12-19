@@ -47,6 +47,7 @@ cut = 0.5                                # a cut: colour histogram distance betw
 bright = 150                             # line pixel: at least this bright (0-255),
 contrast = 20                            # and this much brighter than the pixels beside it
 max_lines = 8                            # the longest image lines kept per direction
+min_blob = 0.02                          # lines first from line-pixel blobs this long (share of the width), then from all (drops a crowd's)
 min_score = 0.75                         # a court: this share of its projected lines on line pixels,
 min_length = 1.5                         # adding up to this many frame widths
 samples = 40                             # points per model line when scoring

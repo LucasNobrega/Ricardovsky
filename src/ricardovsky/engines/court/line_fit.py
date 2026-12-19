@@ -24,6 +24,8 @@ class CourtParams:
     bright: int = 150  # line pixel: at least this bright (0-255),
     contrast: int = 20  # and this much brighter than the pixels a line-width away on both sides
     max_lines: int = 8  # the longest image lines kept per direction
+    min_blob: float = 0.02  # lines are searched for first in line-pixel blobs this share of the frame width or longer:
+    # a crowd, seats and text make many small blobs that join into long false lines and crowd out the court's (#28)
     min_score: float = 0.75  # a fit is a court when this share of its projected lines (in the frame) lies on line pixels
     # (0.6 let wrong courts through on a low handheld camera, scored 0.6-0.7; right ones score 0.85-0.95)
     min_length: float = 1.5  # and when the lines on line pixels add up to this many frame widths
@@ -328,7 +330,14 @@ class CourtFit:
         return self.search(mask, on_line, wid, hgt)
 
     def search(self, mask, on_line, wid, hgt):
-        horiz, vert = self.lines(mask)
+        """The full search: lines from the long blobs first (a crowd's small ones out), then, when that finds no court,
+        from every line pixel (a line seen through the net mesh breaks into small blobs). Scoring and refining always
+        read every line pixel."""
+        h, sc = self.search_lines(self.long_blobs(mask), mask, on_line, wid, hgt)
+        return (h, sc) if h is not None else self.search_lines(mask, mask, on_line, wid, hgt)
+
+    def search_lines(self, lines_from, mask, on_line, wid, hgt):
+        horiz, vert = self.lines(lines_from)
         if len(horiz) < 2 or len(vert) < 2:
             return None, 0.0
         hs = self.hypotheses(horiz, vert, wid, hgt)
@@ -338,6 +347,14 @@ class CourtFit:
         best = int(np.argmax(on - 0.5 * off))  # Farin: pixels of the model on lines, minus half those off them
         h, sc = self.scorer.verdict(hs[best], on[best], off[best], wid)
         return (None if h is None else self.refine(h, mask)), sc
+
+
+    def long_blobs(self, mask):
+        """The mask without its blobs shorter than min_blob of the width (both sides of their box)."""
+        _, lab, st, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+        keep = np.maximum(st[:, cv2.CC_STAT_WIDTH], st[:, cv2.CC_STAT_HEIGHT]) >= self.p.min_blob * mask.shape[1]
+        keep[0] = False  # the background
+        return (keep[lab] * 255).astype(np.uint8)
 
 
 @register("court.detector", "line_fit")
