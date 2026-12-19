@@ -12,7 +12,7 @@ import cv2
 
 from ricardovsky.domain import court as model
 from ricardovsky.domain.errors import Conflict, Invalid, NoSpace, NotFound, TooLarge
-from ricardovsky.domain.geometry import Court, Net
+from ricardovsky.domain.geometry import Court, Net, glides
 from ricardovsky.domain.movement import ankles, stroke_stats, track_of, video_stats
 
 log = logging.getLogger("uvicorn.error")
@@ -238,10 +238,13 @@ class CourtService(Service):
         return {**shot, "net": Net.drawing(shot["keypoints"] and Court(shot["keypoints"]), width, height)}
 
     def court(self, vid):
-        """The court model (point names, lines) and the video's shots in frame order; none until the court step ran."""
+        """The court model (point names, lines) and the video's shots in frame order, each with `glide`: its court
+        glides into the next shot's (a camera move, #23); none until the court step ran."""
         with self.session() as s:
             s.videos.get(vid)
-            shots = [self.view(shot) for shot in s.court.shots(vid)]
+            stored = s.court.shots(vid)
+        link = glides([(x["start_frame"], x["end_frame"], x["keypoints"]) for x in stored])
+        shots = [{**self.view(shot), "glide": g} for shot, g in zip(stored, link)]
         return {"points": [name for name, _, _ in model.POINTS], "lines": model.LINES, "shots": shots}
 
     def track(self, vid):

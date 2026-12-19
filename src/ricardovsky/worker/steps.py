@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from ricardovsky.domain import court as model
-from ricardovsky.domain.geometry import Court
+from ricardovsky.domain.geometry import Court, courts, follow
 from ricardovsky.domain.movement import court_track, near_only, on_court
 
 
@@ -142,11 +142,13 @@ class ObjectsStep(Step):
         return self.summary(ball, rackets)
 
     def ball_track(self, video, shots, pose, progress):
-        detector, cuts = self.ball["detector"], [s for s, _, _ in shots]
+        frame_courts = follow(shots)  # #23: the court gliding across camera moves; a cut is where a run starts
+        cuts = [c[0] for c, prev in zip(frame_courts, [None, *frame_courts]) if prev is None or c[2] != prev[2]]
+        detector = self.ball["detector"]
         dets, frames, fps, (width, height) = detector.detect(video, detector.weights(self.data.models), cuts=cuts,
                                                              progress=progress)
         dets = self.ball["picker"].pick(dets, fps, width)  # {frame: (x, y, conf)}
-        court_of = {f: kp for s, e, kp in shots if kp for f in range(s, e)}
+        court_of = courts(shots)
         track, filled, events, dropped = self.track.clean(
             {f: d[:2] for f, d in dets.items()}, frames, fps, width, cuts=cuts, pose=pose,
             ground=lambda f, xy: Court(court_of[f]).to_metres(xy) if f in court_of else None,

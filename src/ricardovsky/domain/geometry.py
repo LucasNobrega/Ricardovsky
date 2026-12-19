@@ -1,5 +1,9 @@
 """The court seen by the camera (TLD-0014, #24): a Court is the 14 keypoints in pixels and their homography from
-the court model; the Camera comes out of that homography; the Net is drawn through both. numpy + OpenCV."""
+the court model; the Camera comes out of that homography; the Net is drawn through both; follow() gives every frame
+its court, gliding across a camera move (#23). numpy + OpenCV."""
+import itertools
+import math
+
 import cv2
 import numpy as np
 
@@ -9,6 +13,44 @@ from ricardovsky.domain.errors import Invalid
 N = len(model.POINTS)
 METRES = np.array(model.METRES, float)
 PIN_WEIGHT = 100  # fewer than 4 pinned points: each counts as this many of the others (lands within ~1 px of the drop)
+GLIDE = 0.1  # two neighbouring shots whose courts moved less than this share of the court's width: one camera move (#23)
+
+
+def glides(shots):
+    """[bool] per shot of [(start, end, keypoints or None)]: its court glides into the next shot's, a pan or zoom, not
+    a cut: both have a court, and its points moved less than GLIDE of the court's width (median). The page and
+    follow() both go by it."""
+    def near(a, b):
+        a, b = np.array(a, float), np.array(b, float)
+        return bool(np.median(np.hypot(*(a - b).T)) < GLIDE * np.ptp(a[:, 0]))
+    return [bool(a[2] and b[2]) and near(a[2], b[2]) for a, b in itertools.pairwise(shots)] + [False]
+
+
+def follow(shots):
+    """The court of every frame (#23): [(start, end, run, a, b, t)] in frame order, end exclusive: frames start..end-1
+    see court a (keypoints or None) gliding towards court b, t[f - start] (0..1) of the way. Across a camera move the
+    court glides from each shot's middle frame to the next one's; elsewhere a shot holds its court (b = a, t = 0).
+    run: which run of gliding shots, so a new run is a cut (or the court lost or found). Mapping a point through a
+    and b and mixing the two by t stands in for a fit per frame: two cameras per shot, not one per frame.
+    ponytail: linear between keyframe courts, not a per-frame fit (#22, #28)."""
+    link, out, run = glides(shots), [], -1
+    mid = [(s + e - 1) / 2 for s, e, _ in shots]
+    for i, (s, e, kp) in enumerate(shots):
+        run += not (i and link[i - 1])
+        lo = math.ceil(mid[i]) if i and link[i - 1] else s
+        hi = math.ceil(mid[i]) if link[i] else e
+        if lo < hi:
+            out.append((lo, hi, run, kp, kp, np.zeros(hi - lo)))
+        if link[i]:
+            f = np.arange(math.ceil(mid[i]), math.ceil(mid[i + 1]))
+            out.append((int(f[0]), int(f[-1]) + 1, run, kp, shots[i + 1][2], (f - mid[i]) / (mid[i + 1] - mid[i])))
+    return out
+
+
+def courts(shots):
+    """{frame: keypoints} of follow(shots), where a court is."""
+    return {start + j: (np.array(a) + w * (np.array(b) - np.array(a))).tolist()
+            for start, end, _, a, b, t in follow(shots) if a for j, w in enumerate(t)}
 
 
 class Court:

@@ -186,6 +186,7 @@ def check_court(c, vid):
     assert (first["start_frame"], first["end_frame"], first["keypoints"], first["pinned"], first["edited"]) == (0, 12, auto, [], False)
     assert none["keypoints"] is None and none["auto"] is None
     assert none["net"] is None and len(first["net"]["ground"]) == 2  # #24: the division under the net, from the court
+    assert (first["glide"], none["glide"]) == (False, False)  # #23: no court after it, so no glide into it
 
     # 4 pinned points: the court goes exactly through them, the others follow as one court
     moved = [list(p) for p in auto]
