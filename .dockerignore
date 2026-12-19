@@ -5,4 +5,5 @@
 *.mov
 docs
 __pycache__
+*.egg-info
 data

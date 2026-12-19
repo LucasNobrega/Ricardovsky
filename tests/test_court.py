@@ -5,8 +5,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from engines.court.detect import CourtParams, fit, run
-from shared import court
+from ricardovsky.domain import court
+from ricardovsky.engines.court.detect import CourtParams, fit, run
 
 W, H = 1280, 720
 CORNERS = [(420, 190), (860, 190), (150, 660), (1130, 660)]  # far left, far right, near left, near right doubles corners

@@ -5,7 +5,7 @@ Ricardovsky has two halves: a **web app** for uploading and browsing local tenni
 ```mermaid
 flowchart LR
     subgraph host["Workstation (Docker)"]
-        UI["Browser UI: Home + Labelling<br/>frontend/ (vanilla JS)"] -- "fetch JSON / Range GET" --> API["FastAPI + uvicorn<br/>backend/"]
+        UI["Browser UI: Home + Labelling<br/>web/ (vanilla JS)"] -- "fetch JSON / Range GET" --> API["FastAPI + uvicorn<br/>api/"]
         API -- "jobs: queue, cancel, read" --> DB[("SQLite (WAL)<br/>data/ricardovsky.db")]
         API -- "upload, scan + probe (OpenCV headless)<br/>stream bytes" --> FILES["data/*.mp4|webm|mov"]
     end
@@ -21,42 +21,45 @@ flowchart LR
     end
 ```
 
-**Runtime:** `compose.yaml` runs one container, `ricardovsky-web`, on `127.0.0.1:8000`, with `./data` bind-mounted to `/srv/data`. The image (`python:3.12-slim`, non-root uid 1000, `HEALTHCHECK` on `/api/health`) has no torch. `compose.dev.yaml` adds read-only `./backend`, `./shared` and `./frontend` mounts and `uvicorn --reload` for `make dev`. The **worker** is not in a container: Docker here has no GPU runtime, so it runs `python -m worker` in the host `.venv` ([TLD-0007](tld/0007-video-pipeline-runs.md)). `make deploy` (and `make dev`) start it after the app is healthy, as the systemd user service `ricardovsky-worker` ([TLD-0013](tld/0013-managed-worker.md)): `python -m worker service` writes `~/.config/systemd/user/ricardovsky-worker.service` (this checkout, the `.venv` interpreter, the absolute data dir, `Restart=on-failure`) and restarts it, so new code and settings load. `make down` stops it, `make status` shows it, `make worker-logs` follows its journal; `make worker` still runs it in the foreground for debugging. `[worker] host` says where it runs; only `"local"` until phase 2 (another machine, through the API and an SSH tunnel). Both processes open the same SQLite file through the bind mount (same kernel, same uid 1000), so WAL locking works between them.
+**Runtime:** `compose.yaml` runs one container, `ricardovsky-web`, on `127.0.0.1:8000`, with `./data` bind-mounted to `/srv/data`. The image (`python:3.12-slim`, non-root uid 1000, `HEALTHCHECK` on `/api/health`) has no torch. `compose.dev.yaml` adds read-only `./src` and `./web` mounts and `uvicorn --reload` for `make dev`. The **worker** is not in a container: Docker here has no GPU runtime, so it runs `python -m ricardovsky.worker` in the host `.venv` ([TLD-0007](tld/0007-video-pipeline-runs.md)). `make deploy` (and `make dev`) start it after the app is healthy, as the systemd user service `ricardovsky-worker` ([TLD-0013](tld/0013-managed-worker.md)): `python -m ricardovsky.worker service` writes `~/.config/systemd/user/ricardovsky-worker.service` (this checkout, the `.venv` interpreter, the absolute data dir, `Restart=on-failure`) and restarts it, so new code and settings load. `make down` stops it, `make status` shows it, `make worker-logs` follows its journal; `make worker` still runs it in the foreground for debugging. `[worker] host` says where it runs; only `"local"` until phase 2 (another machine, through the API and an SSH tunnel). Both processes open the same SQLite file through the bind mount (same kernel, same uid 1000), so WAL locking works between them.
 
 ## Layout and dependency rules
 
-Five parts, each a top-level directory with one reason to exist ([TLD-0009](tld/0009-architecture-and-code-structure.md)):
+The code is one package, `src/ricardovsky/` (src layout, `pyproject.toml`, installed with `pip install --no-deps -e .` in each venv), and the pages are in `web/` ([TLD-0009](tld/0009-architecture-and-code-structure.md), moved by [TLD-0015](tld/0015-object-oriented-structure.md)). Paths below without a top folder are under `src/ricardovsky/`.
 
 ```
-frontend/   the pages: HTML, CSS, native ES modules, no build step; served at /static/
-backend/    FastAPI app (image env): main.py + one module per resource (videos, strokes, jobs, court)
-shared/     stdlib only, imported by both processes: the DB (db.py, schema), the data/ layout (files.py), the court model (court.py)
-worker/     python -m worker: the job loop, and python -m worker pose VIDEO (one run, no DB)
-engines/    pure engines (host env): engines/pose/ = video path + params in, contract v1 dict out; engines/strokes/, engines/court/, engines/objects/
-tests/      one file per part, run as python -m tests.<name> from the repo root
+web/                      the pages: HTML, CSS, native ES modules, no build step; served at /static/
+src/ricardovsky/
+  api/                    FastAPI app (image env): main.py + one module per resource (videos, strokes, jobs, court)
+  config.py               settings, stdlib only
+  storage/                stdlib only: the DB (db.py, migrations/*.sql), the data/ layout (files.py)
+  domain/                 stdlib only: the court model (court.py)
+  worker/                 python -m ricardovsky.worker: the job loop, and ... pose VIDEO (one run, no DB)
+  engines/                pure engines (host env): pose/ = video path + params in, contract v1 dict out; strokes/, court/, objects/
+tests/                    one file per part, run as python -m tests.<name> from the repo root
 ```
 
 ```mermaid
 flowchart LR
-  FE[frontend/<br/>browser] -- "HTTP /api/*, pose file contract v1" --> BE[backend/<br/>image env]
-  BE --> SH[shared/<br/>stdlib only]
+  FE[web/<br/>browser] -- "HTTP /api/*, pose file contract v1" --> BE[api/<br/>image env]
+  BE --> SH[config, storage/, domain/<br/>stdlib only]
   WK[worker/<br/>host .venv] --> SH
-  WK --> EN[engines/pose<br/>numpy, scipy, cv2, ultralytics]
+  WK --> EN[engines/<br/>numpy, scipy, cv2, ultralytics]
   BE -. never .-> EN
   EN -. never .-> SH
 ```
 
-- `frontend/` reaches the backend only over HTTP: the API table below and contract v1.
-- `backend/` imports `shared/`, never `engines/` or `worker/`. The image has no torch, so the rule is also physical.
-- `worker/` imports `shared/` and `engines/`; it is the only bridge between them.
-- `engines/` imports no project package (`backend`, `worker`, `shared`): no DB, no `data/` layout, no config. `tests/test_pose.py` checks this with `ast`.
-- `shared/` uses the stdlib only, since both environments import it.
+- `web/` reaches the backend only over HTTP: the API table below and contract v1.
+- `api/` imports `config`, `storage/` and `domain/`, never `engines/` or `worker/`. The image has no torch, so the rule is also physical.
+- `worker/` imports `config`, `storage/`, `domain/` and `engines/`; it is the only bridge between them.
+- `engines/` imports no other part of the package: no DB, no `data/` layout, no config. `tests/test_pose.py` checks this with `ast`.
+- `config`, `storage/` and `domain/` use the stdlib only, since both environments import them.
 - Job statuses and stroke types are `CHECK` constraints in the schema, their single definition.
 
 | Environment | Installs | Runs | Imports |
 |---|---|---|---|
-| App image (`Dockerfile`), `.venv-app` | `backend/requirements.txt` | uvicorn `backend.main:app`; `tests/test_api.py` | `backend/`, `shared/`; serves `frontend/` |
-| Host `.venv` (torch cu126, GPU) | `engines/requirements.txt` + torch | the worker service (`make deploy`), `make worker`, `make pose`; `tests/test_pose.py`, `tests/test_worker.py` | `worker/`, `engines/`, `shared/` |
+| App image (`Dockerfile`), `.venv-app` | `requirements-app.txt` | uvicorn `ricardovsky.api.main:app`; `tests/test_api.py` | `api/`, `config`, `storage/`, `domain/`; serves `web/` |
+| Host `.venv` (torch cu126, GPU) | `requirements-engine.txt` + torch | the worker service (`make deploy`), `make worker`, `make pose`; `tests/test_pose.py`, `tests/test_worker.py` | `worker/`, `engines/`, `config`, `storage/`, `domain/` |
 
 The two environments exist because `ultralytics` pulls `opencv-python` and the app pins `opencv-python-headless`, and both own `cv2/`. No `pyproject.toml`: everything runs from the repo root, so imports resolve with no install step.
 
@@ -64,32 +67,32 @@ The two environments exist because `ultralytics` pulls `opencv-python` and the a
 
 | File | Responsibility |
 |---|---|
-| `frontend/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, `[upload]` limits checked first), video table with a Pose column and a "Label" link per video |
-| `frontend/label.html`, `label.js` | Labelling page, entry module: video switcher and the selected video, player with frame stepping and timeline, the overlay's stroke/contact badges and layer toggles, details form, keys |
-| `frontend/skeleton.js` | loads the pose file (contract v1) and draws the skeleton on the overlay canvas |
-| `frontend/strokes.js` | stroke labelling: the stroke set shown (New, Copy, Rename, Set as best, Delete) and the one compared with, type picker, marks, save/edit/delete, the list and the timeline bars (a thin second lane for the compared set) |
-| `frontend/court.js` | the Court layer ([TLD-0014](tld/0014-court-geometry.md)): the court of the shot on screen on its own canvas under the skeleton, with the division under the net (dashed) and the net (white), the shot line under the timeline, and Edit court (drag a point, the server re-fits), Place, Reset to auto, Remove |
-| `frontend/objects.js` | the Ball and Racket layers ([TLD-0011](tld/0011-ball-and-racket-tracking.md)) on their own canvas over the skeleton: the ball as a dot with a fading 0.3 s trail, filled points hollow, a ring for a moment at each bounce (solid) or hit (dashed); the near racket as its 5 keypoints, the head outline through top, right, bottom, left and the shaft to the handle, dark-outlined, low-confidence points faded |
-| `frontend/pipeline.js` | Pipeline panel: Run / Cancel / progress for Body pose, Court, Ball and Strokes, polls only while a job is active |
-| `frontend/common.js`, `style.css` | shared by both pages (`common.js` is imported by `home.js` and the Labelling modules): health check, `CONFIG` (`GET /api/config`, fetched once, top-level `await`), `api()` fetch helper, stroke types, date format; one stylesheet |
-| `backend/main.py` | FastAPI app (`backend.main:app`): serves the two pages and health/info, includes the resource routers; maps `IntegrityError` to `422`; sends `Cache-Control: no-cache` on the pages and `/static/*`, so a deploy reaches the browser on the next load; `GET /api/config`; on startup checks the settings, migrates the DB and deletes `.upload-*.part` left by a restart mid-upload. No SQL here |
-| `backend/videos.py` | `/api/videos*`: the `data/` scan + OpenCV probe, metadata, the file (Range), the pose file, the objects file, upload; their SQL and bodies |
-| `backend/strokes.py` | `/api/videos/{id}/stroke-sets`, `/api/stroke-sets/{id}[/strokes]`, `/api/strokes/{id}`; their SQL and bodies |
-| `backend/court.py` | `/api/videos/{id}/court`, `/api/court-shots/{id}[/reset]`: a video's court shots, and the owner's edits, each re-fitted to a whole court with OpenCV (`findHomography`); per shot, the net from the camera of its homography (`camera()`, `net()`) |
-| `backend/jobs.py` | `/api/videos/{id}/jobs`, `/api/jobs/{id}/cancel`, the worker's heartbeat age; refuses the `objects` step before a pose file exists |
-| `shared/db.py` | `connect()` (foreign keys on, WAL, 5 s busy timeout), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version`; stdlib only, so the worker imports it too |
-| `shared/files.py` | the `data/` root (`RICARDOVSKY_DATA`) and layout: `video_path()`, `pose_path()` (`poses/<filename>.json`), `objects_path()` (`objects/<filename>.json`), the heartbeat file; `write_atomic()` (`.part` + `os.replace`); stdlib only |
-| `shared/config.py` | settings ([TLD-0008](tld/0008-application-configuration.md)): code defaults < `ricardovsky.toml` < `RICARDOVSKY_<SECTION>_<KEY>`, checked, read once per process (`load()`); `[pose]` passes through to the engine's `PoseParams`; stdlib only |
-| `shared/schema.sql`, `schema-2-jobs.sql` … `schema-6-objects.sql` | migration steps 1 (players, videos, strokes), 2 (jobs), 3 (stroke types for TLD-0010: the slices and `unknown`, a table rebuild), 4 (stroke sets for TLD-0012: each video's strokes move into a `Manual` set, `strokes` and `jobs` rebuilt) 5 (`court_shots` for TLD-0014, `jobs` rebuilt for the `court` step) and 6 (`jobs` rebuilt for the `objects` step, TLD-0011): tables, `CHECK` constraints, indexes |
-| `shared/court.py` | the court model: ITF dimensions in metres (origin at the centre of the net, y towards the far baseline), the 14 keypoints in their stored order, the 9 painted lines; stdlib only |
-| `worker/__main__.py` | pipeline worker (`python -m worker`; `python -m worker pose VIDEO` runs the engine once on a file, no DB; `python -m worker service` installs and restarts it as the systemd user service, TLD-0013): claims queued jobs, runs the step (`pose`; `court`: the court per shot, keeping the shots the owner edited; `objects`: the ball track and its bounces, and the near racket when its weights exist; or `strokes`: stage 1 spotting saved as a new auto stroke set), writes progress and the result, honours Cancel, recovers after a crash |
+| `web/index.html`, `home.js` | Home page: intro, totals per stroke type, Upload video (XHR with progress, `[upload]` limits checked first), video table with a Pose column and a "Label" link per video |
+| `web/label.html`, `label.js` | Labelling page, entry module: video switcher and the selected video, player with frame stepping and timeline, the overlay's stroke/contact badges and layer toggles, details form, keys |
+| `web/skeleton.js` | loads the pose file (contract v1) and draws the skeleton on the overlay canvas |
+| `web/strokes.js` | stroke labelling: the stroke set shown (New, Copy, Rename, Set as best, Delete) and the one compared with, type picker, marks, save/edit/delete, the list and the timeline bars (a thin second lane for the compared set) |
+| `web/court.js` | the Court layer ([TLD-0014](tld/0014-court-geometry.md)): the court of the shot on screen on its own canvas under the skeleton, with the division under the net (dashed) and the net (white), the shot line under the timeline, and Edit court (drag a point, the server re-fits), Place, Reset to auto, Remove |
+| `web/objects.js` | the Ball and Racket layers ([TLD-0011](tld/0011-ball-and-racket-tracking.md)) on their own canvas over the skeleton: the ball as a dot with a fading 0.3 s trail, filled points hollow, a ring for a moment at each bounce (solid) or hit (dashed); the near racket as its 5 keypoints, the head outline through top, right, bottom, left and the shaft to the handle, dark-outlined, low-confidence points faded |
+| `web/pipeline.js` | Pipeline panel: Run / Cancel / progress for Body pose, Court, Ball and Strokes, polls only while a job is active |
+| `web/common.js`, `style.css` | shared by both pages (`common.js` is imported by `home.js` and the Labelling modules): health check, `CONFIG` (`GET /api/config`, fetched once, top-level `await`), `api()` fetch helper, stroke types, date format; one stylesheet |
+| `api/main.py` | FastAPI app (`ricardovsky.api.main:app`): serves the two pages and health/info, includes the resource routers; maps `IntegrityError` to `422`; sends `Cache-Control: no-cache` on the pages and `/static/*`, so a deploy reaches the browser on the next load; `GET /api/config`; on startup checks the settings, migrates the DB and deletes `.upload-*.part` left by a restart mid-upload. No SQL here |
+| `api/videos.py` | `/api/videos*`: the `data/` scan + OpenCV probe, metadata, the file (Range), the pose file, the objects file, upload; their SQL and bodies |
+| `api/strokes.py` | `/api/videos/{id}/stroke-sets`, `/api/stroke-sets/{id}[/strokes]`, `/api/strokes/{id}`; their SQL and bodies |
+| `api/court.py` | `/api/videos/{id}/court`, `/api/court-shots/{id}[/reset]`: a video's court shots, and the owner's edits, each re-fitted to a whole court with OpenCV (`findHomography`); per shot, the net from the camera of its homography (`camera()`, `net()`) |
+| `api/jobs.py` | `/api/videos/{id}/jobs`, `/api/jobs/{id}/cancel`, the worker's heartbeat age; refuses the `objects` step before a pose file exists |
+| `storage/db.py` | `connect()` (foreign keys on, WAL, 5 s busy timeout), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version`; stdlib only, so the worker imports it too |
+| `storage/files.py` | the `data/` root (`RICARDOVSKY_DATA`) and layout: `video_path()`, `pose_path()` (`poses/<filename>.json`), `objects_path()` (`objects/<filename>.json`), the heartbeat file; `write_atomic()` (`.part` + `os.replace`); stdlib only |
+| `config.py` | settings ([TLD-0008](tld/0008-application-configuration.md)): code defaults < `ricardovsky.toml` < `RICARDOVSKY_<SECTION>_<KEY>`, checked, read once per process (`load()`); `[pose]` passes through to the engine's `PoseParams`; stdlib only |
+| `storage/migrations/schema.sql`, `schema-2-jobs.sql` … `schema-6-objects.sql` | migration steps 1 (players, videos, strokes), 2 (jobs), 3 (stroke types for TLD-0010: the slices and `unknown`, a table rebuild), 4 (stroke sets for TLD-0012: each video's strokes move into a `Manual` set, `strokes` and `jobs` rebuilt) 5 (`court_shots` for TLD-0014, `jobs` rebuilt for the `court` step) and 6 (`jobs` rebuilt for the `objects` step, TLD-0011): tables, `CHECK` constraints, indexes |
+| `domain/court.py` | the court model: ITF dimensions in metres (origin at the centre of the net, y towards the far baseline), the 14 keypoints in their stored order, the 9 painted lines; stdlib only |
+| `worker/__main__.py` | pipeline worker (`python -m ricardovsky.worker`; `python -m ricardovsky.worker pose VIDEO` runs the engine once on a file, no DB; `python -m ricardovsky.worker service` installs and restarts it as the systemd user service, TLD-0013): claims queued jobs, runs the step (`pose`; `court`: the court per shot, keeping the shots the owner edited; `objects`: the ball track and its bounces, and the near racket when its weights exist; or `strokes`: stage 1 spotting saved as a new auto stroke set), writes progress and the result, honours Cancel, recovers after a crash |
 | `engines/pose/params.py` | `PoseParams`: the pose run's settings, defaults and range checks (stdlib only) |
 | `engines/pose/pipeline.py` | `run(video, params, progress)`: detect → stitch → smooth → contract, and the `params` record; the one pose run, called by the worker's job loop and its one-shot CLI (`make pose`). No DB, no `data/` layout |
-| `engines/strokes/detect.py`, `evaluate.py` | stroke spotting, stage 1 ([TLD-0010](tld/0010-automatic-stroke-classification.md)): contacts at wrist-speed peaks, rules for the class, start (split step or toss) and end (follow-through); scoring against the labels (one-to-one contact matching, per-class F1, confusion matrix, start/end error) into a markdown report. `make eval-strokes` (`python -m worker eval-strokes`) reads the labels read-only: per video, the best stroke set if it is manual, else the newest manual one; a video with no manual set is skipped |
+| `engines/strokes/detect.py`, `evaluate.py` | stroke spotting, stage 1 ([TLD-0010](tld/0010-automatic-stroke-classification.md)): contacts at wrist-speed peaks, rules for the class, start (split step or toss) and end (follow-through); scoring against the labels (one-to-one contact matching, per-class F1, confusion matrix, start/end error) into a markdown report. `make eval-strokes` (`python -m ricardovsky.worker eval-strokes`) reads the labels read-only: per video, the best stroke set if it is manual, else the newest manual one; a video with no manual set is skipped |
 | `engines/court/detect.py` | court geometry ([TLD-0014](tld/0014-court-geometry.md)): `run(video, metres, lines)` → shots, each a stretch where the camera holds still, with the court's 14 keypoints or none. Keyframes every 0.5 s: the previous court re-fitted to the line pixels near it, else the full search (white-line mask, Hough lines, every line pair matched to the model, Farin scoring, plausibility checks); a cut or a court that moved 1 % of the width starts a shot. OpenCV + numpy, no weights |
 | `engines/objects/ball.py` | ball detection ([TLD-0011](tld/0011-ball-and-racket-tracking.md)): TrackNetV3 as trained by RacketVision (MIT), a U-Net over a median background + the last 4 frames at 512×288 → a heatmap, its biggest blob above 0.5 is the ball. `fetch()` downloads the pinned checkpoint, checks its SHA-256 and keeps only its tensors (read with torch's weights-only loader, the training log's classes bound to inert stubs) |
 | `engines/objects/racket.py` | racket ([TLD-0011](tld/0011-ball-and-racket-tracking.md)): `detect()` runs the fine-tuned YOLO26-pose on every frame (box + 5 keypoints: top, bottom, handle, left, right); `near()` keeps the racket whose handle is nearest the racket-hand wrist (either wrist when the hand is unknown), within one forearm |
-| `engines/objects/train_racket.py` | `make train-racket` (`python -m worker train-racket`): RacketVision's tennis labels and clips downloaded at a pinned revision (`fetch()`, what is missing only), its racket-labelled frames decoded to a YOLO pose set in `data/datasets/racket-yolo/` (1280 px wide; 10 % of the train clips held out for validation), YOLO26s-pose fine-tuned at 960 px (8 h cap on the GTX 1060), PCK@0.1 on the test split; the weights go to `data/models/racket-yolo26s-pose.pt` with their scores beside them |
+| `engines/objects/train_racket.py` | `make train-racket` (`python -m ricardovsky.worker train-racket`): RacketVision's tennis labels and clips downloaded at a pinned revision (`fetch()`, what is missing only), its racket-labelled frames decoded to a YOLO pose set in `data/datasets/racket-yolo/` (1280 px wide; 10 % of the train clips held out for validation), YOLO26s-pose fine-tuned at 960 px (8 h cap on the GTX 1060), PCK@0.1 on the test split; the weights go to `data/models/racket-yolo26s-pose.pt` with their scores beside them |
 | `engines/objects/track.py` | ball clean-up, numpy: detections chained at a ball's speed (never across a cut), each chain cut into flights where one quadratic in time stops fitting; a lone point off its flight is dropped, gaps up to 0.2 s inside a flight filled from its fit; where two flights meet, a bounce (down the screen, then up, out of the near player's reach) or a hit; `to_court()` maps a bounce to metres through its shot's court |
 | `engines/pose/detect.py` | YOLO pose + BoT-SORT per frame, progress callback; the only module importing `ultralytics` (torch) |
 | `engines/pose/stitch.py`, `smooth.py` | near-player identity across id switches and cuts; gap fill + Savitzky-Golay |
@@ -100,7 +103,7 @@ The two environments exist because `ultralytics` pulls `opencv-python` and the a
 | `tests/test_objects.py` | ball clean-up on synthetic throws: a false detection dropped, an occlusion filled, the bounce found; no fill across a cut; a near-player hit is not a bounce; a bounce in metres through a known homography; the near racket (nearest the right wrist, none beyond a forearm); the YOLO pose label format |
 | `tests/test_config.py` | settings: layering, every error message, the example file naming every key (stdlib) |
 | `tests/test_api.py` / `test_pose.py` / `test_worker.py` | API tests on a temporary `data/` / stitching, smoothing, JSON contract on synthetic tracks and the engines import rule / the worker's claim, recovery, cancel and atomic write with fake steps (no GPU). Run from the repo root: `python -m tests.<name>` |
-| `backend/requirements.txt`, `engines/requirements.txt` | pins of the app image (`.venv-app`) / of the host `.venv` (plus torch cu126) |
+| `requirements-app.txt`, `requirements-engine.txt` | pins of the app image (`.venv-app`) / of the host `.venv` (plus torch cu126) |
 | `Dockerfile`, `compose.yaml`, `compose.dev.yaml`, `Makefile` | image, run config (port and data dir from `.env`, `ricardovsky.toml` mounted read-only), dev override, commands |
 | `ricardovsky.example.toml`, `.env.example` | every setting with its default / the two compose settings; the real files are gitignored |
 | `.github/workflows/ci.yml` | CI on every PR, image publish on `main` |
@@ -119,7 +122,7 @@ make pose VIDEO=data/clip.mp4   # -> data/poses/clip.mp4.json; prints frame coun
 1. **Detect and track** (`detect.py`). YOLO26m-pose (COCO-17 keypoints) plus BoT-SORT (`botsort.yaml`) on every decoded frame, which gives boxes and keypoints per tracker id.
 2. **Stitch the near player** (`stitch.py`). Seed with the id that has the biggest summed box area. When that id ends, continue with the first id that starts within 0.5 s and whose box centre is within one box-width of the last box. The same rule runs backwards from the seed's first frame. Anything else is left as a gap, because a gap is better than a jump to another person. Edited footage cuts between camera shots and the player reappears elsewhere, so when a chain stops, the biggest unused id that shares no frame with the chosen ones, lasts at least 1 s and is at least half the first seed's height starts a new chain (the far player and ball kids are much smaller). The frames where the id changed, both same-shot bridges and new chains after a cut, are listed in `id_switches`.
 3. **Smooth** (`smooth.py`). Points below `conf` are dropped, gaps up to `max_gap_s` are filled linearly, and each contiguous run gets a Savitzky-Golay filter (`window_s`, `polyorder`). The filter is zero-lag, and longer gaps stay gaps. Each segment between two `id_switches` is smoothed on its own, so nothing is interpolated or blended across a camera cut.
-4. **Write** (`contract.py`). The output is the keypoints file below; `python -m worker pose VIDEO --render out.mp4` (`render.py`) also burns the skeleton into a video for debugging.
+4. **Write** (`contract.py`). The output is the keypoints file below; `python -m ricardovsky.worker pose VIDEO --render out.mp4` (`render.py`) also burns the skeleton into a video for debugging.
 
 **File contract v1** (`data/poses/<video filename>.json`, local only like the rest of `data/`):
 
@@ -184,7 +187,7 @@ Copied from [TLD-0002](tld/0002-video-database.md) and [TLD-0007](tld/0007-video
 
 ## Data model
 
-From `shared/schema.sql` (it wins on any disagreement). All tables are `STRICT`; times are seconds. Stored times are frame starts `i / fps`, so the frame is `round(t × fps)`; the player shows `floor(t × fps)` for any playback time (see [UI](#ui)).
+From `storage/migrations/schema.sql` (it wins on any disagreement). All tables are `STRICT`; times are seconds. Stored times are frame starts `i / fps`, so the frame is `round(t × fps)`; the player shows `floor(t × fps)` for any playback time (see [UI](#ui)).
 
 ```mermaid
 erDiagram
@@ -349,7 +352,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 - `data/` holds the videos and `ricardovsky.db`. It is **local only**: gitignored, excluded from the Docker build context, and bind-mounted into the container, so it survives rebuilds. The footage is copyrighted and is never committed, pushed, or baked into an image.
 - Pose files live in `data/poses/`, so they share its rules. Model weights (`*.pt`) and ad-hoc tracking outputs (`out*.json`, `*.mp4`) are gitignored too.
 - Settings live in `ricardovsky.toml` at the repo root (gitignored; bind-mounted read-only to `/srv/ricardovsky.toml`), the host port and data dir in `.env`. Both are optional: without them every default applies. A change needs a restart of the app and the worker; each pose file's `params` records the values that made it.
-- The image contains only `backend/`, `shared/` and `frontend/`. CI builds it from a clean checkout.
+- The image contains `src/` (run from source, `PYTHONPATH=/srv/src`; nothing under `engines/` is imported) and `web/`. CI builds it from a clean checkout.
 
 ## Design decisions
 

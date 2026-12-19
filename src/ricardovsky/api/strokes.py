@@ -5,8 +5,8 @@ import json
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict
 
-from backend.videos import get_video
-from shared import db
+from ricardovsky.api.videos import get_video
+from ricardovsky.storage import db
 
 STROKE_SQL = "SELECT id, type, start_s, end_s, contact_s, notes FROM strokes"
 SET_SQL = """SELECT id, video_id, name, source, params, is_best, created_at,

@@ -15,9 +15,10 @@ os.environ["RICARDOVSKY_CONFIG"] = str(DATA.parent / "none.toml")  # defaults, n
 
 from fastapi.testclient import TestClient
 
-from backend import jobs
-from backend.main import app
-from shared import config, db, files
+from ricardovsky import config
+from ricardovsky.api import jobs
+from ricardovsky.api.main import app
+from ricardovsky.storage import db, files
 
 
 def make_clip(path, fps=10, frames=20, size=(64, 48)):
@@ -161,8 +162,8 @@ def check_court(c, vid):
     """TLD-0014: the shots the court step stored; an edit re-fits a whole court; reset, place, remove; bad bodies."""
     import json
 
-    from backend.court import default_court
-    from shared import court
+    from ricardovsky.api.court import default_court
+    from ricardovsky.domain import court
     r = c.get(f"/api/videos/{vid}/court")
     assert r.status_code == 200 and r.json() == {"points": [n for n, _, _ in court.POINTS], "lines": [list(x) for x in court.LINES], "shots": []}
     auto = default_court(64, 48)
@@ -500,8 +501,8 @@ def test_migrate_stroke_sets():
 
 def test_net_from_camera():
     """#24: a court seen by a known broadcast-like camera gives back that camera's net, posts up the image."""
-    from backend.court import net
-    from shared import court
+    from ricardovsky.api.court import net
+    from ricardovsky.domain import court
     w, h, f = 1280, 720, 1500.0
     centre = np.array([0.5, -30.0, 9.0])  # metres: behind the near baseline, 9 m up
     z = np.array([0, 2.0, 0]) - centre

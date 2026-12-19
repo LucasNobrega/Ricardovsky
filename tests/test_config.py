@@ -4,8 +4,8 @@ import tomllib
 from dataclasses import fields
 from pathlib import Path
 
-from engines.pose.params import PoseParams
-from shared import config
+from ricardovsky import config
+from ricardovsky.engines.pose.params import PoseParams
 
 TMP = Path(tempfile.mkdtemp())
 EXAMPLE = Path(__file__).parent.parent / "ricardovsky.example.toml"

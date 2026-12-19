@@ -8,8 +8,9 @@ DATA = Path(tempfile.mkdtemp())
 os.environ["RICARDOVSKY_DATA"] = str(DATA)
 os.environ["RICARDOVSKY_CONFIG"] = str(DATA / "none.toml")  # defaults, never the checkout's file
 
-import worker.__main__ as worker
-from shared import config, db, files
+import ricardovsky.worker.__main__ as worker
+from ricardovsky import config
+from ricardovsky.storage import db, files
 
 db.migrate()  # the app's job; the worker only checks the version
 with db.connect() as con:
@@ -127,7 +128,7 @@ def test_failure_keeps_previous_file():
 
 def test_strokes_step_adds_an_auto_set():
     """TLD-0012: each run of the strokes step is a new auto stroke set, with its params; nothing is overwritten."""
-    from engines.strokes.detect import StrokeParams
+    from ricardovsky.engines.strokes.detect import StrokeParams
     from tests.test_strokes import body, move, pose
 
     p = body()
@@ -224,7 +225,7 @@ def test_service_unit():
     text = worker.unit("/home/u/my repo", "/home/u/my repo/.venv/bin/python", "/srv/da%ta", "/home/u/cfg.toml")
     lines = text.splitlines()
     for line in ["WorkingDirectory=/home/u/my repo", 'Environment="RICARDOVSKY_DATA=/srv/da%%ta"',
-                 'Environment="RICARDOVSKY_CONFIG=/home/u/cfg.toml"', 'ExecStart="/home/u/my repo/.venv/bin/python" -m worker',
+                 'Environment="RICARDOVSKY_CONFIG=/home/u/cfg.toml"', 'ExecStart="/home/u/my repo/.venv/bin/python" -m ricardovsky.worker',
                  'Environment="PYTHONUNBUFFERED=1"', "Restart=on-failure", "WantedBy=default.target"]:
         assert line in lines, (line, text)
     assert f"RICARDOVSKY_DATA={Path('data').resolve()}" in worker.unit("/c", "/c/py", "data")  # relative data dir made absolute

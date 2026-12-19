@@ -1,0 +1,16 @@
+# The package (TLD-0015, src layout): `pip install --no-deps -e .` in each venv. Pins stay in requirements-*.txt
+# (two envs: the app's has no torch, the engine's adds torch cu126 from its own index).
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ricardovsky"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"ricardovsky.storage" = ["migrations/*.sql"]
