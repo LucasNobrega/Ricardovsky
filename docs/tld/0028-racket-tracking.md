@@ -1,6 +1,6 @@
 # TLD-0028: The racket tracked as a body held in the hand
 
-**Status:** Draft · **Date:** 2026-12-20 · **PR:** —
+**Status:** Approved · **Date:** 2026-12-20 · **PR:** —
 
 ## Goal
 Today the racket is found frame by frame: the detection whose handle is nearest the racket-hand wrist. A frame where the detector misses (motion blur at contact, the racket edge-on, the body in front) has no racket, and nothing carries it over. Yet the racket is not a free object. During a stroke its handle is in the dominant hand, its length is fixed, and its angle to the forearm changes continuously. This ticket tracks the racket as that: a rigid body hanging from the wrist, fitted over time to the detections, filled where they are missing. It's roadmap **phase 10** (strokes v2) and the base of **phase 11** (swing metrics), and the racket half of [TLD-0029](0029-motion-model.md).
@@ -39,20 +39,44 @@ state per frame: θ, L (and w); the wrist comes from the pose track
 - **Wrist errors become racket errors.** Pose wrist jitter is smoothed already. At contact, the wrist itself blurs, so the handle detection also anchors the grip.
 - **Hand offset h** differs per player and grip; it's fitted per video from the confident detections.
 
+## Result
+`make eval-racket` on RacketVision's 43 test clips: 199 labelled frames where the near player holds the racket. PCK@0.1 of the racket's longer side.
+
+| | racket shown | PCK | head points |
+|---|---|---|---|
+| per-frame choice (`none`, before) | 85% | 0.646 | 0.692 |
+| `held` | 94% | **0.685** | **0.733** |
+| `interp` | 94% | 0.676 | 0.725 |
+| `held`, fill with the detection hidden (1 frame) | 93% | 0.601 | 0.622 |
+| `interp`, fill with the detection hidden (1 frame) | 93% | 0.612 | 0.646 |
+
+- **Fills:** `held` and straight-line interpolation fill about equally well. Hiding 3 frames gives 0.38 and 0.41 on the head, hiding 5 gives 0.22 each.
+- **Fast swings:** where `held` should win, RacketVision labels only 27 frames (racket turning 20° or more in 2 frames). On those, `held` gets the head's top right more often (0.62 against 0.54) and the sides less often, which is too few frames to call.
+- **Output:** `held` is kept as the default because its tracked output scores higher (it also replaces wrong detections) and it gives the racket's angle to the forearm over time, which the motion model ([TLD-0029](0029-motion-model.md)) needs. `interp` stays registered to compare against: `[racket] tracker = "interp"`.
+- **Indian Wells:** a racket in 782 frames, against 587: 206 filled and 10 replaced. US Open has no racket detections.
+- **TLD-0016 strokes:** unchanged (contact error 46 ms, macro-F1 0.96). With `filled_racket = true` the filled heads turned 1–2 forehands into `unknown`, because fusion's slice rule reads the head's height through contact, and a topspin finish can end with the head low. That rule has no slice labels to be tuned on, so fusion reads detected heads only by default.
+
+**Changes from the design,** each found on RacketVision:
+- **The axis from the head's bottom to its top, not from the handle.** The handle is the detector's weakest point (PCK 0.41), and requiring it threw most frames away. This change took the fill from 0.18 to 0.6.
+- **Every point fitted per frame in the racket's frame, measured from the wrist,** not a fixed racket shape plus a fixed grip offset. The pose's wrist and the hand's angle move the racket by 0.28 racket lengths at the median, and labels disagree on which side is left (78% agree).
+- **The angle unwrapped along the detections.** In 3D the wrist bounds it to about ±100°, but on the picture, foreshortened, it passes ±180°. A fit across the wrap jump swung the racket the wrong way through an Indian Wells forehand.
+- **A smoothing spline with Huber weights (scipy sparse), not `least_squares` on the keypoints.** It's the same objective, fitted per quantity. A stiff pass (2.0) finds the wrong detections; then a light one (0.05, swept from 0.01 to 20) fits through the rest.
+- **Not done: the two-handed second grip.** Still open: it pins the angle where the detector misses a two-handed backhand.
+
 ## Acceptance criteria
-- [ ] **RacketVision test clips** (43 clips, 2,150 labelled frames, a label every 4–12 frames): the detector on every frame, the pose on every frame, then the tracker. On the labelled frames, compare PCK@0.1 per keypoint and racket recall (a racket present within PCK) for: (a) per-frame selection, today; (b) tracked. Then **hide the detection on every labelled frame** and score the tracked fill, which is the honest gap test.
+- [x] **RacketVision test clips** (43 clips, 2,150 labelled frames, a label every 4–12 frames): the detector on every frame, the pose on every frame, then the tracker. On the labelled frames, compare PCK@0.1 per keypoint and racket recall (a racket present within PCK) for: (a) per-frame selection, today; (b) tracked. Then **hide the detection on every labelled frame** and score the tracked fill, which is the honest gap test.
   - Bar: (b) ≥ (a) where the detector fires, and the fill at hidden frames is at least 0.5 PCK on the head points.
-- [ ] Unit tests on synthetic swings: a racket rotating 150° in 6 frames about a moving wrist, detections missing in 3 of them, is filled along the arc within 0.1 racket lengths. A wrong detection 2 racket lengths off is ignored. A handover to the other hand ends the stretch.
-- [ ] Indian Wells and US Open: frames with a near racket before and after, and the TLD-0016 strokes eval rerun on top.
+- [x] Unit tests on synthetic swings: a racket rotating 150° in 6 frames about a moving wrist, detections missing in 3 of them, is filled along the arc within 0.1 racket lengths. A wrong detection 2 racket lengths off is ignored. A handover to the other hand ends the stretch.
+- [x] Indian Wells and US Open: frames with a near racket before and after, and the TLD-0016 strokes eval rerun on top.
 
 ## Rollout and rollback
 Re-run Ball and racket. Rollback: `[racket] tracker = "none"`.
 
 ## Tasks
-- [ ] the evaluation harness on RacketVision first (detector + pose per frame, cached), so every step after is measured
-- [ ] `RacketTracker`: model, stretches, smoother, two-handed constraint, with tests
-- [ ] the objects file and the page
-- [ ] docs: architecture, mlops.md (the racket row), the roadmap
+- [x] the evaluation harness on RacketVision first (detector + pose per frame, cached), so every step after is measured
+- [x] `RacketTracker`: model, stretches, smoother, with tests (the two-handed constraint: not done, see Result)
+- [x] the objects file and the page
+- [x] docs: architecture, the roadmap (mlops.md lands with TLD-0026's branch)
 
 ## Skills
 | Task | Skill(s) | Agent / branch |
