@@ -1,6 +1,6 @@
 # TLD-0019: The near player by court half, in the pose step
 
-**Status:** Approved · **Date:** 2026-12-19 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-19 · **PR:** #44
 
 ## Goal
 Issue #18, the rest of it (phase 4: near/far as a court fact). TLD-0017 drops far-half strokes after the fact. The pose track itself can still jump to the far player, because `HeightStitcher` picks and re-seeds tracks by box size: a close-up of the far player after a cut passes its height gate. This ticket stops the pose step from following anyone whose feet stand on the far half.
@@ -46,7 +46,7 @@ Re-run Court, then Body pose, on a video. Old pose files stay until then. Rollba
 
 ## Tasks
 - [x] `on_court`, the stitcher's far gate, the pose step, tests.
-- [ ] The Pipeline order, docs, PR.
+- [x] The Pipeline order, docs, PR.
 
 ## Skills
 | Task | Skill(s) | Agent / branch |
