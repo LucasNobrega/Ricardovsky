@@ -39,7 +39,7 @@ flowchart LR
   class P5,P6,P7,P8 laterC
 ```
 
-**You are here:** phases 1 to 3 are done (17 PRs, 13 TLDs). Strokes v1 works on the near player's body alone, and that is its limit. It can't tell which side of the body the racket and ball are on, it confuses the far player with the near one, and it can't see slice from topspin well. **Phase 4, court geometry, is in progress**, because phases 5 to 7 all reuse its coordinates: the court per camera shot, its overlay and hand corrections are in ([TLD-0014](tld/0014-court-geometry.md)), and the near player's feet in metres with near/far by court half ([TLD-0017](tld/0017-player-on-court.md)); movement stats (#37) come next.
+**You are here:** phases 1 to 3 are done (17 PRs, 13 TLDs). Strokes v1 works on the near player's body alone, and that is its limit. It can't tell which side of the body the racket and ball are on, it confuses the far player with the near one, and it can't see slice from topspin well. **Phase 4, court geometry, is in progress**, because phases 5 to 7 all reuse its coordinates: the court per camera shot, its overlay and hand corrections are in ([TLD-0014](tld/0014-court-geometry.md)), and the near player's feet in metres with near/far by court half ([TLD-0017](tld/0017-player-on-court.md)); the first movement stats are in too ([TLD-0018](tld/0018-movement-stats.md)).
 
 ## Progress
 
@@ -48,11 +48,11 @@ flowchart LR
 | 1 · Body pose | ✅ done | YOLO pose + BoT-SORT, near-player stitching across cuts and cross-fades, smoothing, skeleton overlay | [TLD-0006](tld/0006-body-skeleton-overlay.md), #1, #8, #11 |
 | 2 · Web app | ✅ done | CI/CD, SQLite, library and player, labelling, Home, upload, pipeline jobs, settings, code structure, worker started by `make deploy` | TLD-[0001](tld/0001-ci-cd.md)–[0005](tld/0005-home-and-labelling-pages.md), [0007](tld/0007-video-pipeline-runs.md)–[0009](tld/0009-architecture-and-code-structure.md), [0013](tld/0013-managed-worker.md) |
 | 3 · Strokes v1 | ✅ done | contact at wrist-speed peaks, rules for the class, `make eval-strokes`, stroke sets to keep and compare runs | [TLD-0010](tld/0010-automatic-stroke-classification.md), [TLD-0012](tld/0012-stroke-sets.md) |
-| 4 · Court geometry | 🔨 in progress | court lines and net → the camera of each shot; positions in metres; near/far side as a court fact | [TLD-0014](tld/0014-court-geometry.md) (court per shot, overlay, corrections), [TLD-0017](tld/0017-player-on-court.md) (feet in metres, near/far, court map); next: movement stats #37, re-stitching by court half #18 |
+| 4 · Court geometry | 🔨 in progress | court lines and net → the camera of each shot; positions in metres; near/far side as a court fact | [TLD-0014](tld/0014-court-geometry.md) (court per shot, overlay, corrections), [TLD-0017](tld/0017-player-on-court.md) (feet in metres, near/far, court map); next: re-stitching by court half #18 |
 | 5 · Ball + racket 2D | 🔨 in progress | ball track (heatmap model) and bounces in metres, racket keypoints near the racket hand, overlay layers | [TLD-0011](tld/0011-ball-and-racket-tracking.md) (ball, racket) |
 | 6 · Fusion: strokes v2 | 🔜 planned | precise contact from pose + ball + racket; class from racket and ball side, racket path; learned model if it beats the rules; learning from corrections | #19 |
 | 7 · 3D | 🔜 planned | ball flight and bounces in 3D, ball height at contact; body lifted to 3D | — |
-| 8 · Biomechanics | 🔜 planned | technique measures per stroke (contact point, swing path, footwork, timing), comparison across strokes and players | — |
+| 8 · Biomechanics | 🔨 started | technique measures per stroke (contact point, swing path, footwork, timing), comparison across strokes and players | [TLD-0018](tld/0018-movement-stats.md) (footwork from the court track: speed, distance, foot moves, split steps, stance and position at contact) |
 
 Two things run through every phase:
 - **Labels.** Today: 34 strokes from one player, no slices. A number is only trusted with about 30 labels per class across 3+ videos ([TLD-0010](tld/0010-automatic-stroke-classification.md)). Each phase should come with more labelled videos, other players and backhand slices.
@@ -104,8 +104,10 @@ Pose, ball and racket together, in court coordinates.
 - the ball's flight as a 3D trajectory (fitted between bounces with the phase 4 camera): bounce points, ball height and speed at contact;
 - the body lifted to 3D (a 2D-to-3D pose model), for joint angles that don't depend on the camera.
 
-### 8 · Biomechanics 🔜
+### 8 · Biomechanics 🔨 started
 The goal: per stroke, measures a coach would use, such as contact point in front of the body, swing path, shoulder and hip rotation, knee bend and footwork timing, and comparisons across a player's strokes and between players.
+
+Started early with what needs no 3D ([TLD-0018](tld/0018-movement-stats.md)): footwork from the feet on the court. Per video: distance, top speed, foot moves, time per zone. Per stroke: position and stance at contact, the path from the start, and the split step's timing. Shown on the Court map.
 
 ## Earlier roadmap
 

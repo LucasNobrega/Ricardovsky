@@ -23,7 +23,7 @@ const editor = new StrokeEditor(store, player);
 const sets = new StrokeSets(store, editor);
 new StrokeList(store, editor, player, overlay);
 const courtEditor = new CourtEditor(api, court, player);
-const map = new CourtMap(api, player);
+const map = new CourtMap(api, player, store);
 court.onEdit = () => map.open(switcher.video); // the track follows the corrected court
 const switcher = new VideoSwitcher(api, player);
 const meta = new MetadataForm(api, switcher);

@@ -93,8 +93,62 @@ def test_court_track_and_near_only():
     assert dropped == 1 and [s["contact_s"] * 25 for s in kept] == [0, 2, 3]
 
 
+def test_movement_stats():
+    """TLD-0018: speed and distance of a walk; no speed across shots or for a jump; foot moves; the split step's hip
+    dip; stances of right- and left-handers."""
+    from ricardovsky.domain.movement import (
+        speed,
+        split_step,
+        stance,
+        steps,
+        stroke_stats,
+        video_stats,
+    )
+
+    fps, n = 25, 100
+    shot = np.zeros(n, int)
+    a = np.zeros((n, 2, 2))
+    a[:, :, 0] = (2.0 * np.arange(n) / fps)[:, None]  # both ankles walk along the baseline at 2 m/s
+    a[:, :, 1] = -12.5  # behind the near baseline
+    st = video_stats(a, shot, fps)
+    assert st["top_speed"] == 2.0 and abs(st["distance_m"] - 2.0 * (n - 4) / fps) < 0.05, st
+    assert st["zones_s"] == {"behind": n / fps, "middle": 0, "inside": 0}, st
+    shot[50:] = 1  # a cut at 50: no speed in the windows across it
+    v = speed(a[:, 0], shot, fps)
+    assert np.isnan(v[48:52]).all() and np.isfinite(v[2:48]).all()
+    b = a.copy()
+    b[70:, :, 0] += 3  # the track jumps 3 m in a frame
+    assert np.isnan(speed(b[:, 0], np.zeros(n, int), fps)[68:72]).all()
+
+    still = np.zeros((n, 2, 2))
+    for f0 in (20, 60):  # the left ankle moves 0.5 m twice, at 2.5 m/s; the right one stands
+        still[f0:, 0, 0] += np.clip((np.arange(n - f0)) / 5, 0, 1)[:, None].ravel() * 0.5
+    assert steps(still, np.zeros(n, int), fps) == 2
+
+    p = [[None] * 17 for _ in range(n)]
+    for f in range(n):  # shoulders at y 300, hips at 430 (torso 130 px); the hips dip 10 px around frame 38
+        dip = 10 * np.exp(-((f - 38) / 2) ** 2)
+        p[f][5], p[f][6], p[f][11], p[f][12] = [600, 300], [680, 300], [610, 430 + dip], [670, 430 + dip]
+    assert split_step(p, 50, fps) == 0.48  # landed 12 frames before contact
+    assert split_step([[None] * 17] * n, 50, fps) is None
+
+    for (left, right), fh, hand, band in [
+            (((-0.5, 0), (0.5, 0)), True, "right", "open"), (((0, 0.8), (0, 0)), True, "right", "neutral"),
+            (((0.4, 0.8), (0, 0)), True, "right", "closed"), (((-0.5, 0), (0.5, 0)), False, "right", "open"),
+            (((0, 0), (-0.4, 0.8)), False, "right", "closed"), (((-0.5, 0), (0.5, 0)), True, "left", "open"),
+            (((-0.5, 0), (0.5, 0)), False, "left", "open"), (((-0.3, 0.3), (0, 0)), True, "right", "semi-open")]:
+        assert stance(np.array(left), np.array(right), fh, hand)[1] == band, (left, right, fh, hand)
+
+    a[60, 0], a[60, 1] = (-0.5, -12.5), (0.5, -12.5)
+    (row,) = stroke_stats(a, np.zeros(n, int), p, fps, [{"id": 7, "type": "forehand", "start_s": 1.0, "contact_s": 2.4,
+                                                          "end_s": 3.0}], "right")
+    assert row["id"] == 7 and row["contact"] == [0.0, -12.5] and row["base_m"] == 1.0 and row["stance"] == "open", row
+    assert row["top_speed"] == 2.0 and row["moved_m"] > 2 and row["split_s"] == 0.88, row  # the dip at 38, 22 frames before
+
+
 if __name__ == "__main__":
     test_court_track_and_near_only()
+    test_movement_stats()
     test_fit_finds_the_court()
     test_no_court()
     test_run_cuts_and_shots()
