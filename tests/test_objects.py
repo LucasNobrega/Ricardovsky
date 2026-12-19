@@ -153,6 +153,26 @@ def test_objects_step_tracks_the_racket():
     assert len(out) == 60 and [o["tracked"] for o in out[28:33]] == [False, True, True, True, False]
 
 
+def test_racket_trackers_scored_alike():
+    """interp fills on the straight line between detections; eval-racket's score runs any tracker on a labelled clip."""
+    from ricardovsky.engines.racket import evaluate
+    from ricardovsky.engines.racket.track import (
+        HeldRacketTracker,
+        InterpRacketTracker,
+        NoRacketTracker,
+    )
+
+    near, smooth, truth = held_swing()
+    out = InterpRacketTracker().track(near, smooth, "right", 25)
+    line = np.array(near[28][1])[0, :2] + (np.array(near[32][1])[0, :2] - np.array(near[28][1])[0, :2]) / 2
+    assert out[30]["tracked"] and np.allclose(out[30]["kp"][0][:2], line, atol=0.1)
+    gt = {f: [{"bbox": [0, 0, 120, 120], "kp": [v for q in truth[f] for v in (*q, 2)]}] for f in (20, 30)}
+    clip = {"fps": 25, "smooth": smooth, "id_switches": [], "dets": [[r] if r else [] for r in near], "gt": gt}
+    for tracker in (HeldRacketTracker(), InterpRacketTracker(), NoRacketTracker()):
+        report = evaluate.score([clip], WristSelector(), tracker)
+        assert report.startswith("2 labelled frames") and "| filled |" in report
+
+
 def test_never_across_a_cut():
     dets = throw(0, 30, (200, 300), (600, 0), g=0)
     del dets[15]
@@ -226,6 +246,7 @@ if __name__ == "__main__":
     test_pick_skips_a_fixed_spot()
     test_racket_held_through_a_missed_swing()
     test_objects_step_tracks_the_racket()
+    test_racket_trackers_scored_alike()
     test_pick_skips_a_ball_lying_on_the_court_while_the_camera_pans()
     test_play_is_the_rallies()
     test_never_across_a_cut()

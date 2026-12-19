@@ -1,13 +1,15 @@
 """The racket held in the hand (TLD-0028): the near racket's detections per frame in, the racket in every frame near
 them out, filled where the detector missed it. numpy and scipy.
 
-The racket is a rigid body hanging from the racket-hand wrist. What moves freely is its angle to the forearm
-(elbow -> wrist), delta, and how long it looks, L (it shortens as the racket turns out of the picture's plane). The pose
-gives the forearm in every frame, and delta is bounded by the wrist's range (about +-100 degrees), so it never wraps:
-no unwrapping across a gap, however fast the swing. delta(t) and log L(t) are fitted over each stretch of frames at once
-(the whole video is known, so both directions count), with a penalty on their second difference: smooth, not slow.
-Huber weights let a wrong detection count little, and one far from the fit is replaced by the fit."""
+The racket is a rigid body held in the racket hand. What moves freely is its angle to the forearm (elbow -> wrist),
+delta, and how long it looks, L (it shortens as the racket turns out of the picture's plane). The pose gives the forearm
+in every frame. In 3D delta is bounded by the wrist's range (about +-100 degrees); on the picture, foreshortened, it can
+still pass +-180, so it's unwrapped along the detections. delta(t), log L(t) and every point's place in the racket's
+frame are fitted over each stretch of frames at once (the whole video is known, so both directions count), with a
+penalty on their second difference: smooth, not slow. A stiffer fit first finds the wrong detections, and the fit
+replaces them."""
 from dataclasses import dataclass
+from itertools import pairwise
 
 import numpy as np
 
@@ -90,7 +92,11 @@ class HeldRacketTracker(Strategy):
             obs = seen[a:b]
             if obs.sum() < 2:
                 continue
-            delta[a:b] = self.fit(wrap(delta_seen[a:b]), obs, fps, p.huber, p.reject)
+            # unwrapped along the detections: on the picture (foreshortened) the racket's angle to the forearm can pass
+            # +-180 degrees, and a fit through a wrap jump would swing the racket the wrong way round
+            y = np.zeros(b - a)
+            y[obs] = np.unwrap(wrap(delta_seen[a:b][obs]))
+            delta[a:b] = self.fit(y, obs, fps, p.huber, p.reject)
             obs = obs & (np.abs(wrap(delta_seen[a:b] - delta[a:b])) <= p.reject)  # the rest: only the kept detections
             if obs.sum() < 2:
                 continue
@@ -181,6 +187,33 @@ class HeldRacketTracker(Strategy):
     @staticmethod
     def out(r, tracked):
         return None if r is None else {"box": r[0], "kp": r[1], "tracked": tracked}
+
+
+@dataclass(frozen=True)
+class InterpParams:
+    max_gap_s: float = 0.3  # a frame is filled only this close to a detection on both sides
+
+
+@register("racket.tracker", "interp")
+class InterpRacketTracker(Strategy):
+    """The selector's choice per frame, each point filled on a straight line between the detections around a gap
+    (TLD-0028's baseline: as good as held on RacketVision's slow frames, cuts the corner of a fast swing)."""
+
+    Params = InterpParams
+
+    def track(self, near, smooth, hand, fps, cuts=()):
+        k, cut = round(self.params.max_gap_s * fps), set(cuts)
+        seen = [f for f, r in enumerate(near) if r]
+        out = [HeldRacketTracker.out(r, False) for r in near]
+        for a, b in pairwise(seen):
+            if 1 < b - a <= k and not any(a < c <= b for c in cut):
+                ka, kb = np.array(near[a][1], float), np.array(near[b][1], float)
+                for f in range(a + 1, b):
+                    pts = ka[:, :2] + (kb[:, :2] - ka[:, :2]) * (f - a) / (b - a)
+                    lo, hi = pts.min(axis=0), pts.max(axis=0)
+                    out[f] = {"box": [*((lo + hi) / 2).round(1).tolist(), *(hi - lo).round(1).tolist()],
+                              "kp": [[*pt.round(1).tolist(), 0.5] for pt in pts], "tracked": True}
+        return out
 
 
 @dataclass(frozen=True)

@@ -24,6 +24,8 @@ class FusionParams(StrokeParams):
     wrist_reach: float = 2.5  # contact: or this close to the racket wrist when the racket is unseen
     ball_side: float = 0.3  # forehand: the ball this far to the racket side of the hips at contact (backhand: the other)
     head_conf: float = 0.3  # a racket keypoint below this confidence is unseen
+    filled_racket: bool = False  # the racket the tracker filled (TLD-0028) counts as seen: off, the head's path flips
+    # forehands to unknown on Indian Wells (a topspin finish can end with the head low; no slice labels to tune it on)
 
 
 @register("strokes.spotter", "fusion")
@@ -41,7 +43,7 @@ class FusionStrokeSpotter(RuleStrokeSpotter):
             if xy is not None and xy[2] is not None:  # conf None: filled from a fit, not seen
                 b.ball[f] = xy[:2]
         for f, r in enumerate(((objects or {}).get("racket") or [])[:n]):
-            kp = np.array(r["kp"], float)[HEAD] if r else None
+            kp = np.array(r["kp"], float)[HEAD] if r and (p.filled_racket or not r.get("tracked")) else None
             if kp is not None and (kp[:, 2] >= p.head_conf).sum() >= 2:
                 b.head[f] = kp[kp[:, 2] >= p.head_conf, :2].mean(axis=0)
         if hand == "left":
