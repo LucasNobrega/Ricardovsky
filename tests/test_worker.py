@@ -162,6 +162,7 @@ def test_strokes_step_adds_an_auto_set():
                                 (VIDEO["b.mp4"],)).fetchall()
     assert [(r["source"], r["is_best"]) for r in sets] == [("auto", 0), ("auto", 0)]  # a run is never made best on its own
     assert json.loads(sets[0]["params"])["min_speed"] == StrokeParams().min_speed
+    assert json.loads(sets[0]["params"])["spotter"] == "fusion"  # TLD-0032: the set says what made it
     [s] = db.connect().execute("SELECT type, contact_s, score FROM strokes WHERE set_id = ?", (sets[1]["id"],)).fetchall()
     assert s["type"] == "forehand" and abs(s["contact_s"] - 2.0) <= 0.04 and s["score"] > 0, dict(s)
 
@@ -277,7 +278,8 @@ def test_engines_from_settings():
         for key, (kind, default) in keys.items():
             assert type(built[key]) is registry.lookup(kind, default), (section, key)
         defaults = {f.name: f.default for e in built.values() for f in dataclasses.fields(e.Params)}
-        assert {k: v for k, v in example[section].items() if k not in keys} == defaults, section  # the example lists them all
+        flat = {k: v for k, v in example[section].items() if k not in keys and not isinstance(v, dict)}
+        assert flat == defaults, section  # the example lists them all; its tables are checked when built
     cases = [("court", {"RICARDOVSKY_COURT_MIN_SCORE": "0.8"}, None),
              ("court", {"RICARDOVSKY_COURT_DETECTOR": "hough"},
               "RICARDOVSKY_COURT_DETECTOR: court.detector = 'hough': expected one of 'line_fit'"),
@@ -296,6 +298,35 @@ def test_engines_from_settings():
             for k in env:
                 del os.environ[k]
             config.load.cache_clear()
+
+
+def test_switching_an_implementation_keeps_the_others_settings():
+    """TLD-0032: a flat key only an unselected implementation has is kept; [section.name] is one implementation's own,
+    over the file's flat keys, under the env; every table is checked, selected or not."""
+    toml = DATA / "switch.toml"
+
+    def racket(text, **env):
+        toml.write_text(text)
+        os.environ.update(RICARDOVSKY_CONFIG=str(toml), **env)
+        config.load.cache_clear()
+        try:
+            return App.get().engines("racket")["tracker"].params
+        except config.ConfigError as e:
+            return str(e)
+        finally:
+            os.environ["RICARDOVSKY_CONFIG"] = str(DATA / "none.toml")
+            for k in env:
+                del os.environ[k]
+            config.load.cache_clear()
+
+    both = '[racket]\ntracker = "{}"\nsmooth = 2.0\nmax_gap_s = 0.2\n[racket.interp]\nmax_gap_s = 0.5\n[racket.held]\nreject = 0.5\n'
+    assert racket(both.format("interp")).max_gap_s == 0.5  # its table over the shared flat key; held's smooth kept
+    held = racket(both.format("held"))
+    assert (held.smooth, held.max_gap_s, held.reject) == (2.0, 0.2, 0.5)
+    assert racket(both.format("interp"), RICARDOVSKY_RACKET_MAX_GAP_S="0.1").max_gap_s == 0.1  # the env wins
+    assert racket('[racket]\nsmoth = 2.0\n') == f"{toml}: unknown setting racket.smoth"
+    assert racket('[racket.interp]\nsmooth = 2.0\n') == f"{toml}: unknown setting racket.interp.smooth"  # unselected
+    assert racket('[racket.kalman]\nq = 1.0\n').startswith(f"{toml}: [racket.kalman]: not an implementation of [racket]")
 
 
 if __name__ == "__main__":
