@@ -26,6 +26,10 @@ class TrackParams:
     still_m: float = 0.5  # metres: where the frame has a court, "the same place" is this close on the court
     static_share: float = 0.5  # a fixed spot: in the same place in this share of the frames static_s around it (a ball
     # lying still is part of the detector's background, so it is seen only now and then: 60-80 % of the frames on IW)
+    play_gap_s: float = 2.5  # the ball unseen this long or less is still the same rally (#52)
+    play_min_s: float = 0.5  # a rally needs the ball seen this long; less is a stray flight
+    play_before_s: float = 1.5  # kept before a rally's first ball: the serve's routine, the split step
+    play_after_s: float = 1.0  # kept after its last ball
 
 
 class Quadratic:
@@ -204,6 +208,26 @@ class BallTrack:
                     f, xy = after[0], dets[after[0]]
                     events.append((f, *self.events.classify(f, xy, q0, q1, pose, ground, court)))
         return track, sorted(filled), events, sorted(set(dets) - kept)
+
+    def play(self, track, fps):
+        """The rallies (#52): [[start_s, end_s]] where the ball is in play, padded by play_before_s and play_after_s;
+        the rest is dead time. track: the ball per frame, None where it isn't (clean()'s track).
+        ponytail: from the ball alone; a rally the ball track misses is dead time, players' movement could back it."""
+        p, runs, out = self.params, [], []
+        for f in (f for f, xy in enumerate(track) if xy is not None):
+            if runs and f - runs[-1][1] <= p.play_gap_s * fps:
+                runs[-1][1:] = [f, runs[-1][2] + 1]
+            else:
+                runs.append([f, f, 1])
+        for a, b, n in runs:
+            if n < p.play_min_s * fps:
+                continue
+            start, end = max(0.0, a / fps - p.play_before_s), min(len(track) / fps, (b + 1) / fps + p.play_after_s)
+            if out and start <= out[-1][1]:
+                out[-1][1] = round(end, 2)
+            else:
+                out.append([round(start, 2), round(end, 2)])
+        return out
 
     def fill(self, track, fl, q, dets, fps):
         """The flight's detections into track, and its gaps up to max_gap_s from its fit; the frames filled."""

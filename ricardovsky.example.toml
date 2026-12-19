@@ -69,6 +69,10 @@ margin_m = 1.0                           # a bounce lands on the court or this c
 static_s = 1.0                           # a candidate in one place for most of this long is a fixed spot, seconds
 still_m = 0.5                            # "one place" where the frame has a court: this close on the court, metres (a pan moves the picture, not the court)
 static_share = 0.5                       # a fixed spot is in one place in this share of the frames around it (a ball lying still is seen only now and then)
+play_gap_s = 2.5                         # rallies (#52): the ball unseen this long or less is still the same rally, seconds
+play_min_s = 0.5                         # a rally needs the ball seen this long, seconds
+play_before_s = 1.5                      # kept before a rally's first ball (the serve's routine), seconds
+play_after_s = 1.0                       # kept after its last ball, seconds
 
 [racket]
 detector = "yolo"                        # registered: yolo (make train-racket's fine-tuned YOLO26-pose)

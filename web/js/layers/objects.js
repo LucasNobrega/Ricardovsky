@@ -12,10 +12,12 @@ export class ObjectsFile { // one fetch for both layers
     this.data = null;
     this.filled = new Set();
     this.id = null;
+    this.onLoad = () => {}; // the file shown changed (PlaySkipper)
   }
 
   async load(v) {
     [this.id, this.data] = [v.id, null];
+    this.onLoad();
     say($("objects-msg"), "");
     if (!v.exists) return;
     let o = null, msg = "";
@@ -27,6 +29,7 @@ export class ObjectsFile { // one fetch for both layers
     if (v.id !== this.id) return;
     if (o && o.version !== 1) [o, msg] = [null, `The objects file is version ${o.version}; this page reads version 1.`];
     [this.data, this.filled] = [o, new Set(o?.ball_fill || [])];
+    this.onLoad();
     say($("objects-msg"), msg, !!msg);
   }
 
@@ -131,3 +134,45 @@ export class RacketLayer extends Layer {
     g.lineTo(handle[0], handle[1]);
   }
 }
+
+// PlaySkipper (#52): the rallies the objects step found (the file's play, [[start_s, end_s]]) as a band under the
+// timeline, and "Skip dead time": while playing, a moment outside every rally jumps to the next one.
+export class PlaySkipper {
+  constructor(file, player) {
+    this.file = file;
+    this.player = player;
+    const box = $("skip-dead");
+    box.checked = localStorage.getItem("skip-dead") === "1";
+    box.onchange = () => { localStorage.setItem("skip-dead", box.checked ? "1" : "0"); box.blur(); };
+    file.onLoad = () => this.show();
+    player.tickListeners.push((t) => this.skip(t));
+  }
+
+  get play() { return this.file.data?.play; }
+
+  show() {
+    const play = this.play, d = this.player.duration() || this.file.data?.frames / this.file.data?.fps;
+    $("skip-dead").disabled = !play;
+    const kept = play ? play.reduce((s, [a, b]) => s + b - a, 0) : 0;
+    $("skip-label").title = !this.file.data ? "Run Ball to find the rallies"
+      : !play ? "This ball track has no rallies: run Ball again"
+      : `${play.length} ${play.length === 1 ? "rally" : "rallies"}: ${clock(kept)} of ${clock(d)} kept`;
+    $("play-segments").replaceChildren(...(play && d ? play : []).map(([a, b]) => {
+      const el = document.createElement("span");
+      el.className = "seg";
+      el.style.left = `${(100 * a) / d}%`;
+      el.style.width = `${(100 * (b - a)) / d}%`;
+      return el;
+    }));
+  }
+
+  skip(t) {
+    const play = this.play, v = this.player.video;
+    if (!play || !$("skip-dead").checked || v.paused || play.some(([a, b]) => t >= a - 0.05 && t < b)) return;
+    const next = play.find(([a]) => a > t);
+    if (next) this.player.seek(next[0]);
+    else v.pause(); // after the last rally
+  }
+}
+
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;

@@ -167,7 +167,7 @@ class ObjectsStep(Step):
             ground=lambda f, xy: Court(court_of[f]).to_metres(xy) if f in court_of else None,
             court=(model.DOUBLES, model.HALF_LENGTH))
         return {"dets": dets, "frames": frames, "fps": fps, "width": width, "height": height, "track": track,
-                "filled": filled, "events": events, "dropped": dropped}
+                "filled": filled, "events": events, "dropped": dropped, "play": self.track.play(track, fps)}
 
     def rackets(self, video, weights, pose, hand, frames, progress):
         """The near racket per frame ({box, kp} or None), one entry per frame like the ball."""
@@ -185,6 +185,7 @@ class ObjectsStep(Step):
                 "ball": [None if p is None else [round(p[0], 1), round(p[1], 1), None if f in fill else b["dets"][f][2]]
                          for f, p in enumerate(b["track"])],
                 "ball_fill": b["filled"], "events": [{"frame": f, "kind": k, "court": m} for f, k, m in b["events"]],
+                "play": b["play"],
                 "racket": rackets,
                 "params": {**self.ball["detector"].record(), **asdict(self.track.params),
                            "racket_model": racket_weights.name if rackets is not None else None, "commit": commit}}
@@ -194,5 +195,7 @@ class ObjectsStep(Step):
         seen = sum(p is not None for p in b["track"]) - len(b["filled"])
         near = "no racket model: make train-racket" if rackets is None else \
             f"racket in {sum(r is not None for r in rackets)}/{b['frames']}"
+        kept = sum(e - s for s, e in b["play"])
         return (f"ball in {seen + len(b['filled'])}/{b['frames']} frames ({len(b['filled'])} filled, {len(b['dropped'])} dropped), "
-                f"{sum(k == 'bounce' for _, k, _ in b['events'])} bounces; {near}")
+                f"{sum(k == 'bounce' for _, k, _ in b['events'])} bounces, {len(b['play'])} rallies in {kept:.0f} of "
+                f"{b['frames'] / b['fps']:.0f} s; {near}")

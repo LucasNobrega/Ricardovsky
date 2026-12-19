@@ -3,7 +3,7 @@ import { $, api } from "./common.js";
 import { Shortcuts } from "./keyboard.js";
 import { StrokeBadges } from "./layers/badges.js";
 import { CourtLayer } from "./layers/court.js";
-import { BallLayer, ObjectsFile, RacketLayer } from "./layers/objects.js";
+import { BallLayer, ObjectsFile, PlaySkipper, RacketLayer } from "./layers/objects.js";
 import { SkeletonLayer } from "./layers/skeleton.js";
 import { Overlay } from "./overlay.js";
 import { CameraCheck } from "./panels/camera-check.js";
@@ -19,6 +19,7 @@ const player = new Player($("video"));
 const store = new StrokeStore(api);
 const skeleton = new SkeletonLayer(api), court = new CourtLayer(api), objects = new ObjectsFile(api);
 const ball = new BallLayer(objects, player);
+new PlaySkipper(objects, player);
 // layers draw in this order; the racket under the ball on their shared canvas
 const overlay = new Overlay(player).add(new StrokeBadges(store, player), skeleton, court, new RacketLayer(objects), ball);
 const editor = new StrokeEditor(store, player);

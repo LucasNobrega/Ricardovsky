@@ -55,6 +55,7 @@
             <select id="speed" aria-keyshortcuts="[ ]"></select>
           </label>
           <label class="inline"><input type="checkbox" id="loop"> Loop selected stroke</label>
+          <label class="inline" id="skip-label"><input type="checkbox" id="skip-dead" disabled> Skip dead time</label>
           <label class="inline"><input type="checkbox" id="overlay-on" checked> Overlay</label>
           <label class="inline"><input type="checkbox" id="skeleton-on" checked> Skeleton</label>
           <label class="inline">Players
@@ -71,6 +72,7 @@
         <div class="timeline">
           <div id="segments" class="segments" aria-hidden="true"></div>
           <div id="segments-compare" class="segments compare" aria-hidden="true" hidden></div>
+          <div id="play-segments" class="segments play" aria-hidden="true"></div>
           <input type="range" id="seek" min="0" max="0" step="any" value="0" aria-label="Seek">
         </div>
         <p id="pose-msg" class="hint" role="status" aria-live="polite"></p>
