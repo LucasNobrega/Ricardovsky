@@ -48,7 +48,7 @@ flowchart LR
 | 1 · Body pose | ✅ done | YOLO pose + BoT-SORT, near-player stitching across cuts and cross-fades, smoothing, skeleton overlay | [TLD-0006](tld/0006-body-skeleton-overlay.md), #1, #8, #11 |
 | 2 · Web app | ✅ done | CI/CD, SQLite, library and player, labelling, Home, upload, pipeline jobs, settings, code structure, worker started by `make deploy` | TLD-[0001](tld/0001-ci-cd.md)–[0005](tld/0005-home-and-labelling-pages.md), [0007](tld/0007-video-pipeline-runs.md)–[0009](tld/0009-architecture-and-code-structure.md), [0013](tld/0013-managed-worker.md) |
 | 3 · Strokes v1 | ✅ done | contact at wrist-speed peaks, rules for the class, `make eval-strokes`, stroke sets to keep and compare runs | [TLD-0010](tld/0010-automatic-stroke-classification.md), [TLD-0012](tld/0012-stroke-sets.md) |
-| 4 · Court geometry | 🔨 in progress | court lines and net → the camera of each shot; positions in metres; near/far side as a court fact | [TLD-0014](tld/0014-court-geometry.md) (court per shot, overlay, corrections), [TLD-0017](tld/0017-player-on-court.md) (feet in metres, near/far, court map); next: re-stitching by court half #18 |
+| 4 · Court geometry | 🔨 in progress | court lines and net → the camera of each shot; positions in metres; near/far side as a court fact | [TLD-0014](tld/0014-court-geometry.md) (court per shot, overlay, corrections), [TLD-0017](tld/0017-player-on-court.md) (feet in metres, near/far, court map); [TLD-0019](tld/0019-near-player-by-court.md) (pose stitching by court half, #18); next: one person across changeovers |
 | 5 · Ball + racket 2D | 🔨 in progress | ball track (heatmap model) and bounces in metres, racket keypoints near the racket hand, overlay layers | [TLD-0011](tld/0011-ball-and-racket-tracking.md) (ball, racket) |
 | 6 · Fusion: strokes v2 | 🔜 planned | precise contact from pose + ball + racket; class from racket and ball side, racket path; learned model if it beats the rules; learning from corrections | #19 |
 | 7 · 3D | 🔜 planned | ball flight and bounces in 3D, ball height at contact; body lifted to 3D | — |
@@ -83,7 +83,7 @@ The court is a standard object (23.77 × 10.97 m; net 0.914 m at the centre, 1.0
 - detect court lines and keypoints per shot (the camera changes at every cut) ✅ [TLD-0014](tld/0014-court-geometry.md);
 - fit the court-to-image homography, then the full camera with the net's height;
 - every point gets court coordinates in metres: the players' feet ✅ [TLD-0017](tld/0017-player-on-court.md), later the ball and racket;
-- **near/far by court half** ✅ for strokes (far-half strokes dropped); the pose track itself kept on one player through changeovers is still #18;
+- **near/far by court half** ✅: far-half strokes dropped ([TLD-0017](tld/0017-player-on-court.md)), and the pose step never follows anyone on the far half ([TLD-0019](tld/0019-near-player-by-court.md)); one person across changeovers (re-ID) is next;
 - an overlay layer with the fitted court, to check it by eye, and hand corrections ✅ [TLD-0014](tld/0014-court-geometry.md).
 
 Exit: the court fits on most frames of every labelled video, far-player strokes drop to zero in `make eval-strokes`.

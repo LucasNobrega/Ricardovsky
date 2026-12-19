@@ -2,6 +2,8 @@
 import itertools
 import math
 
+import numpy as np
+
 from ricardovsky.engines.pose.base import PlayerStitcher
 from ricardovsky.registry import register
 
@@ -17,15 +19,21 @@ class HeightStitcher(PlayerStitcher):
     min_height of the first seed's (the far player and ball kids are much smaller) and it lasts min_seed_s or more
     (a 1-2 frame false positive in a hole of the player's own track is not a new shot).
     A cross-fade between shots shows the player twice, so the old and the new id overlap for a few frames: a track
-    may overlap the chosen frames by up to max_overlap_s, and those frames stay with the id already chosen."""
+    may overlap the chosen frames by up to max_overlap_s, and those frames stay with the id already chosen.
+    With the court (#18, TLD-0019), an id whose feet stand on the far half is never the player: a close-up of the far
+    player after a cut passes the height gate."""
 
-    def stitch(self, boxes, fps):
-        """boxes: {track id: {frame: (cx, cy, w, h)}} in source pixels."""
+    def stitch(self, boxes, fps, ground=None):
+        """boxes: {track id: {frame: (cx, cy, w, h)}} in source pixels. ground(frames, points): (n, 2) court metres of
+        image points on the ground, NaN where the frame's shot has no court; None: no court, box size alone."""
         self.boxes, self.fps = boxes, fps
         self.chosen, self.used = {}, set()
         self.overlap = int(self.params.max_overlap_s * fps)
-        area = {t: sum(w * h for _, _, w, h in b.values()) for t, b in boxes.items()}
-        height = {t: sum(b[3] for b in v.values()) / len(v) for t, v in boxes.items()}
+        self.far = self.far_ids(boxes, ground) if ground else set()
+        area = {t: sum(w * h for _, _, w, h in b.values()) for t, b in boxes.items() if t not in self.far}
+        if not area:
+            return {}, []
+        height = {t: sum(b[3] for b in boxes[t].values()) / len(boxes[t]) for t in area}
         first = max(area, key=area.get)
         for seed in sorted(area, key=area.get, reverse=True):
             if self.can_seed(seed, height[seed], height[first]):
@@ -40,8 +48,19 @@ class HeightStitcher(PlayerStitcher):
         return self.free(t) and height >= p.min_height * first_height and \
             not (self.chosen and len(self.boxes[t]) < p.min_seed_s * self.fps)
 
+    @staticmethod
+    def far_ids(boxes, ground):
+        """The ids whose feet (the box's bottom centre) stand on the far half (y > 0) in most of their frames with a
+        court."""
+        far = set()
+        for t, b in boxes.items():
+            y = ground(list(b), [(cx, cy + h / 2) for cx, cy, _, h in b.values()])[:, 1]
+            if np.isfinite(y).any() and np.nanmedian(y) > 0:
+                far.add(t)
+        return far
+
     def free(self, t):
-        return t not in self.used and len(self.chosen.keys() & self.boxes[t].keys()) <= self.overlap
+        return t not in self.used and t not in self.far and len(self.chosen.keys() & self.boxes[t].keys()) <= self.overlap
 
     def take(self, t):
         self.used.add(t)

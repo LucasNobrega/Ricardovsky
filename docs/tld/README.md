@@ -19,3 +19,4 @@
 | [0015](0015-object-oriented-structure.md) | Object-oriented structure, pluggable algorithms | Implemented | #31, #32, #33, #34, #35 |
 | [0017](0017-player-on-court.md) | The player on the court (feet in metres, near/far, court map) | Implemented | [#38](https://github.com/LucasNobrega/Ricardovsky/pull/38) |
 | [0018](0018-movement-stats.md) | Movement stats (speed, distance, steps, split steps, stance at contact) | Implemented | [#41](https://github.com/LucasNobrega/Ricardovsky/pull/41) |
+| [0019](0019-near-player-by-court.md) | The near player by court half, in the pose step | Approved | — |

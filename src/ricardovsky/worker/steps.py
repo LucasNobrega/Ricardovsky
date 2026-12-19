@@ -1,4 +1,4 @@
-"""The pipeline's steps (TLD-0007, 0010, 0011, 0014, 0017): each reads a video in data/ and writes its result (a file or DB
+"""The pipeline's steps (TLD-0007, 0010, 0011, 0014, 0017, 0019): each reads a video in data/ and writes its result (a file or DB
 rows), reporting progress; progress() raises Cancelled once the job is cancelled. Each gets its algorithms from the
 composition root (App.steps)."""
 import json
@@ -12,7 +12,7 @@ import numpy as np
 
 from ricardovsky.domain import court as model
 from ricardovsky.domain.geometry import Court
-from ricardovsky.domain.movement import court_track, near_only
+from ricardovsky.domain.movement import court_track, near_only, on_court
 
 
 class Cancelled(Exception):
@@ -51,7 +51,8 @@ class Step(ABC):
 
 
 class PoseStep(Step):
-    """The near player's body (TLD-0006): the pose file, contract v1."""
+    """The near player's body (TLD-0006): the pose file, contract v1. With the video's court (TLD-0019, #18), nobody
+    standing on the far half is followed."""
 
     name = "pose"
 
@@ -61,10 +62,15 @@ class PoseStep(Step):
 
     def run(self, filename, progress):
         video = self.video(filename)
-        doc, raw, _, _ = self.pipeline.run(str(video), progress=progress)  # same settings as make pose: same file
+        with self.session() as s:
+            shots = s.court.shots_of(filename)
+        court = any(kp for _, _, kp in shots)
+        doc, raw, _, _ = self.pipeline.run(str(video), progress=progress, ground=on_court(shots) if court else None)
+        doc["params"]["court"] = court
         self.write(self.data.pose_path(filename), doc, progress)
         seen = int((~np.isnan(raw[:, 0, 0])).sum())  # frames with the stitched player, as make pose prints
-        return f"{seen}/{len(raw)} frames, {len(doc['id_switches'])} id switches"
+        return (f"{seen}/{len(raw)} frames, {len(doc['id_switches'])} id switches"
+                + ("" if court else "; no court yet: run Court, then this, to keep the far player out"))
 
 
 class StrokesStep(Step):
