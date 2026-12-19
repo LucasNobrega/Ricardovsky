@@ -21,9 +21,13 @@ class Court:
         return h
 
     def to_metres(self, point):
-        """An image point on the ground -> court metres, through the inverse of this court's homography."""
+        """An image point on the ground -> court metres."""
+        return self.metres([point])[0]
+
+    def metres(self, points):
+        """Image points on the ground -> court metres [[x, y]], through the inverse of this court's homography."""
         h, _ = cv2.findHomography(np.array(self.keypoints, float), METRES, 0)
-        return cv2.perspectiveTransform(np.array([[point]], float), h)[0, 0].round(2).tolist()
+        return cv2.perspectiveTransform(np.array([points], float), h)[0].round(2).tolist()
 
     @classmethod
     def through(cls, keypoints, pinned):

@@ -199,6 +199,16 @@
       <p id="pipeline-live" class="sr-only" aria-live="polite"></p> <!-- outside <details>: still announced when collapsed -->
     </aside>
 
+    <aside class="panel map-panel" aria-labelledby="map-h">
+      <details id="map-box" open>
+        <summary><h2 id="map-h">Court map</h2></summary>
+        <p id="map-empty" class="hint">Select a video to see where the player stood.</p>
+        <canvas id="court-map" role="img" aria-label="The court from above: where the player's feet were, and where they are now"
+          aria-describedby="court-map-msg" hidden></canvas>
+        <p id="court-map-msg" class="hint" role="status" aria-live="polite"></p>
+      </details>
+    </aside>
+
     <aside class="panel details" aria-labelledby="details-h">
       <details id="details-box" open>
         <summary><h2 id="details-h">Details</h2></summary>
