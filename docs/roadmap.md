@@ -214,6 +214,15 @@ It needs a schema change (a sessions table, each video's time offset), so a full
 ### 16 · Platform 🔜
 Accounts, private by default; sharing a session or a clip with a coach; upload from a phone (resumable); a GPU queue with several workers (#26); hosting; data deletion. Footage of minors needs special care.
 
+## Tools track: helping hands for development
+Alongside the phases, tools that make the next phase cheaper to build. Most of them feed the model loop in [mlops.md](mlops.md): label, export, train, evaluate, promote.
+
+| Tool | Status | Feeds | Tickets |
+|---|---|---|---|
+| Training data page: frames labelled for a model, the racket first (box + 5 points, the current model's guess to correct) | 📝 designed | 10, and every trained model | [TLD-0026](tld/0026-training-data-page.md) |
+| Our racket labels into training: export split by video, both test sets, promotion | 📝 designed | 10, 11 | [TLD-0027](tld/0027-own-racket-dataset.md) |
+| Next labelling tasks on the same page: the ball (a point), the court's 14 keypoints (#22), stroke contact frames | 💡 idea | 5, 6, 10 | — |
+
 ## Ideas, not scheduled yet
 
 What players and coaches would likely pay for, beyond the list above:

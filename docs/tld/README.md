@@ -27,6 +27,8 @@
 | [0023](0023-pick-the-player.md) | Pick the player: a click, followed by the pose step (#49) | Implemented | [#56](https://github.com/LucasNobrega/Ricardovsky/pull/56) |
 | [0024](0024-trim-dead-time.md) | Trim dead time: the rallies from the ball track, Skip dead time on the page (#52) | Implemented | [#60](https://github.com/LucasNobrega/Ricardovsky/pull/60) |
 | [0025](0025-capture-guide.md) | Capture guide and camera check (#50) | Implemented | [#57](https://github.com/LucasNobrega/Ricardovsky/pull/57) |
+| [0026](0026-training-data-page.md) | Training data page: frames labelled for our models, rackets first | Draft | — |
+| [0027](0027-own-racket-dataset.md) | Our racket labels into training: export, split by video, promotion | Draft | — |
 | [0028](0028-racket-tracking.md) | The racket tracked as a body held in the hand | Implemented | [#61](https://github.com/LucasNobrega/Ricardovsky/pull/61) |
 | [0029](0029-motion-model.md) | The motion model: strokes as movement of a body chain | Implemented (2D) | [#64](https://github.com/LucasNobrega/Ricardovsky/pull/64) |
 | [0030](0030-live-stroke-labelling.md) | Live stroke labelling: hold a key through the stroke | Implemented (calibration pending) | [#63](https://github.com/LucasNobrega/Ricardovsky/pull/63) |

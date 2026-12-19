@@ -1,5 +1,7 @@
 # Architecture
 
+The models (what each is, how it is labelled, trained, judged and promoted) and the delivery pipeline (CI, CD, continuous training) are in [mlops.md](mlops.md).
+
 Ricardovsky has two halves: a **web app** for uploading and browsing local tennis videos and labelling strokes, and the **tracking pipeline** that writes the near player's keypoints per frame. The pipeline runs on the host GPU, either from the browser (the app queues a job, the worker runs it) or by hand with `make pose`. Both halves meet in `data/`: the jobs table in the shared SQLite file, and the keypoints in `data/poses/`, which the Labelling page draws as a skeleton over the video. Labels from the web app become the ground truth for the tracking/biomechanics work later.
 
 ```mermaid
