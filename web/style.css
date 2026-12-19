@@ -167,6 +167,8 @@ kbd { font-family: ui-monospace, monospace; font-size: 0.85em; padding: 0 0.3rem
 .seg.selected { outline: 2px solid var(--text); outline-offset: 1px; }
 .segments.compare { height: 0.6rem; margin-top: 2px; opacity: 0.75; } /* the "Compare with" set, under the viewed one */
 .segments.compare .seg { cursor: default; font-size: 0; }
+.segments.play { height: 0.3rem; margin-top: 2px; } /* the rallies (#52), under the strokes */
+.segments.play .seg { --c: var(--ball); min-width: 2px; border-radius: 2px; cursor: default; }
 .sets { display: grid; gap: 0.35rem; min-width: 0; margin-bottom: var(--space-2); }
 .sets select { width: 100%; min-width: 0; } /* long auto-run names must not widen the side column */
 .sets .set-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: var(--space-1); }

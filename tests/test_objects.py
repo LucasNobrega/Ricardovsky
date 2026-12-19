@@ -83,6 +83,16 @@ def test_pick_skips_a_ball_lying_on_the_court_while_the_camera_pans():
     assert all(np.allclose(picked[f][:2], ball[f]) for f in ball), "followed the ball lying on the court"
 
 
+def test_play_is_the_rallies():
+    """#52: the ball seen 2-6 s and 7-9 s (one rally: a 1 s gap), a stray 0.2 s flight at 15 s, nothing else in 20 s."""
+    fps, track = 10, [None] * 200
+    for f in [*range(20, 60), *range(70, 90), *range(150, 152)]:
+        track[f] = (1.0, 1.0)
+    play = BallTrack(QuadraticFlightTracker(), CourtEventClassifier()).play(track, fps)
+    assert play == [[0.5, 10.0]], play  # 1.5 s before the first ball, 1 s after the last; the stray flight is dead time
+    assert BallTrack(QuadraticFlightTracker(), CourtEventClassifier()).play([None] * 50, fps) == []
+
+
 def test_never_across_a_cut():
     dets = throw(0, 30, (200, 300), (600, 0), g=0)
     del dets[15]
@@ -155,6 +165,7 @@ if __name__ == "__main__":
     test_flight_outlier_gap_bounce()
     test_pick_skips_a_fixed_spot()
     test_pick_skips_a_ball_lying_on_the_court_while_the_camera_pans()
+    test_play_is_the_rallies()
     test_never_across_a_cut()
     test_too_fast_is_two_objects()
     print("ok")

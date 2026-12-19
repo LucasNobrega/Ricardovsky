@@ -91,7 +91,7 @@ flowchart LR
 | 3 · Strokes v1 | ✅ done | 1 | contact at wrist-speed peaks, class by rules, `make eval-strokes`, stroke sets | [TLD-0010](tld/0010-automatic-stroke-classification.md), [TLD-0012](tld/0012-stroke-sets.md) |
 | 4 · Court geometry | ✅ done | 1 | court per shot, camera, metres, near/far by court half, corrections, the court following the camera | [TLD-0014](tld/0014-court-geometry.md), [0017](tld/0017-player-on-court.md), [0019](tld/0019-near-player-by-court.md), [0021](tld/0021-court-follows-the-camera.md); left: #27, #22, #28 |
 | 5 · Ball + racket 2D | 🔨 in progress | 4 | ball track and bounces in metres ✅; racket keypoints (weights training) | [TLD-0011](tld/0011-ball-and-racket-tracking.md) |
-| 6 · Real footage | 🔨 in progress | 4 | own recordings as the test set, a capture guide ✅, court-level and phone cameras ✅ (crowds #54), picking the player ✅, a shaky camera | [TLD-0023](tld/0023-pick-the-player.md), [TLD-0025](tld/0025-capture-guide.md), #49–#53, #22, #28 |
+| 6 · Real footage | 🔨 in progress | 4 | own recordings as the test set, a capture guide ✅, court-level and phone cameras ✅ (crowds #54), picking the player ✅, skipping dead time ✅, a shaky camera | [TLD-0023](tld/0023-pick-the-player.md), [TLD-0024](tld/0024-trim-dead-time.md), [TLD-0025](tld/0025-capture-guide.md), #49–#53, #22, #28 |
 | 7 · Both players | 🔨 in progress | 1, 4 | the far player's pose ✅, shown near / far / both; one identity per person across changeovers | [TLD-0022](tld/0022-both-players.md), #43 |
 | 8 · Movement v2 | 🔜 next | 4, 5 | split-step width, steps to the ball, reaction time, median speed, a view without the video | — |
 | 9 · Rallies + match stats | 🔜 planned | 3, 5, 7 | rallies and points from the ball's hits and bounces; serve %, in/out, placement, speeds, coverage | — |
@@ -155,6 +155,7 @@ The product's videos are not broadcast. They come from a phone on a fence or tri
 - **A capture guide** on the upload page covers where to put the phone, its height and its framing, and checks the first frames: is the court in view?
 - **Pick the player** ✅ [TLD-0023](tld/0023-pick-the-player.md) (#49): a click on the near (and far) player, so a coach on the near half is never followed;
 - **Capture guide** ✅ [TLD-0025](tld/0025-capture-guide.md) (#50): How to film on the home page, and a camera check on a few frames after each upload;
+- **Trim dead time** ✅ [TLD-0024](tld/0024-trim-dead-time.md) (#52): the rallies from the ball's track, Skip dead time on the page (the steps still see every frame);
 - **Robustness:** court-level and low cameras (lines from long blobs first, so a crowd doesn't hide the court ✅ #54), a pretrained court-keypoint model where the line fit fails (#22, #28), the far baseline behind the net (#27), and a shaky handheld camera (stabilise on the court lines).
 - **Trim dead time:** cut out the time between points and while picking up balls, for the player's viewing and for the GPU's time.
 
