@@ -192,7 +192,9 @@ class ObjectsStep(Step):
                 "play": b["play"],
                 "racket": rackets,
                 "params": {**self.ball["detector"].record(), **asdict(self.track.params),
-                           "racket_model": racket_weights.name if rackets is not None else None, "commit": commit}}
+                           "racket_model": racket_weights.name if rackets is not None else None,
+                           "racket_tracker": {"name": self.racket["tracker"].name, **asdict(self.racket["tracker"].params)},
+                           "commit": commit}}
 
     @staticmethod
     def summary(b, rackets):
