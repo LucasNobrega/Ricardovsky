@@ -71,13 +71,29 @@ export class CourtLayer extends Layer {
       this.shownShot = s;
       this.onShot(s);
     }
-    const kp = this.drag?.kp || s?.keypoints;
+    const glide = this.editing ? null : this.glideAt(f, s); // the owner edits the shot's own court
+    const kp = this.drag?.kp || glide?.keypoints || s?.keypoints;
     if (!$("court-on").checked || !kp) return;
     const g = this.g, k = this.canvas.width / this.video.width; // source pixels -> canvas pixels (same aspect ratio)
     const lw = Math.max(1.5 * devicePixelRatio, this.canvas.height / 360);
     this.lines(g, kp, k, lw);
-    if (s.net && !this.drag) this.net.draw(g, s.net, k, lw); // while dragging, the net waits for the server's re-fit
+    const net = glide ? glide.net : s.net;
+    if (net && !this.drag) this.net.draw(g, net, k, lw); // while dragging, the net waits for the server's re-fit
     this.points(g, s, kp, k, lw);
+  }
+
+  // #23: across a camera move (the server's `glide`: this shot's court and the next are one move) the court glides
+  // from one shot's middle frame to the next one's, like the server's follow(). {keypoints, net} or null.
+  glideAt(f, s) {
+    const i = this.shots.indexOf(s), mid = (x) => (x.start_frame + x.end_frame - 1) / 2;
+    if (i < 0) return null;
+    const [a, b] = f >= mid(s) ? [s, this.shots[i + 1]] : [this.shots[i - 1], s];
+    if (!a?.glide || !b) return null;
+    const t = (f - mid(a)) / (mid(b) - mid(a));
+    const lerp = (x, y) => (x === null ? null : typeof x !== "object" ? x + t * (y - x)
+      : Array.isArray(x) ? x.map((v, j) => lerp(v, y[j])) : Object.fromEntries(Object.keys(x).map((key) => [key, lerp(x[key], y[key])])));
+    const net = a.net && b.net && !a.net.tape === !b.net.tape ? lerp(a.net, b.net) : s.net; // same shape: both with a camera or neither
+    return { keypoints: lerp(a.keypoints, b.keypoints), net };
   }
 
   lines(g, kp, k, lw) {

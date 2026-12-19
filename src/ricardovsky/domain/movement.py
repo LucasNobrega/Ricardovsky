@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 from ricardovsky.domain import court as model
-from ricardovsky.domain.geometry import Court
+from ricardovsky.domain.geometry import Court, follow
 
 L_SH, R_SH, L_HIP, R_HIP, L_ANK, R_ANK = 5, 6, 11, 12, 15, 16  # COCO-17, the pose file's order
 ANKLE_H = 0.08  # m: the ankle joint above the ground, where the pose puts the foot (#39)
@@ -20,34 +20,40 @@ STANCES = [(30, "open"), (60, "semi-open"), (105, "neutral"), (math.inf, "closed
 
 def ankles(pose, shots):
     """((frames, 2, 2) the left and right ankle in court metres, NaN without a court or that ankle; (frames,) each
-    frame's shot index, -1 outside every shot). pose: the pose file; shots: [(start, end, keypoints or None)], end
-    exclusive. Each ankle is placed ANKLE_H up through its shot's camera, so it lands over the foot, not ~0.2 m behind
+    frame's run of shots, -1 outside every shot: a camera move is one run, its court gliding, #23). pose: the pose
+    file; shots: [(start, end, keypoints or None)], end exclusive. Each ankle is placed ANKLE_H up through its shot's camera, so it lands over the foot, not ~0.2 m behind
     it (#39); on the ground where the court gives no camera.
     ponytail: a foot in the air (a serve's jump) still reads deeper into the court; that needs the body in 3D."""
     smooth, size = pose["smooth"], (pose.get("width"), pose.get("height"))
     size = size if None not in size else None
     a, shot = np.full((len(smooth), 2, 2), np.nan), np.full(len(smooth), -1)
-    for i, (start, end, kp) in enumerate(shots):
-        shot[start:end] = i
+    for start, end, run, ka, kb, t in follow(shots):
+        shot[start:end] = run
         seen = [(f, k) for f in range(start, min(end, len(smooth))) for k, j in enumerate((L_ANK, R_ANK))
-                if kp and smooth[f] and smooth[f][j]]
-        for (f, k), xy in zip(seen, Court(kp).metres([smooth[f][(L_ANK, R_ANK)[k]] for f, k in seen], ANKLE_H, size) if seen else []):
-            a[f, k] = xy
+                if ka and smooth[f] and smooth[f][j]]
+        if seen:
+            pts = [smooth[f][(L_ANK, R_ANK)[k]] for f, k in seen]
+            pa = np.array(Court(ka).metres(pts, ANKLE_H, size))
+            pb = pa if kb is ka else np.array(Court(kb).metres(pts, ANKLE_H, size))
+            w = t[[f - start for f, _ in seen]][:, None]
+            for (f, k), xy in zip(seen, pa + w * (pb - pa)):
+                a[f, k] = xy
     return a, shot
 
 
 def on_court(shots):
     """fn(frames, points) -> (n, 2) court metres of image points on the ground, NaN where the frame's shot has no
-    court; one inverse homography per shot (the pose step's stitcher maps every box's feet, #18)."""
-    inv = [(s, e, np.linalg.inv(Court(kp).homography())) for s, e, kp in shots if kp]
+    court; through follow(shots), so gliding across a camera move (the pose step's stitcher maps every box's feet, #18)."""
+    inv = [(s, e, *(np.linalg.inv(Court(k).homography()) for k in (ka, kb)), t) for s, e, _, ka, kb, t in follow(shots) if ka]
 
     def ground(frames, points):
         f, p = np.asarray(frames), np.asarray(points, float).reshape(-1, 2)
         out = np.full((len(f), 2), np.nan)
-        for s, e, h in inv:
+        for s, e, ha, hb, t in inv:
             i = (f >= s) & (f < e)
             if i.any():
-                out[i] = cv2.perspectiveTransform(p[i][None], h)[0]
+                pa, pb = (cv2.perspectiveTransform(p[i][None], h)[0] for h in (ha, hb))
+                out[i] = pa + t[f[i] - s][:, None] * (pb - pa)
         return out
     return ground
 

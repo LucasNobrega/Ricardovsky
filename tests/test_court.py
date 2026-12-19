@@ -194,12 +194,27 @@ def test_slow_pan_starts_shots():
     assert len(ShotTracker.groups([(0, None, 0), (1, None, 0), (2, court, 1)], tol=10)) == 2  # no court, then one
 
 
+def test_follow_glides_across_a_pan():
+    """#23: two shots of one pan glide from middle to middle; a lost court and a cut start new runs."""
+    from ricardovsky.domain.geometry import courts, follow, glides
+    kp = project(TRUTH, court.METRES)
+    far = (kp * 0.5).tolist()
+    shots = [(0, 10, kp.tolist()), (10, 20, (kp + [5, 0]).tolist()), (20, 30, None), (30, 40, far)]
+    assert glides(shots) == [True, False, False, False]
+    out = follow(shots)
+    assert [(s, e, run, b is a) for s, e, run, a, b, _ in out] == \
+        [(0, 5, 0, True), (5, 15, 0, False), (15, 20, 0, True), (20, 30, 1, True), (30, 40, 2, True)]
+    assert np.allclose(np.array(courts(shots)[10]) - kp, [(10 - 4.5) / 10 * 5, 0])  # 55 % of the way from A's middle to B's
+    assert sum(e - s for s, e, *_ in out) == 40  # every frame once
+
+
 if __name__ == "__main__":
     test_court_track_and_near_only()
     test_on_court()
     test_ankles_at_ankle_height()
     test_movement_stats()
     test_slow_pan_starts_shots()
+    test_follow_glides_across_a_pan()
     test_fit_finds_the_court()
     test_no_court()
     test_run_cuts_and_shots()
