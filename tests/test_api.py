@@ -81,6 +81,11 @@ def test_api():
         with db.connect() as con:
             assert con.execute("SELECT picks FROM videos WHERE id = ?", (vid,)).fetchone()[0] is None
 
+        # the camera check (#50): a few frames fitted, here a clip with no court in it
+        r = c.get(f"/api/videos/{vid}/framing")
+        assert r.status_code == 200 and r.json()["verdict"] == "no_court" and r.json()["frames"] == 5, r.text
+        assert c.get("/api/videos/999/framing").status_code == 404
+
         sets = check_stroke_sets(c, vid)
 
         # strokes: create, list in time order, partial update, delete

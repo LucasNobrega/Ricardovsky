@@ -228,9 +228,24 @@ def test_follow_glides_across_a_pan():
     assert sum(e - s for s, e, *_ in out) == 40  # every frame once
 
 
+def test_framing():
+    """#50: the camera check's verdicts on a 1080-high picture, from the near (keypoints 2, 3) and far (0, 1) baselines."""
+    from ricardovsky.domain.geometry import framing
+
+    def kp(near, far):
+        k = np.zeros((14, 2))
+        k[[2, 3], 1], k[[0, 1], 1] = near, far
+        return k.tolist()
+    assert framing([], 1080)[0] == framing([None, None, kp(800, 350)], 1080)[0] == "no_court"
+    assert framing([kp(1100, 400)] * 3, 1080)[0] == "cut_off"
+    assert framing([kp(760, 560), None], 1080)[0] == "low"  # a court-level camera: 19 % of the height
+    assert framing([kp(860, 330)] * 4 + [None], 1080) == ("ok", "Court found in 4 of 5 frames: the camera is well placed.")
+
+
 if __name__ == "__main__":
     test_court_track_and_near_only()
     test_on_court()
+    test_framing()
     test_ankles_at_ankle_height()
     test_movement_stats()
     test_slow_pan_starts_shots()

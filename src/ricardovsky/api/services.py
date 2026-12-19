@@ -12,7 +12,7 @@ import cv2
 
 from ricardovsky.domain import court as model
 from ricardovsky.domain.errors import Conflict, Invalid, NoSpace, NotFound, TooLarge
-from ricardovsky.domain.geometry import Court, Net, glides
+from ricardovsky.domain.geometry import Court, Net, framing, glides
 from ricardovsky.domain.movement import ankles, stroke_stats, track_of, video_stats
 
 log = logging.getLogger("uvicorn.error")
@@ -274,6 +274,13 @@ class CourtService(Service):
             strokes = s.strokes.strokes(set_id)
         pose, a, shot, hand = self.ankles(vid)
         return stroke_stats(a, shot, pose["smooth"], pose["fps"], strokes, hand or "right")
+
+    def framing(self, vid, n=5):
+        """The camera check (#50): the court fitted on n frames, and what to change; a few seconds, as it decodes."""
+        path = self.app.api.videos.file(vid)
+        fits, (_, height) = self.app.engines("court")["detector"].sample(path, model.METRES, model.LINES, n)
+        verdict, message = framing(fits, height or 1)
+        return {"verdict": verdict, "message": message, "found": sum(k is not None for k in fits), "frames": len(fits)}
 
     def ankles(self, vid):
         """(the pose file, its ankles in court metres, each frame's shot, the player's hand); 404 without a pose."""

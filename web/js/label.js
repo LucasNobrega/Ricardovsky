@@ -6,6 +6,7 @@ import { CourtLayer } from "./layers/court.js";
 import { BallLayer, ObjectsFile, RacketLayer } from "./layers/objects.js";
 import { SkeletonLayer } from "./layers/skeleton.js";
 import { Overlay } from "./overlay.js";
+import { CameraCheck } from "./panels/camera-check.js";
 import { CourtEditor } from "./panels/court-editor.js";
 import { CourtMap } from "./panels/court-map.js";
 import { PlayerPicker } from "./panels/picks.js";
@@ -25,6 +26,7 @@ const sets = new StrokeSets(store, editor);
 new StrokeList(store, editor, player, overlay);
 const courtEditor = new CourtEditor(api, court, player);
 const picker = new PlayerPicker(api, player, ball.canvas); // the top canvas (ball and racket)
+const cameraCheck = new CameraCheck(api);
 const map = new CourtMap(api, player, store);
 court.onEdit = () => map.open(switcher.video); // the track follows the corrected court
 const switcher = new VideoSwitcher(api, player);
@@ -39,6 +41,6 @@ new Shortcuts(player, editor, () => switcher.video?.exists);
 
 switcher.onSelect = (v) => {
   player.open(v); // opens on frame 0: the layers below load into it
-  for (const part of [meta, editor, sets, store, overlay, courtEditor, picker, pipeline, map]) part.open(v);
+  for (const part of [meta, editor, sets, store, overlay, courtEditor, picker, cameraCheck, pipeline, map]) part.open(v);
 };
 switcher.load();

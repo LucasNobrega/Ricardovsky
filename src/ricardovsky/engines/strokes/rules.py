@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 
 import numpy as np
-from scipy.signal import find_peaks
 
 from ricardovsky.engines.strokes.base import TYPES, StrokeSpotter
 from ricardovsky.registry import register
@@ -51,6 +50,9 @@ class RuleStrokeSpotter(StrokeSpotter):
             return []
         b, p = self.body(pose, hand), self.params
         fps = b.fps
+        # here, not at the top: the catalog stays cheap (the app has no scipy)
+        from scipy.signal import find_peaks
+
         peaks, _ = find_peaks(np.nan_to_num(b.v), height=p.min_speed, distance=max(1, round(p.min_gap_s * fps)))
         out = []
         for c in peaks:
@@ -109,6 +111,8 @@ class RuleStrokeSpotter(StrokeSpotter):
         y = b.hips[a:e, 1] / b.torso[a:e]
         if len(y) < 3 or np.isnan(y).any():
             return max(c - round(p.start_fallback_s * fps), 0)
+        from scipy.signal import find_peaks
+
         lows, _ = find_peaks(y, prominence=p.split_dip)
         return a + int(lows[-1]) if len(lows) else max(c - round(p.start_fallback_s * fps), 0)
 

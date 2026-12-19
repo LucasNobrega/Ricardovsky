@@ -24,3 +24,4 @@
 | [0021](0021-court-follows-the-camera.md) | The court follows the camera (#23) | Implemented | [#47](https://github.com/LucasNobrega/Ricardovsky/pull/47) |
 | [0022](0022-both-players.md) | Both players: the far player tracked, near / far / both | Implemented | [#55](https://github.com/LucasNobrega/Ricardovsky/pull/55) |
 | [0023](0023-pick-the-player.md) | Pick the player: a click, followed by the pose step (#49) | Implemented | [#56](https://github.com/LucasNobrega/Ricardovsky/pull/56) |
+| [0025](0025-capture-guide.md) | Capture guide and camera check (#50) | Implemented | [#57](https://github.com/LucasNobrega/Ricardovsky/pull/57) |

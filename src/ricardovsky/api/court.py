@@ -1,4 +1,6 @@
 """/api/videos/{id}/court, /api/court-shots/{id}[/reset] (TLD-0014): the court in each camera shot, the owner's edits;
+/api/videos/{id}/framing (#50): the camera check, the court fitted on a few frames and what to change;
+/api/videos/{id}/framing (#50): the camera check, the court on a few frames;
 /api/videos/{id}/court-track (TLD-0017, 0018): the player's feet on it, in metres, and how they moved;
 /api/stroke-sets/{id}/movement (TLD-0018): the player's movement per stroke."""
 from typing import Annotated
@@ -27,6 +29,11 @@ def court():
 @router.get("/api/videos/{vid}/court")
 def video_court(vid: int):
     return court().court(vid)
+
+
+@router.get("/api/videos/{vid}/framing")
+def video_framing(vid: int):
+    return court().framing(vid)
 
 
 @router.get("/api/videos/{vid}/court-track")

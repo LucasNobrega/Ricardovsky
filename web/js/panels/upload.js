@@ -36,7 +36,7 @@ export class Uploader {
     say($("upload-msg"), `Uploading ${file.name}…`);
     try {
       const body = await this.api.upload(file, (f) => this.progress(f));
-      location.assign(`/label?video=${body.id}`);
+      location.assign(`/label?video=${body.id}&check=1`); // the camera check runs there at once (#50)
     } catch (e) {
       this.busy(false);
       say($("upload-msg"), `Not uploaded: ${e.message}`, true);

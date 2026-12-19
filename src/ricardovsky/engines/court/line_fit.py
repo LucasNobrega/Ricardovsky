@@ -378,3 +378,18 @@ class LineFitCourtDetector(CourtDetector):
             cap.release()
         return {"fps": fps, "frames": frames, "width": size[0] if size else 0, "height": size[1] if size else 0,
                 "shots": tracker.shots(cuts, keys, frames, size)}
+
+    def sample(self, video, metres, lines, n):
+        tracker = ShotTracker(self.params, CourtFit(self.params, np.array(metres, float), lines))
+        cap, out, size = cv2.VideoCapture(str(video)), [], (0, 0)
+        try:
+            total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            for i in np.linspace(total * 0.05, total * 0.95, n).astype(int):  # past an intro, before an outro
+                cap.set(cv2.CAP_PROP_POS_FRAMES, int(i))
+                ok, frame = cap.read()
+                if ok:
+                    size, (_, (_, kp, _)) = (frame.shape[1], frame.shape[0]), tracker.keyframe(frame, int(i), None)
+                    out.append(None if kp is None else kp.tolist())
+        finally:
+            cap.release()
+        return out, size
