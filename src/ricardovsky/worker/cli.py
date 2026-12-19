@@ -6,6 +6,8 @@ usage: make worker   (python -m ricardovsky.worker [--model yolo26m-pose.pt]; [p
        make pose     (python -m ricardovsky.worker pose VIDEO [-o OUT] [--render MP4] [--model ...]: one run, no DB, no queue)
        make eval-strokes (python -m ricardovsky.worker eval-strokes [-o REPORT.md] [--spotter rules|fusion]: stroke spotting vs the labels, DB read-only)
        make train-racket (python -m ricardovsky.worker train-racket: racket keypoints fine-tuned on RacketVision, TLD-0011)
+       make eval-racket (python -m ricardovsky.worker eval-racket [-o REPORT.md] [--tracker held|interp|none] [--wide N]:
+                     racket tracking vs RacketVision's test labels, TLD-0028; the first run caches detections, GPU)
        make deploy   (python -m ricardovsky.worker service: installs and restarts the worker as a systemd user service, TLD-0013)
 """
 import argparse
@@ -190,6 +192,32 @@ def train_racket(args):
     out.with_suffix(".json").write_text(json.dumps({"pck": score, "per_keypoint": per, "box_recall": recall,
                                                     "rackets": n, "epochs": a.epochs, "hours": a.hours}))
     print("->", out)
+
+
+@command("eval-racket")
+def eval_racket(args):
+    """Racket tracking on RacketVision's labelled test clips (TLD-0028): the per-frame choice, the tracker, and its fill
+    with the detections hidden; --tracker scores another tracker than [racket] tracker."""
+    p = argparse.ArgumentParser(prog="python -m ricardovsky.worker eval-racket", description=eval_racket.__doc__)
+    p.add_argument("-o", "--out", help="also write the report here (markdown)")
+    p.add_argument("--tracker", help="the tracker to score instead of [racket] tracker (held, interp, none)")
+    p.add_argument("--wide", type=int, default=0, help="also hide this many frames each side of a labelled frame")
+    p.add_argument("--rv", default=str(DATA.root / "datasets" / "racketvision" / "tennis"), help="as train-racket")
+    a = p.parse_args(args)
+    from dataclasses import asdict
+
+    from ricardovsky.engines.racket import evaluate
+
+    racket = engines(lambda: CTX.engines("racket", **({"tracker": a.tracker} if a.tracker else {})))
+    cached = DATA.root / "eval" / "racketvision"
+    evaluate.cache(Path(a.rv), cached, CTX.pose(), racket["detector"], racket["detector"].weights(DATA.models))
+    clips = [json.loads(f.read_text()) for f in sorted(cached.glob("*.json"))]
+    tracker = racket["tracker"]
+    report = (f"# Racket tracking (TLD-0028): `{type(tracker).__name__}`\n\nParams: `{asdict(tracker.params)}`\n\n"
+              + evaluate.score(clips, racket["selector"], tracker, a.wide))
+    print(report)
+    if a.out:
+        DATA.write_atomic(Path(a.out), report)
 
 
 def main():

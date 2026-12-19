@@ -93,6 +93,86 @@ def test_play_is_the_rallies():
     assert BallTrack(QuadraticFlightTracker(), CourtEventClassifier()).play([None] * 50, fps) == []
 
 
+def held_swing(n=60, c=30, miss=(29, 30, 31), L=120.0):
+    """A racket held in the right hand: the forearm turning slowly, the racket swinging 150 degrees to it in ~6 frames
+    around frame c. (near detections, the pose's smooth keypoints, the true keypoints (n, 5, 2)); missed frames: None."""
+    t = np.arange(n)
+    phi = np.radians(-30 + 20 * np.sin(t / 15))
+    th = phi + np.radians(-60 + 150 / (1 + np.exp(-(t - c) / 2.0)))
+    elbow = np.c_[500 + 3 * t, 400 + 0 * t]
+    wrist = elbow + 60 * np.c_[np.cos(phi), np.sin(phi)]
+    u, across = np.c_[np.cos(th), np.sin(th)], np.c_[-np.sin(th), np.cos(th)]
+    handle = wrist + 10 * u
+    pts = np.stack([handle + L * u, handle + 0.55 * L * u, handle, handle + 0.75 * L * u + 0.25 * L * across,
+                    handle + 0.75 * L * u - 0.25 * L * across], 1)
+    smooth = [[None] * 17 for _ in t]
+    for f in t:
+        smooth[f][8], smooth[f][10] = elbow[f].tolist(), wrist[f].tolist()
+    return [None if f in miss else ([0, 0, 1, 1], [[*q, 0.9] for q in pts[f]]) for f in t], smooth, pts
+
+
+def test_racket_held_through_a_missed_swing():
+    """TLD-0028: the 3 fastest frames of a 150-degree swing missed; the held racket fills them along the arc (a
+    straight line between the detections cuts the corner); a wrong detection is replaced; a long gap is not filled."""
+    from ricardovsky.engines.racket.track import HeldRacketTracker
+
+    near, smooth, truth = held_swing()
+    out = HeldRacketTracker().track(near, smooth, "right", 25)
+    for f in (29, 30, 31):
+        assert out[f]["tracked"] and np.linalg.norm(np.array(out[f]["kp"])[0, :2] - truth[f, 0]) < 0.05 * 120, f
+        line = truth[28, 0] + (truth[32, 0] - truth[28, 0]) * (f - 28) / 4
+        assert np.linalg.norm(line - truth[f, 0]) > 0.1 * 120  # interpolating the points: 0.13-0.18 lengths off
+    assert not out[28]["tracked"] and out[28]["kp"] == near[28][1]  # a good detection is kept as it is
+
+    wrong = list(near)
+    hx, hy = near[20][1][2][:2]
+    wrong[20] = (near[20][0], [[hx - (q[1] - hy), hy + (q[0] - hx), q[2]] for q in near[20][1]])  # turned 90 degrees
+    out = HeldRacketTracker().track(wrong, smooth, "right", 25)
+    assert out[20]["tracked"] and np.linalg.norm(np.array(out[20]["kp"])[0, :2] - truth[20, 0]) < 0.1 * 120
+
+    swapped = [(r[0], [[2 * smooth[f][10][0] - q[0], q[1], q[2]] for q in r[1]]) if r and f >= 45 else r
+               for f, r in enumerate(near)]  # from frame 45 the racket points the other way for good: kept as seen
+    out = HeldRacketTracker().track(swapped, smooth, "right", 25)
+    assert all(not o["tracked"] and o["kp"] == swapped[f][1] for f, o in enumerate(out[45:], 45))
+
+    near, smooth, _ = held_swing(miss=range(20, 40))  # 0.8 s without the racket: longer than max_gap_s
+    assert [o for o in HeldRacketTracker().track(near, smooth, "right", 25)[20:40]] == [None] * 20
+
+
+def test_objects_step_tracks_the_racket():
+    """The Ball and racket step's racket pass: every detection per frame, the selector's choice, then the tracker."""
+    from types import SimpleNamespace
+
+    from ricardovsky.engines.racket.track import HeldRacketTracker
+    from ricardovsky.worker.steps import ObjectsStep
+
+    near, smooth, _ = held_swing()
+    detector = SimpleNamespace(detect=lambda video, weights, progress=None, total=None: [[r] if r else [] for r in near])
+    step = SimpleNamespace(racket={"detector": detector, "selector": WristSelector(), "tracker": HeldRacketTracker()})
+    out = ObjectsStep.rackets(step, "v.mp4", "w.pt", smooth, "right", {"frames": 60, "fps": 25}, [], lambda x: None)
+    assert len(out) == 60 and [o["tracked"] for o in out[28:33]] == [False, True, True, True, False]
+
+
+def test_racket_trackers_scored_alike():
+    """interp fills on the straight line between detections; eval-racket's score runs any tracker on a labelled clip."""
+    from ricardovsky.engines.racket import evaluate
+    from ricardovsky.engines.racket.track import (
+        HeldRacketTracker,
+        InterpRacketTracker,
+        NoRacketTracker,
+    )
+
+    near, smooth, truth = held_swing()
+    out = InterpRacketTracker().track(near, smooth, "right", 25)
+    line = np.array(near[28][1])[0, :2] + (np.array(near[32][1])[0, :2] - np.array(near[28][1])[0, :2]) / 2
+    assert out[30]["tracked"] and np.allclose(out[30]["kp"][0][:2], line, atol=0.1)
+    gt = {f: [{"bbox": [0, 0, 120, 120], "kp": [v for q in truth[f] for v in (*q, 2)]}] for f in (20, 30)}
+    clip = {"fps": 25, "smooth": smooth, "id_switches": [], "dets": [[r] if r else [] for r in near], "gt": gt}
+    for tracker in (HeldRacketTracker(), InterpRacketTracker(), NoRacketTracker()):
+        report = evaluate.score([clip], WristSelector(), tracker)
+        assert report.startswith("2 labelled frames") and "| filled |" in report
+
+
 def test_never_across_a_cut():
     dets = throw(0, 30, (200, 300), (600, 0), g=0)
     del dets[15]
@@ -164,6 +244,9 @@ if __name__ == "__main__":
     test_bounce_to_court_metres()
     test_flight_outlier_gap_bounce()
     test_pick_skips_a_fixed_spot()
+    test_racket_held_through_a_missed_swing()
+    test_objects_step_tracks_the_racket()
+    test_racket_trackers_scored_alike()
     test_pick_skips_a_ball_lying_on_the_court_while_the_camera_pans()
     test_play_is_the_rallies()
     test_never_across_a_cut()

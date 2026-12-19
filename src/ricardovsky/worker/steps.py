@@ -140,7 +140,8 @@ class ObjectsStep(Step):
 
     def run(self, filename, progress):
         video = self.video(filename)
-        pose = self.pose(filename)["smooth"]
+        doc = self.pose(filename)
+        pose = doc["smooth"]
         with self.session() as s:
             shots = s.court.shots_of(filename)
             _, hand = s.videos.by_filename(filename)
@@ -149,7 +150,7 @@ class ObjectsStep(Step):
         ball = self.ball_track(video, shots, pose, lambda x: progress(x * share))
         rackets = None  # no racket model yet: the page says so
         if racket_weights.is_file():
-            rackets = self.rackets(video, racket_weights, pose, hand, ball["frames"],
+            rackets = self.rackets(video, racket_weights, pose, hand, ball, sorted({*ball["cuts"], *doc["id_switches"]}),
                                    lambda x: progress(share + x * (1 - share)))
         self.write(self.data.objects_path(filename), self.document(filename, ball, rackets, racket_weights), progress)
         return self.summary(ball, rackets)
@@ -167,14 +168,17 @@ class ObjectsStep(Step):
             ground=lambda f, xy: Court(court_of[f]).to_metres(xy) if f in court_of else None,
             court=(model.DOUBLES, model.HALF_LENGTH))
         return {"dets": dets, "frames": frames, "fps": fps, "width": width, "height": height, "track": track,
-                "filled": filled, "events": events, "dropped": dropped, "play": self.track.play(track, fps)}
+                "filled": filled, "events": events, "dropped": dropped, "play": self.track.play(track, fps), "cuts": cuts}
 
-    def rackets(self, video, weights, pose, hand, frames, progress):
-        """The near racket per frame ({box, kp} or None), one entry per frame like the ball."""
+    def rackets(self, video, weights, pose, hand, ball, cuts, progress):
+        """The near racket per frame ({box, kp, tracked} or None), one entry per frame like the ball: the selector's
+        choice in each frame, then the tracker (TLD-0028) fills the frames between and replaces the wrong ones."""
+        frames = ball["frames"]
         every = self.racket["detector"].detect(video, weights, progress=progress, total=frames)
         near = self.racket["selector"].near
-        return [None if (r := near(rs, pose[f] if f < len(pose) else None, hand)) is None else {"box": r[0], "kp": r[1]}
-                for f, rs in enumerate(every[:frames] + [[]] * (frames - len(every)))]
+        chosen = [near(rs, pose[f] if f < len(pose) else None, hand)
+                  for f, rs in enumerate(every[:frames] + [[]] * (frames - len(every)))]
+        return self.racket["tracker"].track(chosen, pose, hand, ball["fps"], cuts)
 
     def document(self, filename, b, rackets, racket_weights):
         fill = set(b["filled"])  # a filled frame may hold a dropped detection: its conf is not the ball's
@@ -188,13 +192,15 @@ class ObjectsStep(Step):
                 "play": b["play"],
                 "racket": rackets,
                 "params": {**self.ball["detector"].record(), **asdict(self.track.params),
-                           "racket_model": racket_weights.name if rackets is not None else None, "commit": commit}}
+                           "racket_model": racket_weights.name if rackets is not None else None,
+                           "racket_tracker": {"name": self.racket["tracker"].name, **asdict(self.racket["tracker"].params)},
+                           "commit": commit}}
 
     @staticmethod
     def summary(b, rackets):
         seen = sum(p is not None for p in b["track"]) - len(b["filled"])
         near = "no racket model: make train-racket" if rackets is None else \
-            f"racket in {sum(r is not None for r in rackets)}/{b['frames']}"
+            f"racket in {sum(r is not None for r in rackets)}/{b['frames']} ({sum(bool(r and r.get('tracked')) for r in rackets)} filled)"
         kept = sum(e - s for s, e in b["play"])
         return (f"ball in {seen + len(b['filled'])}/{b['frames']} frames ({len(b['filled'])} filled, {len(b['dropped'])} dropped), "
                 f"{sum(k == 'bounce' for _, k, _ in b['events'])} bounces, {len(b['play'])} rallies in {kept:.0f} of "

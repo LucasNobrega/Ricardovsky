@@ -77,9 +77,16 @@ play_after_s = 1.0                       # kept after its last ball, seconds
 [racket]
 detector = "yolo"                        # registered: yolo (make train-racket's fine-tuned YOLO26-pose)
 selector = "wrist"                       # registered: wrist (the racket at the racket-hand wrist)
+tracker = "held"                         # registered: held (the racket held in the hand, filled between detections, TLD-0028), interp (straight lines between detections), none
 imgsz = 960                              # the image size it runs at
 conf = 0.25                              # the lowest box confidence kept
 reach = 1.0                              # forearms from the wrist to the handle, at most
+kp_conf = 0.3                            # held: a racket point below this confidence is unseen
+smooth = 0.05                            # held: how smooth the racket's angle, length and points are (at 25 fps; higher: smoother)
+stiff = 2.0                              # held: the stiffer fit that finds the wrong detections first
+max_gap_s = 0.3                          # held, interp: fill only this close to a detection, seconds
+huber = 0.3                              # held: an angle this far from the fit counts less, radians
+reject = 0.7                             # held: a detection this far from the fit is wrong and replaced, radians
 
 [strokes]
 spotter = "fusion"                       # registered: fusion (the rules plus the ball and racket, TLD-0016), rules (stage 1, TLD-0010)
@@ -111,3 +118,4 @@ reach = 1.5                              # fusion: the turn this close to the ra
 wrist_reach = 2.5                        # fusion: or to the racket wrist when the racket is unseen
 ball_side = 0.3                          # fusion: forehand when the ball is this far to the racket side of the hips
 head_conf = 0.3                          # fusion: a racket point below this confidence is unseen
+filled_racket = false                    # fusion: the racket filled by [racket] tracker counts as seen (TLD-0028)

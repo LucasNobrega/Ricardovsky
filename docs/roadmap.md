@@ -95,7 +95,7 @@ flowchart LR
 | 7 · Both players | 🔨 in progress | 1, 4 | the far player's pose ✅, shown near / far / both; one identity per person across changeovers | [TLD-0022](tld/0022-both-players.md), #43 |
 | 8 · Movement v2 | 🔜 next | 4, 5 | split-step width, steps to the ball, reaction time, median speed, a view without the video | — |
 | 9 · Rallies + match stats | 🔜 planned | 3, 5, 7 | rallies and points from the ball's hits and bounces; serve %, in/out, placement, speeds, coverage | — |
-| 10 · Strokes v2: fusion | 🔨 in progress | 5, 6, labels | precise contact and classes from pose + ball + racket ✅; the racket tracked through the swing; learning from corrections | [TLD-0016](tld/0016-strokes-v2-fusion.md), #40, #19 |
+| 10 · Strokes v2: fusion | 🔨 in progress | 5, 6, labels | precise contact and classes from pose + ball + racket ✅; the racket tracked through the swing ✅; learning from corrections | [TLD-0016](tld/0016-strokes-v2-fusion.md), [TLD-0028](tld/0028-racket-tracking.md), #40, #19 |
 | 11 · Swing metrics 2D | 🔜 planned | 5, 10 | racket drop, end of swing, head speed, wrist angle, contact relative to the body | — |
 | 12 · Sessions: several videos | 🔜 planned | 4 | videos of one scene grouped, synced by sound, one court frame, fused tracks | — |
 | 13 · Ball in 3D | 🔜 planned | 9 (12 for triangulation) | flight between bounces in 3D; contact height, rising/falling, net clearance, serve speed | — |
@@ -185,6 +185,7 @@ Points from the ball's events: a serve starts a point; it ends when the ball bou
 Pose, ball and racket together (TLD-0016 draft, #40): contact is where the ball turns near the racket head, interpolated between frames. The class comes from the racket's and the ball's side and the swing path, with a learned model kept only if it beats the rules on held-out videos. Every correction the player makes is recorded and used to re-fit and retrain (#19).
 
 ### 11 · Swing metrics 2D 🔜
+Designed as motion, not frames: the racket tracked as a body held in the hand ([TLD-0028](tld/0028-racket-tracking.md)), and the player as a chain of segments whose angles, angular velocities and sequencing define each stroke's phases and measures ([TLD-0029](tld/0029-motion-model.md)).
 From the racket keypoints over each stroke: racket drop below the ball before the swing, the swing path (low to high), position at the end of the swing, wrist angle (forearm against the racket shaft), and contact distance to the body (rough in 2D). Racket head speed in m/s uses the racket's known length (about 0.69 m) as the scale, so it needs no 3D.
 
 ### 12 · Sessions: several videos of one scene 🔜

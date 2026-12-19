@@ -13,7 +13,7 @@ COMPOSE := RICARDOVSKY_HOST_PORT=$(PORT) RICARDOVSKY_HOST_DATA=$(DATA) RICARDOVS
 PY ?= .venv/bin/python
 APP_PY ?= .venv-app/bin/python
 
-.PHONY: deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes train-racket
+.PHONY: deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes train-racket eval-racket
 
 deploy: ## build and start the web app, wait until healthy, then (re)start the worker service
 	mkdir -p $(DATA) $(VIDEOS)  # else docker creates them as root and the app can't write the DB or uploads
@@ -60,6 +60,9 @@ pose: ## pose of the near player: make pose VIDEO=data/clip.mp4 -> data/poses/cl
 
 train-racket: ## racket keypoints (TLD-0011): fine-tune YOLO26-pose on RacketVision tennis in data/datasets/ (host .venv, GPU, hours)
 	$(PY) -m ricardovsky.worker train-racket
+
+eval-racket: ## racket tracking (TLD-0028) on RacketVision's test clips vs their labels (host .venv; GPU once, to cache); ARGS="--tracker interp"
+	$(PY) -m ricardovsky.worker eval-racket $(ARGS)
 
 eval-strokes: ## stroke spotting (TLD-0010, TLD-0016) on every labelled video with a pose file, scored against the labels (host .venv); ARGS="--spotter rules"
 	$(PY) -m ricardovsky.worker eval-strokes $(ARGS)

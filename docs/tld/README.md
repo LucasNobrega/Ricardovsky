@@ -27,3 +27,5 @@
 | [0023](0023-pick-the-player.md) | Pick the player: a click, followed by the pose step (#49) | Implemented | [#56](https://github.com/LucasNobrega/Ricardovsky/pull/56) |
 | [0024](0024-trim-dead-time.md) | Trim dead time: the rallies from the ball track, Skip dead time on the page (#52) | Implemented | [#60](https://github.com/LucasNobrega/Ricardovsky/pull/60) |
 | [0025](0025-capture-guide.md) | Capture guide and camera check (#50) | Implemented | [#57](https://github.com/LucasNobrega/Ricardovsky/pull/57) |
+| [0028](0028-racket-tracking.md) | The racket tracked as a body held in the hand | Implemented | [#61](https://github.com/LucasNobrega/Ricardovsky/pull/61) |
+| [0029](0029-motion-model.md) | The motion model: strokes as movement of a body chain | Draft | — |
