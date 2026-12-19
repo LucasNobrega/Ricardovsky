@@ -1,0 +1,110 @@
+"""The court seen by the camera (TLD-0014, #24): a Court is the 14 keypoints in pixels and their homography from
+the court model; the Camera comes out of that homography; the Net is drawn through both. numpy + OpenCV."""
+import cv2
+import numpy as np
+
+from ricardovsky.domain import court as model
+from ricardovsky.domain.errors import Invalid
+
+N = len(model.POINTS)
+METRES = np.array(model.METRES, float)
+PIN_WEIGHT = 100  # fewer than 4 pinned points: each counts as this many of the others (lands within ~1 px of the drop)
+
+
+class Court:
+    def __init__(self, keypoints):
+        self.keypoints = keypoints  # [[x, y]] * 14 in source pixels, in the model's order
+
+    def homography(self):
+        """Metres -> pixels, or None when the points do not make one."""
+        h, _ = cv2.findHomography(METRES, np.array(self.keypoints, float), 0)
+        return h
+
+    @classmethod
+    def through(cls, keypoints, pinned):
+        """The court through the pinned points (exactly, with 4 or more), the other points pulling it towards them."""
+        image = np.array(keypoints, float)
+        use = pinned if len(pinned) >= 4 else [*range(N), *pinned * (PIN_WEIGHT - 1)]  # repeating a point weights it
+        h, _ = cv2.findHomography(METRES[use], image[use], 0)  # 0: least squares over all of them, no outlier rejection
+        if h is None or not np.isfinite(h).all():
+            raise Invalid("these points do not make a court: move them apart")
+        out = cv2.perspectiveTransform(METRES[None], h)[0]
+        if not np.isfinite(out).all() or np.abs(out).max() > 1e5:
+            raise Invalid("these points do not make a court: move them apart")
+        return cls(out.round(1).tolist())
+
+    @classmethod
+    def default(cls, width, height):
+        """A court as a camera high behind the near baseline sees it, centred: a start to drag into place."""
+        corners = [(0.35 * width, 0.3 * height), (0.65 * width, 0.3 * height), (0.1 * width, 0.9 * height),
+                   (0.9 * width, 0.9 * height)]
+        h = cv2.getPerspectiveTransform(np.float32(model.METRES[:4]), np.float32(corners))
+        return cls(cv2.perspectiveTransform(METRES[None], h)[0].round(1).tolist())
+
+
+class Camera:
+    """A 3x4 pinhole camera, metres (z up) -> pixels."""
+
+    def __init__(self, p):
+        self.p = p
+
+    @classmethod
+    def from_homography(cls, h, width, height):
+        """The camera of a court homography, or None when it has none. Square pixels and the principal point at the
+        image centre leave the focal length the only unknown: the court's x and y axes must come out of the camera at
+        right angles and with the same length (Zhang), solved together by least squares."""
+        f = cls.focal(h, width, height)
+        if f is None:
+            return None
+        k = np.array([[f, 0, width / 2], [0, f, height / 2], [0, 0, 1]])
+        r = np.linalg.solve(k, h)
+        if r[2, 2] == 0:  # the camera on the court's plane
+            return None
+        r /= (np.linalg.norm(r[:, 0]) + np.linalg.norm(r[:, 1])) / 2 * np.sign(r[2, 2])  # unit axes; the court in front
+        u, _, vt = np.linalg.svd(np.column_stack([r[:, 0], r[:, 1], np.cross(r[:, 0], r[:, 1])]))
+        p = k @ np.column_stack([u @ vt, r[:, 2]])  # u @ vt: the nearest rotation
+        up, ground = p @ [0, 0, 1, 1], p @ [0, 0, 0, 1]
+        if up[1] / up[2] > ground[1] / ground[2]:  # z must point up the image: flip the court's normal
+            p[:, 2] *= -1
+        return cls(p)
+
+    @staticmethod
+    def focal(h, width, height):
+        """The focal length in pixels that makes the court's axes orthogonal and equal, or None if implausible."""
+        c = np.linalg.solve(np.array([[1, 0, width / 2], [0, 1, height / 2], [0, 0, 1]]), h)  # centred pixels
+        a, b = c[:, 0], c[:, 1]
+        lhs = np.array([a[0] * b[0] + a[1] * b[1], a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2])
+        rhs = -np.array([a[2] * b[2], a[2] ** 2 - b[2] ** 2])
+        w = lhs @ rhs / (lhs @ lhs)  # 1 / f²
+        return w ** -0.5 if w > 0 and 0.2 * width < w ** -0.5 < 20 * width else None
+
+    def project(self, pts):
+        q = np.column_stack([pts, np.ones(len(pts))]) @ self.p.T
+        return (q[:, :2] / q[:, 2:]).round(1).tolist()
+
+
+class Net:
+    """What the Court layer draws at the net, in source pixels: the division under it (the ground line across the
+    doubles court, through the homography) and, through the camera, the net's ends ("posts") and its sagging tape."""
+
+    X = model.NET_END_X
+
+    @classmethod
+    def drawing(cls, court, width, height):
+        """{ground, posts, tape}; posts and tape None without a camera; None without a court."""
+        h = court and court.homography()
+        if h is None:
+            return None
+        ground = cv2.perspectiveTransform(np.array([[(-cls.X, 0), (cls.X, 0)]], float), h)[0].round(1).tolist()
+        camera = Camera.from_homography(h, width, height)
+        if camera is None:
+            return {"ground": ground, "posts": None, "tape": None}
+        posts = [camera.project(np.array([[sx, 0, 0], [sx, 0, model.NET_POST_H]])) for sx in (-cls.X, cls.X)]
+        return {"ground": ground, "posts": posts, "tape": camera.project(cls.tape())}
+
+    @classmethod
+    def tape(cls, n=9):
+        """n points along the tape in metres, sagging from the posts to the centre strap."""
+        xs = np.linspace(-cls.X, cls.X, n)
+        sag = model.NET_CENTRE_H + (model.NET_POST_H - model.NET_CENTRE_H) * (xs / cls.X) ** 2  # ponytail: a parabola, not the catenary
+        return np.column_stack([xs, np.zeros(n), sag])

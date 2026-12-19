@@ -10,7 +10,9 @@ os.environ["RICARDOVSKY_CONFIG"] = str(DATA / "none.toml")  # defaults, never th
 
 import ricardovsky.worker.__main__ as worker
 from ricardovsky import config
-from ricardovsky.storage import db, files
+from ricardovsky.app import App
+
+db, files = App.get().db, App.get().data
 
 db.migrate()  # the app's job; the worker only checks the version
 with db.connect() as con:
@@ -241,7 +243,7 @@ def test_single_worker():
         assert "already running" in str(e)
     held.close()  # the first worker exits (or dies): the next one starts
     worker.lock().close()
-    files.HEARTBEAT.unlink()
+    files.heartbeat.unlink()
 
 
 if __name__ == "__main__":
