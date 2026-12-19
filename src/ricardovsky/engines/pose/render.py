@@ -1,8 +1,8 @@
-"""Debug output: the skeleton burned into a copy of the video (python -m worker pose ... --render out.mp4)."""
+"""Debug output: the skeleton burned into a copy of the video (python -m ricardovsky.worker pose ... --render out.mp4)."""
 import cv2
 import numpy as np
 
-from engines.pose.contract import SKELETON
+from ricardovsky.engines.pose.contract import SKELETON
 
 LEFT, RIGHT = (255, 160, 0), (0, 140, 255)  # BGR: left side blue, right side orange
 

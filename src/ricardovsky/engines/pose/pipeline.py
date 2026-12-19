@@ -1,5 +1,5 @@
 """The pose run: detect -> stitch -> smooth -> contract. Video path + explicit params in, contract v1 dict out;
-no DB, no data/ layout. Its two callers are the worker's job loop and its one-shot CLI (python -m worker pose)."""
+no DB, no data/ layout. Its two callers are the worker's job loop and its one-shot CLI (python -m ricardovsky.worker pose)."""
 import os
 import subprocess
 from dataclasses import asdict
@@ -7,11 +7,11 @@ from dataclasses import asdict
 import cv2
 import numpy as np
 
-from engines.pose.contract import NAMES, contract
-from engines.pose.detect import VERSION, detect
-from engines.pose.params import PoseParams
-from engines.pose.smooth import smooth
-from engines.pose.stitch import stitch
+from ricardovsky.engines.pose.contract import NAMES, contract
+from ricardovsky.engines.pose.detect import VERSION, detect
+from ricardovsky.engines.pose.params import PoseParams
+from ricardovsky.engines.pose.smooth import smooth
+from ricardovsky.engines.pose.stitch import stitch
 
 
 def run(video, params=None, progress=None):

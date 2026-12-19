@@ -10,10 +10,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend import court, jobs, strokes, videos
-from shared import config, db, files
+from ricardovsky import config
+from ricardovsky.api import court, jobs, strokes, videos
+from ricardovsky.storage import db, files
 
-STATIC = Path(__file__).parent.parent / "frontend"  # served at /static/, same URLs as before the move
+STATIC = Path(__file__).parents[3] / "web"  # the checkout's web/ (/srv/web in the image), served at /static/
 
 
 @asynccontextmanager

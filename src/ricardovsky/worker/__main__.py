@@ -1,11 +1,11 @@
 """Pipeline worker (TLD-0007): runs the jobs the web app queues, one at a time, on the host GPU.
 
-usage: make worker   (python -m worker [--model yolo26m-pose.pt]; RICARDOVSKY_DATA like the app, default data/)
+usage: make worker   (python -m ricardovsky.worker [--model yolo26m-pose.pt]; RICARDOVSKY_DATA like the app, default data/)
        Pose settings: [pose] in ricardovsky.toml (TLD-0008), read once at start; a bad value stops the worker.
-       make pose     (python -m worker pose VIDEO [-o OUT] [--render MP4] [--model ...]: one run, no DB, no queue)
-       make eval-strokes (python -m worker eval-strokes [-o REPORT.md]: stroke spotting vs the labels, DB read-only)
-       make train-racket (python -m worker train-racket: racket keypoints fine-tuned on RacketVision, TLD-0011)
-       make deploy   (python -m worker service: installs and restarts the worker as a systemd user service, TLD-0013)
+       make pose     (python -m ricardovsky.worker pose VIDEO [-o OUT] [--render MP4] [--model ...]: one run, no DB, no queue)
+       make eval-strokes (python -m ricardovsky.worker eval-strokes [-o REPORT.md]: stroke spotting vs the labels, DB read-only)
+       make train-racket (python -m ricardovsky.worker train-racket: racket keypoints fine-tuned on RacketVision, TLD-0011)
+       make deploy   (python -m ricardovsky.worker service: installs and restarts the worker as a systemd user service, TLD-0013)
 
 The app (in Docker, no torch) and this process (host .venv) share data/ricardovsky.db through the bind mount.
 The app queues and cancels; the worker claims, reports progress, and finishes. It never migrates the DB:
@@ -28,8 +28,9 @@ from pathlib import Path
 
 import numpy as np
 
-from engines.pose.params import PoseParams
-from shared import config, db, files
+from ricardovsky import config
+from ricardovsky.engines.pose.params import PoseParams
+from ricardovsky.storage import db, files
 
 NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 SCHEMA_VERSION = 6  # the objects step (TLD-0011)
@@ -88,7 +89,7 @@ def pose(filename, progress):
     if not video.is_file():
         raise FileNotFoundError(f"{filename} is no longer in data/")
     # torch + ultralytics: only a real run needs them, so tests/test_worker.py runs without
-    from engines.pose import pipeline
+    from ricardovsky.engines.pose import pipeline
 
     doc, raw, _, _ = pipeline.run(str(video), PARAMS, progress=progress)  # same settings as make pose: same file
     out = files.pose_path(filename)
@@ -102,7 +103,7 @@ def strokes(filename, progress):
     """Stage 1 stroke spotting (TLD-0010) on the pose file, saved as a new auto stroke set (TLD-0012); none is overwritten."""
     from dataclasses import asdict
 
-    from engines.strokes.detect import StrokeParams, detect
+    from ricardovsky.engines.strokes.detect import StrokeParams, detect
 
     path = files.pose_path(filename)
     if not path.is_file():
@@ -126,8 +127,8 @@ def strokes(filename, progress):
 
 def court(filename, progress):
     """The court in each camera shot (TLD-0014). A re-run replaces the shots the owner never edited and keeps the rest."""
-    from engines.court.detect import run
-    from shared import court as model
+    from ricardovsky.domain import court as model
+    from ricardovsky.engines.court.detect import run
 
     video = files.video_path(filename)
     if not video.is_file():
@@ -160,9 +161,9 @@ def objects(filename, progress):
     import subprocess
     from dataclasses import asdict
 
-    from engines.objects import ball, racket
-    from engines.objects.track import TrackParams, clean, pick, to_court
-    from shared import court as model
+    from ricardovsky.domain import court as model
+    from ricardovsky.engines.objects import ball, racket
+    from ricardovsky.engines.objects.track import TrackParams, clean, pick, to_court
 
     video = files.video_path(filename)
     if not video.is_file():
@@ -272,8 +273,8 @@ def lock():
 
 
 def pose_once(args):
-    """python -m worker pose VIDEO: the same engine run as a pose job, on any file, writing -o; no DB (make pose)."""
-    p = argparse.ArgumentParser(prog="python -m worker pose", description="Track the near player's body: contract v1 JSON.")
+    """python -m ricardovsky.worker pose VIDEO: the same engine run as a pose job, on any file, writing -o; no DB (make pose)."""
+    p = argparse.ArgumentParser(prog="python -m ricardovsky.worker pose", description="Track the near player's body: contract v1 JSON.")
     p.add_argument("video")
     p.add_argument("-o", "--out", default="out.json", help="keypoints JSON path")
     p.add_argument("--render", metavar="MP4", help="also write a video with the skeleton burned in")
@@ -284,7 +285,7 @@ def pose_once(args):
     a = p.parse_args(args)
     flags = {k: getattr(a, k) for k in ("model", "conf", "max_gap_s", "window_s") if getattr(a, k) is not None}
     params = replace(settings(), **flags)  # a flag beats the file; PoseParams checks it again
-    from engines.pose import pipeline, render
+    from ricardovsky.engines.pose import pipeline, render
 
     doc, raw, sm, meta_frames = pipeline.run(a.video, params)
     files.write_atomic(Path(a.out), json.dumps(doc))
@@ -303,13 +304,13 @@ def pose_once(args):
 
 def eval_strokes(args):
     """Stage 1 stroke spotting on every labelled video with a pose file, scored against its labels (TLD-0010)."""
-    p = argparse.ArgumentParser(prog="python -m worker eval-strokes", description=eval_strokes.__doc__)
+    p = argparse.ArgumentParser(prog="python -m ricardovsky.worker eval-strokes", description=eval_strokes.__doc__)
     p.add_argument("-o", "--out", help="also write the report here (markdown)")
     a = p.parse_args(args)
     from dataclasses import asdict
 
-    from engines.strokes.detect import StrokeParams, detect
-    from engines.strokes.evaluate import evaluate
+    from ricardovsky.engines.strokes.detect import StrokeParams, detect
+    from ricardovsky.engines.strokes.evaluate import evaluate
 
     con = sqlite3.connect(f"file:{db.DB}?mode=ro", uri=True)  # read-only: labels never change here
     con.row_factory = sqlite3.Row
@@ -346,21 +347,21 @@ def unit(checkout, python, data, config=None):
         return '"' + str(s).replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"') + '"'
     env = ["PYTHONUNBUFFERED=1", f"RICARDOVSKY_DATA={Path(data).resolve()}"] + ([f"RICARDOVSKY_CONFIG={Path(config).resolve()}"] if config else [])
     return "\n".join([
-        "# Written by make deploy (python -m worker service, TLD-0013); rewritten on every deploy.",
+        "# Written by make deploy (python -m ricardovsky.worker service, TLD-0013); rewritten on every deploy.",
         "[Unit]", "Description=Ricardovsky worker",
         "[Service]", f"WorkingDirectory={str(Path(checkout).resolve()).replace('%', '%%')}", *(f"Environment={q(e)}" for e in env),
-        f"ExecStart={q(python)} -m worker", "Restart=on-failure", "RestartSec=5",
+        f"ExecStart={q(python)} -m ricardovsky.worker", "Restart=on-failure", "RestartSec=5",
         "[Install]", "WantedBy=default.target", ""])
 
 
 def service():
-    """python -m worker service: install the unit (if changed) and restart the worker, so new code and settings load."""
+    """python -m ricardovsky.worker service: install the unit (if changed) and restart the worker, so new code and settings load."""
     try:
         config.load()  # a bad setting stops the deploy here; [worker] host can only be "local" until phase 2
     except ValueError as e:
         sys.exit(f"worker: {e}")
     path = Path.home() / ".config/systemd/user" / f"{SERVICE}.service"
-    text = unit(Path(__file__).parent.parent, sys.executable, files.DATA, os.environ.get("RICARDOVSKY_CONFIG"))
+    text = unit(Path(__file__).parents[3], sys.executable, files.DATA, os.environ.get("RICARDOVSKY_CONFIG"))
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.is_file() or path.read_text() != text:
         path.write_text(text)
@@ -388,7 +389,7 @@ RACKET_WEIGHTS = "racket-yolo26s-pose.pt"  # in data/models/, written by make tr
 
 def train_racket(args):
     """Fine-tune YOLO26-pose on RacketVision's tennis rackets, score it on the test split, keep it for the objects step."""
-    p = argparse.ArgumentParser(prog="python -m worker train-racket", description=train_racket.__doc__)
+    p = argparse.ArgumentParser(prog="python -m ricardovsky.worker train-racket", description=train_racket.__doc__)
     p.add_argument("--rv", default=str(files.DATA / "datasets" / "racketvision" / "tennis"),
                    help="RacketVision's tennis/ dir: info/*_coco.json and videos/ (default: data/datasets/racketvision/tennis)")
     p.add_argument("--epochs", type=int, default=40)
@@ -396,7 +397,7 @@ def train_racket(args):
     a = p.parse_args(args)
     import shutil
 
-    from engines.objects import train_racket as t
+    from ricardovsky.engines.objects import train_racket as t
 
     ds = files.DATA / "datasets" / "racket-yolo"
     if not (ds / "data.yaml").is_file():
@@ -422,8 +423,8 @@ def main():
         return train_racket(sys.argv[2:])
     if sys.argv[1:2] == ["service"]:
         return service()
-    p = argparse.ArgumentParser(prog="python -m worker", description=__doc__.split("\n")[0],
-                                epilog="python -m worker pose -h: one run on a file, no DB")
+    p = argparse.ArgumentParser(prog="python -m ricardovsky.worker", description=__doc__.split("\n")[0],
+                                epilog="python -m ricardovsky.worker pose -h: one run on a file, no DB")
     p.add_argument("--model", help="pose weights (default: [pose] model)")
     model = p.parse_args().model
     PARAMS = settings()

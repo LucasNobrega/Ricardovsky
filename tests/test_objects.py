@@ -1,10 +1,16 @@
 """Ball and racket self-check (TLD-0011) on synthetic tracks, no GPU, no weights: python -m tests.test_objects"""
 import numpy as np
 
-from engines.objects.racket import near
-from engines.objects.track import TrackParams, clean, in_reach, pick, to_court
-from engines.objects.train_racket import label
-from shared.court import METRES
+from ricardovsky.domain.court import METRES
+from ricardovsky.engines.objects.racket import near
+from ricardovsky.engines.objects.track import (
+    TrackParams,
+    clean,
+    in_reach,
+    pick,
+    to_court,
+)
+from ricardovsky.engines.objects.train_racket import label
 
 FPS, W = 50, 1280
 

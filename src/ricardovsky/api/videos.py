@@ -11,7 +11,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from shared import config, db, files
+from ricardovsky import config
+from ricardovsky.storage import db, files
 
 
 def suffixes():

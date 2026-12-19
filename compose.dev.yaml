@@ -2,8 +2,7 @@
 # so `make deploy` replaces it and vice versa. Never merged in CI or for the shipped image.
 services:
   ricardovsky-web:
-    command: ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/srv/backend", "--reload-dir", "/srv/shared"]
+    command: ["uvicorn", "ricardovsky.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/srv/src"]
     volumes:
-      - ./backend:/srv/backend:ro  # shadow the image's COPY; ./data mount from compose.yaml is kept
-      - ./shared:/srv/shared:ro
-      - ./frontend:/srv/frontend:ro  # served from disk: an edit shows on reload, no restart
+      - ./src:/srv/src:ro  # shadow the image's COPY; ./data mount from compose.yaml is kept
+      - ./web:/srv/web:ro  # served from disk: an edit shows on reload, no restart

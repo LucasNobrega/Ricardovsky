@@ -10,18 +10,19 @@ Architecture: [docs/architecture.md](docs/architecture.md).
 
 | Directory | What | Runs in |
 |---|---|---|
-| `frontend/` | the two pages (vanilla JS, no build step) | the browser |
-| `backend/` | FastAPI app and its API | Docker image (`make deploy`), `.venv-app` |
-| `shared/` | SQLite access and the `data/` layout, stdlib only | both |
-| `worker/` | runs the queued jobs (a systemd user service `make deploy` starts) or one file (`make pose`) | host `.venv`, GPU |
-| `engines/pose/` | pose detection, near-player stitching, smoothing, keypoints JSON | host `.venv`, GPU |
+| `web/` | the two pages (vanilla JS, no build step) | the browser |
+| `src/ricardovsky/api/` | FastAPI app and its API | Docker image (`make deploy`), `.venv-app` |
+| `src/ricardovsky/` `config.py`, `storage/`, `domain/` | settings, SQLite access and the `data/` layout, the court model; stdlib only | both |
+| `src/ricardovsky/worker/` | runs the queued jobs (a systemd user service `make deploy` starts) or one file (`make pose`) | host `.venv`, GPU |
+| `src/ricardovsky/engines/` | pose, court, ball, racket, strokes | host `.venv`, GPU |
 | `tests/` | `python -m tests.<name>` from the repo root (`make test`) | both |
 
 ## Setup
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r engines/requirements.txt
+.venv/bin/pip install -r requirements-engine.txt
+.venv/bin/pip install --no-deps -e .   # the ricardovsky package (src/), editable
 # GTX 10xx (Pascal) only: newest torch wheels dropped it, use the CUDA 12.6 build
 .venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126 --force-reinstall
 ```
@@ -35,7 +36,7 @@ make worker                                      # the worker in the foreground,
 make pose VIDEO=data/match.mp4                   # -> data/poses/match.mp4.json (near player's keypoints)
 make eval-strokes                                # stroke spotting (TLD-0010) vs your labels: a markdown report
 make train-racket                                # racket keypoints (TLD-0011): fine-tune on RacketVision tennis (GPU, up to 8 h)
-.venv/bin/python -m worker pose match.mp4 -o out.json --render out.mp4   # same, plus a video with the skeleton burned in
+.venv/bin/python -m ricardovsky.worker pose match.mp4 -o out.json --render out.mp4   # same, plus a video with the skeleton burned in
 .venv/bin/python -m tests.test_pose             # stitching, smoothing and JSON contract self-check
 .venv/bin/python -m tests.test_worker           # worker: claim, cancel, crash recovery, atomic write (no GPU)
 ```
@@ -50,7 +51,7 @@ Video library + stroke API ([TLD-0002](docs/tld/0002-video-database.md)): drop v
 
 ```bash
 make deploy    # build, start, wait until healthy -> http://localhost:8000
-make dev       # same container, backend/, shared/ and frontend/ bind-mounted + uvicorn --reload (edits show up live)
+make dev       # same container, src/ and web/ bind-mounted + uvicorn --reload (edits show up live)
 make status    # container state + health
 make logs      # follow logs
 make restart   # down + deploy

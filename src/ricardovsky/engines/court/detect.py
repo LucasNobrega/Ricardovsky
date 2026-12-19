@@ -2,7 +2,7 @@
 to the white lines (after Farin et al., "Robust camera calibration for sport videos using court models", 2004).
 A video and the model (metres, lines) in; shots [{start, end, keypoints | None, score}] out. OpenCV + numpy, no weights.
 
-The model comes in as arguments (the worker passes shared/court.py): engines import no project package."""
+The model comes in as arguments (the worker passes domain/court.py): engines import no other part of the project."""
 import itertools
 from dataclasses import dataclass
 

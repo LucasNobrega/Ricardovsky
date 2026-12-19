@@ -5,9 +5,9 @@ from pathlib import Path
 
 import numpy as np
 
-from engines.pose.contract import NAMES, contract
-from engines.pose.smooth import smooth
-from engines.pose.stitch import stitch
+from ricardovsky.engines.pose.contract import NAMES, contract
+from ricardovsky.engines.pose.smooth import smooth
+from ricardovsky.engines.pose.stitch import stitch
 
 
 def test_smooth():
@@ -138,8 +138,8 @@ def test_contract():
 
 
 def test_engines_import_no_project_package():
-    """engines/ is pure (video path + params in, dict out): it never imports backend, worker or shared (TLD-0009)."""
-    for path in (Path(__file__).parent.parent / "engines").rglob("*.py"):
+    """engines/ is pure (video path + params in, dict out): it imports no other part of the project (TLD-0009)."""
+    for path in (Path(__file__).parent.parent / "src" / "ricardovsky" / "engines").rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):
             if isinstance(node, ast.Import):
                 names = [a.name for a in node.names]
@@ -148,7 +148,8 @@ def test_engines_import_no_project_package():
             else:
                 continue
             for name in names:
-                assert name.split(".")[0] not in {"backend", "worker", "shared"}, f"{path} imports {name}"
+                assert name == "ricardovsky.engines" or not name.startswith("ricardovsky") or name.startswith("ricardovsky.engines."), \
+                    f"{path} imports {name}"
 
 
 if __name__ == "__main__":

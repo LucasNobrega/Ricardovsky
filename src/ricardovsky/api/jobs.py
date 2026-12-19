@@ -5,8 +5,8 @@ import time
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from backend.videos import get_video
-from shared import db, files
+from ricardovsky.api.videos import get_video
+from ricardovsky.storage import db, files
 
 JOB_SQL = "SELECT id, video_id, step, status, progress, message, created_at, started_at, finished_at FROM jobs"
 WORKER_TIMEOUT_S = 10  # the worker touches files.HEARTBEAT every 2 s

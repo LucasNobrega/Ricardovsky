@@ -8,8 +8,9 @@ import numpy as np
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.videos import get_video
-from shared import court, db
+from ricardovsky.api.videos import get_video
+from ricardovsky.domain import court
+from ricardovsky.storage import db
 
 N = len(court.POINTS)
 SHOT_SQL = """SELECT s.id, s.start_frame, s.end_frame, s.auto, s.keypoints, s.pinned, s.score, s.edited, v.width, v.height

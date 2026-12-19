@@ -18,7 +18,7 @@ deploy: ## build and start the web app, wait until healthy, then (re)start the w
 	@curl -fsS $(URL)/api/health && echo "  -> $(URL)"
 	@$(MAKE) --no-print-directory worker-service
 
-dev: ## like deploy, but backend/, shared/ and frontend/ are bind-mounted and uvicorn reloads on every edit
+dev: ## like deploy, but src/ and web/ are bind-mounted and uvicorn reloads on every edit
 	mkdir -p $(DATA)
 	touch ricardovsky.toml
 	docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait
@@ -52,19 +52,20 @@ test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 pose: ## pose of the near player: make pose VIDEO=data/clip.mp4 -> data/poses/clip.mp4.json (host .venv, GPU)
 	@test -n "$(VIDEO)" || { echo "usage: make pose VIDEO=data/<clip>"; exit 1; }
 	mkdir -p $(DATA)/poses
-	$(PY) -m worker pose $(VIDEO) -o $(DATA)/poses/$(notdir $(VIDEO)).json
+	$(PY) -m ricardovsky.worker pose $(VIDEO) -o $(DATA)/poses/$(notdir $(VIDEO)).json
 
 train-racket: ## racket keypoints (TLD-0011): fine-tune YOLO26-pose on RacketVision tennis in data/datasets/ (host .venv, GPU, hours)
-	$(PY) -m worker train-racket
+	$(PY) -m ricardovsky.worker train-racket
 
 eval-strokes: ## stroke spotting (TLD-0010) on every labelled video with a pose file, scored against the labels (host .venv)
-	$(PY) -m worker eval-strokes
+	$(PY) -m ricardovsky.worker eval-strokes
 
 worker: ## the worker in the foreground, for debugging (stop the service first: systemctl --user stop ricardovsky-worker)
-	$(PY) -m worker
+	$(PY) -m ricardovsky.worker
 
 worker-service: ## (re)start the worker as a systemd user service on this PC (TLD-0013); make deploy runs it
-	@if [ -x $(PY) ]; then $(PY) -m worker service; \
+	@if [ -x $(PY) ]; then $(PY) -c 'import ricardovsky' 2>/dev/null || $(PY) -m pip install -q --no-deps -e .; \
+	$(PY) -m ricardovsky.worker service; \
 	else echo "worker: no $(PY), not started (the GPU worker needs the host .venv, see README)"; fi
 
 worker-logs: ## follow the worker service's log
@@ -72,4 +73,5 @@ worker-logs: ## follow the worker service's log
 
 venv-app: ## create .venv-app for the web app tests (same pins as CI)
 	python3 -m venv .venv-app
-	.venv-app/bin/pip install -r backend/requirements.txt httpx2==2.18.1 ruff==0.17.7
+	.venv-app/bin/pip install -r requirements-app.txt httpx2==2.18.1 ruff==0.17.7
+	.venv-app/bin/pip install --no-deps -e .

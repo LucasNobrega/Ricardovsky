@@ -1,6 +1,6 @@
 """Scoring predicted strokes against hand labels (TLD-0010): per video, lists of strokes in, a markdown report out.
 Stage 1 fits nothing, so each video is already held out; the per-video rows are the leave-one-video-out view."""
-from engines.strokes.detect import TYPES
+from ricardovsky.engines.strokes.detect import TYPES
 
 AS_CLASS = {"forehand_volley": "unknown", "backhand_volley": "unknown", "overhead": "unknown"}  # labelling-only types
 TOLERANCES = [("±0.15 s", lambda fps: 0.15), ("±0.10 s", lambda fps: 0.10), ("±2 frames", lambda fps: 2 / fps)]
