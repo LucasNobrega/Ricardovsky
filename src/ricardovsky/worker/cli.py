@@ -4,7 +4,7 @@ usage: make worker   (python -m ricardovsky.worker [--model yolo26m-pose.pt]; [p
        Engine settings: [pose], [court], [ball], [racket], [strokes] in ricardovsky.toml (TLD-0008, TLD-0015), read once
        at start; a bad name or value stops the worker.
        make pose     (python -m ricardovsky.worker pose VIDEO [-o OUT] [--render MP4] [--model ...]: one run, no DB, no queue)
-       make eval-strokes (python -m ricardovsky.worker eval-strokes [-o REPORT.md]: stroke spotting vs the labels, DB read-only)
+       make eval-strokes (python -m ricardovsky.worker eval-strokes [-o REPORT.md] [--spotter rules|fusion]: stroke spotting vs the labels, DB read-only)
        make train-racket (python -m ricardovsky.worker train-racket: racket keypoints fine-tuned on RacketVision, TLD-0011)
        make deploy   (python -m ricardovsky.worker service: installs and restarts the worker as a systemd user service, TLD-0013)
 """
@@ -70,7 +70,8 @@ def summary(doc, raw, sm, meta_frames, out):
 
 @command("eval-strokes")
 def eval_strokes(args):
-    """Stage 1 stroke spotting on every labelled video with a pose file, scored against its labels (TLD-0010)."""
+    """Stroke spotting on every labelled video with a pose file (and its objects file), scored against its labels
+    (TLD-0010, TLD-0016); --spotter scores another spotter than [strokes] spotter."""
     p = argparse.ArgumentParser(prog="python -m ricardovsky.worker eval-strokes", description=eval_strokes.__doc__)
     p.add_argument("-o", "--out", help="also write the report here (markdown)")
     p.add_argument("--spotter", help="the spotter to score instead of [strokes] spotter (rules, fusion)")

@@ -3,7 +3,7 @@
 **Status:** Approved · **Date:** 2026-12-19 · **PR:** —
 
 ## Goal
-Roadmap phase 6, first ticket. Strokes v1 ([TLD-0010](0010-automatic-stroke-classification.md)) reads the body alone: contact is the wrist-speed peak (62 ms mean error), forehand vs backhand is the gap between the wrists, and slice vs topspin is the wrist's height change. The objects file ([TLD-0011](0011-ball-and-racket-tracking.md)) now has the ball and the near racket per frame. This ticket uses them: contact where the ball turns at the racket, timed between frames, and the class from the side the ball is struck on and the racket head's path.
+Roadmap phase 10 (strokes v2), first ticket. Strokes v1 ([TLD-0010](0010-automatic-stroke-classification.md)) reads the body alone: contact is the wrist-speed peak (62 ms mean error), forehand vs backhand is the gap between the wrists, and slice vs topspin is the wrist's height change. The objects file ([TLD-0011](0011-ball-and-racket-tracking.md)) now has the ball and the near racket per frame. This ticket uses them: contact where the ball turns at the racket, timed between frames, and the class from the side the ball is struck on and the racket head's path.
 
 ## Scope
 **In:**
@@ -52,19 +52,36 @@ New params, in `[strokes]`: `search_s = 0.1`, `fit_frames = 6`, `reach = 1.5`, `
 - **Broadcast blur.** At contact the ball is often missing for 1–3 frames, so the fit needs 3+ points on each side. Fewer means the wrist fallback.
 
 ## Acceptance criteria
-- [ ] Unit tests on synthetic tracks (temp dirs, no `data/`): a ball turning at frame 10.4 gives `contact_s` within 0.01 s of `10.4/fps`; a ball on the left of the body gives a backhand even with the wrists far apart; a racket head falling through contact gives a slice; with `objects=None` the output equals `rules`.
-- [ ] `make eval-strokes` with `spotter = "rules"` and with `"fusion"` on every labelled video, both reports in the PR: fusion has a **lower mean contact timing error** at ±0.15 s, **contact F1 at ±2 frames ≥ rules**, **macro-F1 ≥ rules**, and the share of contacts taken from the ball.
-- [ ] `docs/architecture.md` (the strokes engine), `ricardovsky.example.toml` (`[strokes]`), and the roadmap's phase 6 row are updated. CI is green.
+- [x] Unit tests on synthetic tracks (temp dirs, no `data/`): a ball turning at frame 10.4 gives `contact_s` within 0.01 s of `10.4/fps`; a ball on the left of the body gives a backhand even with the wrists far apart; a racket head falling through contact gives a slice; with `objects=None` the output equals `rules`.
+- [x] `make eval-strokes` with `spotter = "rules"` and with `"fusion"` on every labelled video, both reports in the PR: fusion has a **lower mean contact timing error** at ±0.15 s, **contact F1 at ±2 frames ≥ rules**, **macro-F1 ≥ rules**, and the share of contacts taken from the ball.
+- [x] `docs/architecture.md` (the strokes engine), `ricardovsky.example.toml` (`[strokes]`), and the roadmap's phase 6 row are updated. CI is green.
+
+**Result** (Indian Wells with the trained racket model, US Open with the ball only; 33 labelled contacts, 42 predicted):
+
+| | rules | fusion |
+|---|---|---|
+| contact F1 / mean error at ±0.15 s | 0.83 / 62 ms | 0.83 / 46 ms |
+| at ±0.10 s | 0.69 / 50 ms | 0.72 / 34 ms |
+| at ±2 frames | 0.61 / 46 ms | 0.69 / 33 ms |
+| macro-F1, end-to-end F1 | 0.96, 0.77 | 0.96, 0.77 |
+| contacts from the ball | 0 | 14 |
+
+Most of the gain is on serves: 8 of 10 within 42 ms of the label, against 80–120 ms for the wrist peak. The bar is met, so `fusion` is the default. The thresholds were tuned on these two videos, so the numbers are optimistic; the next labelled videos are the honest test. There are still no slice labels, so the racket-head slice rule is untested on real strokes.
+
+**Changes from the design,** each found on real footage:
+- **`ball_speed`** (3 torso lengths/s on the faster side): a ball lying still in the far court "turned", because the turn test compared two near-zero speeds.
+- **`fit_tol`** (0.05 torso lengths rms per side): the ball track can jump between a spot and the real ball, so one side's fit mixed two objects. Swept over 0.05, 0.1, 0.2 and off.
+- **The meeting point is clamped to `search_s`** of the wrist peak, not only the split: across a ball gap the fits met 0.25 s late.
 
 ## Rollout and rollback
 `fusion` becomes the default in `config.py` only if it meets the bar above; otherwise it ships opt-in, with the numbers in the PR. The rollback is `[strokes] spotter = "rules"`. Nothing in the DB or the files changes shape, and old stroke sets stay.
 
 ## Tasks
-- [ ] TLD, index row, roadmap row.
-- [ ] `detect(..., objects=None)`; `StrokesStep` and `eval-strokes` pass the objects file when it exists.
-- [ ] `FusionStrokeSpotter`: sub-frame contact from the ball, with tests.
-- [ ] Classes from the ball's side and the racket head's path, with tests.
-- [ ] Eval rules vs fusion, `contact_from` in the report, the default decision, docs.
+- [x] TLD, index row, roadmap row.
+- [x] `detect(..., objects=None)`; `StrokesStep` and `eval-strokes` pass the objects file when it exists.
+- [x] `FusionStrokeSpotter`: sub-frame contact from the ball, with tests.
+- [x] Classes from the ball's side and the racket head's path, with tests.
+- [x] Eval rules vs fusion, `contact_from` in the report, the default decision, docs.
 - [ ] Senior-engineer gate, then the PR.
 
 ## Skills

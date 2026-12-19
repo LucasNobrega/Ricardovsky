@@ -115,7 +115,7 @@ def ball_turning(t0, meet, seen=lambda f: f not in (50, 51)):
     both flights; unseen (blurred) at frames 50 and 51."""
     def at(f):
         d = f - t0
-        v = (4.0, 15.0) if d < 0 else (-2.0, -12.0)
+        v = (12.0, 30.0) if d < 0 else (-6.0, -24.0)  # px per frame: 7.5 and 4.8 torso lengths/s at 25 fps
         return [meet[0] + v[0] * d, meet[1] + v[1] * d + 0.15 * d * d, 0.9]
     return {"ball": [at(f) if 38 <= f <= 62 and seen(f) else None for f in range(N)], "racket": None}
 

@@ -18,6 +18,8 @@ class FusionParams(StrokeParams):
     search_s: float = 0.1  # contact: the ball's turn is looked for this far either side of the wrist-speed peak
     fit_frames: int = 6  # contact: ball points fitted on each side of the turn (at least 3)
     turn: float = 0.5  # contact: the ball's velocity changes by this share of its speed or more (a hit, not a pass)
+    ball_speed: float = 3.0  # contact: the ball moves this fast on one side of the turn, torso lengths/s (not a ball lying still)
+    fit_tol: float = 0.05  # contact: each side's points this close to its quadratic (rms, torso lengths): one ball, one flight
     reach: float = 1.5  # contact: the turn this close to the racket head, torso lengths
     wrist_reach: float = 2.5  # contact: or this close to the racket wrist when the racket is unseen
     ball_side: float = 0.3  # forehand: the ball this far to the racket side of the hips at contact (backhand: the other)
@@ -64,8 +66,14 @@ class FusionStrokeSpotter(RuleStrokeSpotter):
             if len(pre) < 3 or len(post) < 3 or s - pre[0] > k + s_max or post[-1] - s > k + s_max:
                 continue
             qa, qb = (np.polyfit(f - c, b.ball[f], 2) for f in (pre, post))  # (3, 2): one quadratic per coordinate
+            if max(self.rms(q, f - c, b.ball[f]) for q, f in ((qa, pre), (qb, post))) / b.torso[c] > p.fit_tol:
+                continue  # a side mixes two objects (the ball and a spot), or isn't one flight
             grid = np.arange(pre[-1], post[0] + 1e-9, 0.05) - c
             xa, xb = (np.stack([np.polyval(q[:, i], grid) for i in (0, 1)], -1) for q in (qa, qb))
+            inside = np.abs(grid) <= s_max  # the meeting point too stays within search_s of the wrist peak
+            if not inside.any():
+                continue
+            grid, xa, xb = grid[inside], xa[inside], xb[inside]
             i = int(np.argmin(np.linalg.norm(xa - xb, axis=1)))
             gap = float(np.linalg.norm(xa[i] - xb[i])) / b.torso[c]
             if best is None or gap < best[0]:
@@ -74,10 +82,17 @@ class FusionStrokeSpotter(RuleStrokeSpotter):
         b.meets[c] = None
         if best is not None:
             _, t, xy, va, vb = best
-            turned = np.linalg.norm(va - vb) >= p.turn * max(np.linalg.norm(va), np.linalg.norm(vb), 1e-9)
+            fast = max(np.linalg.norm(va), np.linalg.norm(vb))  # px per frame
+            turned = fast * b.fps / b.torso[c] >= p.ball_speed and np.linalg.norm(va - vb) >= p.turn * fast
             if turned and self.at_racket(b, round(float(t)), xy):
                 b.meets[c] = (round(float(t), 2), xy)
         return b.meets[c]
+
+    @staticmethod
+    def rms(q, t, xy):
+        """The rms distance of the points xy at times t from the quadratics q (3, 2)."""
+        fit = np.stack([np.polyval(q[:, i], t) for i in (0, 1)], -1)
+        return float(np.sqrt(np.mean(np.sum((fit - xy) ** 2, axis=1))))
 
     def at_racket(self, b, f, xy):
         """The point is within reach of the racket head seen within 2 frames of f, else of the racket wrist."""

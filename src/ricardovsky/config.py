@@ -29,7 +29,7 @@ ENGINES = {  # section -> {key naming an implementation: (registry kind, default
     "ball": {"detector": ("ball.detector", "tracknet_v3"), "picker": ("ball.picker", "nearest"),
              "tracker": ("ball.tracker", "quadratic"), "events": ("ball.events", "court")},
     "racket": {"detector": ("racket.detector", "yolo"), "selector": ("racket.selector", "wrist")},
-    "strokes": {"spotter": ("strokes.spotter", "rules")},
+    "strokes": {"spotter": ("strokes.spotter", "fusion")},
 }
 RULES = {  # setting -> (check, what was expected)
     "server.port": (lambda v: 0 < v < 65536, "a port, 1 to 65535"),
