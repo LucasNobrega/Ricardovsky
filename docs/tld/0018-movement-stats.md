@@ -1,6 +1,6 @@
 # TLD-0018: Movement stats (speed, distance, steps, split steps, stance at contact)
 
-**Status:** Approved · **Date:** 2026-12-19 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-19 · **PR:** #41
 
 ## Goal
 Issue #37. These are the first footwork measures (roadmap phase 8), built on the court track from [TLD-0017](0017-player-on-court.md) (phase 4). They need no 3D, because the feet are on the ground: per video, how far and how fast the near player moved, and where; per stroke, where they hit from, their stance, how they got there, and when their split step landed.
@@ -52,7 +52,7 @@ Read-only, with no migration and no file. Rollback is a revert.
 - [x] `movement.py`: ankles, speeds, video and stroke stats, tests.
 - [x] Endpoints, test.
 - [x] Court map: stats text, the stroke under the playhead.
-- [ ] Docs, senior review, PR.
+- [x] Docs, senior review, PR.
 
 ## Skills
 | Task | Skill(s) | Agent / branch |
