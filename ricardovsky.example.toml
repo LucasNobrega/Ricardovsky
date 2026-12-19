@@ -1,6 +1,9 @@
 # Settings (TLD-0008). Copy to ricardovsky.toml (gitignored) and keep only what you change; every value here
 # is the default. Each engine section ([pose], [court], [ball], [racket], [strokes]) names its algorithms
-# (TLD-0015) next to their parameters. Env vars override the file: RICARDOVSKY_<SECTION>_<KEY>, e.g. RICARDOVSKY_POSE_CONF=0.4.
+# (TLD-0015) next to their parameters. Every algorithm stays registered (TLD-0032): switch one by its name and the
+# others' parameters stay in the file, unused, for going back. A [<section>.<algorithm>] table holds one algorithm's
+# own values over the section's (see [racket.interp]). Env vars override the file: RICARDOVSKY_<SECTION>_<KEY>, e.g.
+# RICARDOVSKY_POSE_CONF=0.4, or RICARDOVSKY_RACKET_TRACKER=interp make eval-racket to compare without editing.
 # Read once at start: restart the app (make restart) and the worker after a change.
 
 [server]
@@ -87,6 +90,9 @@ stiff = 2.0                              # held: the stiffer fit that finds the 
 max_gap_s = 0.3                          # held, interp: fill only this close to a detection, seconds
 huber = 0.3                              # held: an angle this far from the fit counts less, radians
 reject = 0.7                             # held: a detection this far from the fit is wrong and replaced, radians
+
+[racket.interp]                          # interp's own values, over [racket]'s when tracker = "interp"
+max_gap_s = 0.3
 
 [strokes]
 spotter = "fusion"                       # registered: fusion (the rules plus the ball and racket, TLD-0016), rules (stage 1, TLD-0010)

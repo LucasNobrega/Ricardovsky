@@ -105,7 +105,7 @@ class StrokesStep(Step):
         progress(1.0)  # last chance to cancel: nothing is written yet
         name = f"Auto {time.strftime('%Y-%m-%d %H:%M:%S')}"  # ponytail: two runs in one second clash (UNIQUE, the job fails)
         with self.session() as s:  # the set and its strokes land together
-            s.strokes.add_auto_set(vid, name, asdict(self.spotter.params), pred)
+            s.strokes.add_auto_set(vid, name, {"spotter": self.spotter.name, **asdict(self.spotter.params)}, pred)
         return f"{len(pred)} stroke{'s' * (len(pred) != 1)} in {name}" + (f", {far} on the far half dropped" if far else "")
 
 
