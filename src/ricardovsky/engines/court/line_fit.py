@@ -18,8 +18,8 @@ from ricardovsky.registry import register
 @dataclass(frozen=True)
 class CourtParams:
     work_width: int = 1280  # frames are fitted at this width (4K is no more accurate for lines, only slower)
-    every_s: float = 0.5  # a keyframe this often (and the first frame after a cut): the court is followed from one to the next
-    move: float = 0.01  # the court moved (a new shot) when its points moved this share of the frame width (median)
+    every_s: float = 0.1  # a keyframe this often (and the first frame after a cut): the court is followed from one to the next
+    move: float = 0.005  # the court moved (a new shot) when its points moved this share of the frame width (median) from the shot's first keyframe
     cut: float = 0.5  # cut: Bhattacharyya distance between two consecutive frames' colour histograms above this
     bright: int = 150  # line pixel: at least this bright (0-255),
     contrast: int = 20  # and this much brighter than the pixels a line-width away on both sides
@@ -236,7 +236,7 @@ class CourtRefiner:
 
 class ShotTracker:
     """The video cut into shots, each a stretch where the camera holds still: a cut, or the court moving more than
-    `move` between two keyframes, starts a shot; a panning camera gives a shot per keyframe gap."""
+    `move` from the shot's first keyframe, starts a shot; a panning camera gives a shot each time it has moved that far."""
 
     def __init__(self, p, fit):
         self.p, self.fit = p, fit  # fit(gray, prev h) -> (h, score)
@@ -290,11 +290,13 @@ class ShotTracker:
 
     @staticmethod
     def groups(inside, tol):
+        # vs the group's first keyframe, not the previous one: a slow pan moves less than tol per keyframe, so
+        # chaining would hold one frozen court through the whole pan (worse the shorter every_s)
         def same(a, b):  # two keyframes show the same court (or both none)
             return (a is None) == (b is None) and (a is None or np.median(np.hypot(*(a - b).T)) < tol)
         groups = [[inside[0]]]
         for kf in inside[1:]:
-            if same(groups[-1][-1][1], kf[1]):
+            if same(groups[-1][0][1], kf[1]):
                 groups[-1].append(kf)
             else:
                 groups.append([kf])

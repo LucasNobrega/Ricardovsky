@@ -17,7 +17,7 @@ Find the tennis court in every camera shot of a video, draw it over the video so
 **Out:**
 - the full camera (net height, 3D): a later phase 4 ticket; this one fits the ground plane only (a homography);
 - using the court for strokes (near/far side, #18): the next ticket, measured with `make eval-strokes`;
-- a court for every single frame of a moving camera: keyframes every 0.5 s, so a pan becomes a run of short shots;
+- a court for every single frame of a moving camera: keyframes every 0.5 s (now 0.1 s, each compared with its shot's first), so a pan becomes a run of short shots;
 - court-level and side views with no line in sight: the shot gets no court, and the owner can place one.
 
 ## Design
