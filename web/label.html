@@ -57,6 +57,11 @@
           <label class="inline"><input type="checkbox" id="loop"> Loop selected stroke</label>
           <label class="inline"><input type="checkbox" id="overlay-on" checked> Overlay</label>
           <label class="inline"><input type="checkbox" id="skeleton-on" checked> Skeleton</label>
+          <label class="inline">Players
+            <select id="players-on" title="Whose skeleton to draw (the far player needs Court, then Body pose)">
+              <option value="both">Both</option><option value="near">Near</option><option value="far">Far</option>
+            </select>
+          </label>
           <label class="inline"><input type="checkbox" id="raw-on"> Raw points</label>
           <label class="inline"><input type="checkbox" id="court-on" checked> Court</label>
           <label class="inline"><input type="checkbox" id="ball-on" checked> Ball</label>
@@ -176,7 +181,7 @@
             <span class="step-state">
               <progress id="pose-progress" max="1" value="0" aria-label="Body pose progress" hidden></progress>
               <span id="pose-state"></span>
-              <button type="button" id="pose-run" title="Reads the court, when Court has run, to keep the far player out">Run</button>
+              <button type="button" id="pose-run" title="Reads the court, when Court has run, to tell the near player from the far one">Run</button>
               <button type="button" id="pose-cancel" hidden>Cancel</button>
             </span></li>
           <li><span class="n" aria-hidden="true">4</span><span class="step-name">Ball and racket</span>

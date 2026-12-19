@@ -92,7 +92,7 @@ flowchart LR
 | 4 · Court geometry | ✅ done | 1 | court per shot, camera, metres, near/far by court half, corrections, the court following the camera | [TLD-0014](tld/0014-court-geometry.md), [0017](tld/0017-player-on-court.md), [0019](tld/0019-near-player-by-court.md), [0021](tld/0021-court-follows-the-camera.md); left: #27, #22, #28 |
 | 5 · Ball + racket 2D | 🔨 in progress | 4 | ball track and bounces in metres ✅; racket keypoints (weights training) | [TLD-0011](tld/0011-ball-and-racket-tracking.md) |
 | 6 · Real footage | 🔜 next | 4 | own recordings as the test set, a capture guide, court-level and phone cameras, a shaky camera | #22, #28 |
-| 7 · Both players | 🔜 next | 1, 4 | the far player's pose; one identity per person across changeovers | #43 |
+| 7 · Both players | 🔨 in progress | 1, 4 | the far player's pose ✅, shown near / far / both; one identity per person across changeovers | [TLD-0022](tld/0022-both-players.md), #43 |
 | 8 · Movement v2 | 🔜 next | 4, 5 | split-step width, steps to the ball, reaction time, median speed, a view without the video | — |
 | 9 · Rallies + match stats | 🔜 planned | 3, 5, 7 | rallies and points from the ball's hits and bounces; serve %, in/out, placement, speeds, coverage | — |
 | 10 · Strokes v2: fusion | 🔜 planned | 5, 6, labels | precise contact and classes from pose + ball + racket; learning from corrections | #40, #19, TLD-0016 (draft, not merged) |
@@ -160,7 +160,7 @@ Exit: court, pose and ball found on most frames of the owner's own videos, with 
 
 ### 7 · Both players 🔜 next
 Today the pose step follows the near player only, and deliberately ignores the far half ([TLD-0019](tld/0019-near-player-by-court.md)). Opponent metrics and match stats need both.
-- the far player's skeleton as a second track, picked by the same court-half rule;
+- the far player's skeleton as a second track, picked by the same court-half rule, `[pose] players` to track one or both, the page's Players select to show near, far or both ✅ [TLD-0022](tld/0022-both-players.md);
 - one identity per person for the whole video, across changeovers (#43), from appearance (clothes colour) and the court half;
 - the player names the two people once ("me", "opponent") and the stats use those names.
 

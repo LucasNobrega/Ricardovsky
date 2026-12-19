@@ -33,7 +33,7 @@ python3 -m venv .venv
 make deploy                                      # the web app, then the worker as a systemd user service on this PC
 make worker-logs                                 # follow the worker's log
 make worker                                      # the worker in the foreground, for debugging (stop the service first)
-make pose VIDEO=data/match.mp4                   # -> data/poses/match.mp4.json (near player's keypoints)
+make pose VIDEO=data/match.mp4                   # -> data/poses/match.mp4.json (near player's keypoints; no DB, so no court: the far player comes from the Body pose job)
 make eval-strokes                                # stroke spotting (TLD-0010) vs your labels: a markdown report
 make train-racket                                # racket keypoints (TLD-0011): fine-tune on RacketVision tennis (GPU, up to 8 h)
 .venv/bin/python -m ricardovsky.worker pose match.mp4 -o out.json --render out.mp4   # same, plus a video with the skeleton burned in
