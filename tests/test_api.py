@@ -12,8 +12,8 @@ import numpy as np
 DATA = Path(tempfile.mkdtemp()) / "data"  # missing on purpose: startup must create it
 VIDEOS = DATA.parent / "videos"  # TLD-0020: the videos in their own folder, as on a big disk
 VIDEOS.mkdir()
-os.environ["RICARDOVSKY_DATA"] = str(DATA)
-os.environ["RICARDOVSKY_VIDEOS"] = str(VIDEOS)
+os.environ["RICARDOVSKY_PATHS_DATA"] = str(DATA)
+os.environ["RICARDOVSKY_PATHS_VIDEOS"] = str(VIDEOS)
 os.environ["RICARDOVSKY_CONFIG"] = str(DATA.parent / "none.toml")  # defaults, never the checkout's file
 
 from fastapi.testclient import TestClient

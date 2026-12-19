@@ -10,6 +10,8 @@ import tomllib
 from dataclasses import dataclass
 
 DEFAULTS = {
+    "server": {"port": 8000},  # the host port; the app is always bound to 127.0.0.1 (make reads it for compose)
+    "paths": {"data": "data", "videos": ""},  # relative to the checkout; videos "" = the data dir (TLD-0020)
     "upload": {"max_mb": 1024, "extensions": [".mp4", ".webm", ".mov"]},
     "ui": {"contact_show_s": 0.2, "playback_rates": [0.25, 0.5, 1],
            "layers": {"overlay": True, "skeleton": True, "raw_points": False, "court": True, "ball": True, "racket": True}, "skeleton_scale": 1.0},
@@ -30,6 +32,8 @@ ENGINES = {  # section -> {key naming an implementation: (registry kind, default
     "strokes": {"spotter": ("strokes.spotter", "rules")},
 }
 RULES = {  # setting -> (check, what was expected)
+    "server.port": (lambda v: 0 < v < 65536, "a port, 1 to 65535"),
+    "paths.data": (lambda v: v != "", "a folder"),
     "upload.max_mb": (lambda v: v > 0, "> 0"),
     "upload.extensions": (lambda v: v and all(isinstance(e, str) and e.startswith(".") for e in v),
                           'a non-empty list like [".mp4"]'),
@@ -118,6 +122,17 @@ def merge(cfg, sources, source, section, key, value):
 
 
 @dataclass(frozen=True)
+class Server:
+    port: int
+
+
+@dataclass(frozen=True)
+class Paths:
+    data: str
+    videos: str  # "" = the data dir
+
+
+@dataclass(frozen=True)
 class Upload:
     max_mb: int
     extensions: list
@@ -139,6 +154,8 @@ class Worker:
 @dataclass(frozen=True)
 class Settings:
     """The checked settings, one typed section each. The engine sections stay dicts (see ENGINES)."""
+    server: Server
+    paths: Paths
     upload: Upload
     ui: Ui
     worker: Worker
@@ -149,7 +166,7 @@ class Settings:
     @classmethod
     def read(cls, path=None, env=None):
         cfg = read(path, env)
-        return cls(Upload(**cfg["upload"]), Ui(**cfg["ui"]), Worker(**cfg["worker"]), cfg["pose"], cfg["sources"],
+        return cls(Server(**cfg["server"]), Paths(**cfg["paths"]), Upload(**cfg["upload"]), Ui(**cfg["ui"]), Worker(**cfg["worker"]), cfg["pose"], cfg["sources"],
                    {section: cfg[section] for section in ENGINES})
 
     def page(self):

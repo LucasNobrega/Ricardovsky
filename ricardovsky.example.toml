@@ -3,6 +3,13 @@
 # (TLD-0015) next to their parameters. Env vars override the file: RICARDOVSKY_<SECTION>_<KEY>, e.g. RICARDOVSKY_POSE_CONF=0.4.
 # Read once at start: restart the app (make restart) and the worker after a change.
 
+[server]
+port = 8000                              # the host port (make deploy); the app is always bound to 127.0.0.1
+
+[paths]                                  # relative to the checkout; read by make, the app and the worker (TLD-0020)
+data = "data"                            # the DB, pose and objects files, models
+videos = ""                              # the videos and uploads, e.g. "/home/me/movies/ricardovsky" on a big disk; "" = data
+
 [upload]
 max_mb = 1024                            # largest upload, MB
 extensions = [".mp4", ".webm", ".mov"]   # video files listed and accepted

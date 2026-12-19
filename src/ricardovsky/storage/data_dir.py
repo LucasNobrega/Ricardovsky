@@ -6,7 +6,7 @@ from pathlib import Path
 
 class DataDir:
     """data/: the DB, the pose and objects files, the models, the worker's heartbeat; and the videos folder (data/
-    itself unless RICARDOVSKY_VIDEOS names another, e.g. a big disk), where uploads land too."""
+    itself unless [paths] videos names another, e.g. a big disk), where uploads land too."""
 
     def __init__(self, root, videos=None):
         self.root = Path(root)  # /srv/data in the container

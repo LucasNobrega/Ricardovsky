@@ -2,7 +2,6 @@
 objects. The API, the worker and the CLI take what they need from App.get(); nothing else constructs them."""
 import dataclasses
 import functools
-import os
 
 from ricardovsky import config
 from ricardovsky.storage.data_dir import DataDir
@@ -82,4 +81,5 @@ class App:
     @classmethod
     @functools.cache
     def get(cls):
-        return cls(DataDir(os.environ.get("RICARDOVSKY_DATA", "data"), os.environ.get("RICARDOVSKY_VIDEOS")))
+        paths = config.load().paths  # [paths] in ricardovsky.toml (TLD-0020)
+        return cls(DataDir(paths.data, paths.videos or None))
