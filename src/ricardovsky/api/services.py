@@ -51,10 +51,14 @@ class VideoService(Service):
         return (fps, frames / fps, w, h) if fps > 0 and frames > 0 and w > 0 and h > 0 else None
 
     def library(self):
-        """Every video, the ones dropped into data/ since the last call added first."""
+        """Every video, the ones dropped into the videos folder since the last call added first. A missing folder (a
+        disk not mounted) adds none, and every video shows as missing."""
         with self.session() as s:
             known, exts = s.videos.filenames(), self.suffixes()
-            for f in sorted(self.app.data.root.iterdir()):
+            folder = self.app.data.videos
+            if not folder.is_dir():
+                log.warning("the videos folder %s is missing: is its disk mounted?", folder)
+            for f in sorted(folder.iterdir()) if folder.is_dir() else []:
                 if f.suffix.lower() in exts and f.name not in known and f.is_file():
                     self.add_new(s, f)
             return [self.view(v) for v in s.videos.all()]

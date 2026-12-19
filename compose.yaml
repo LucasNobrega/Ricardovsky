@@ -6,6 +6,9 @@ services:
     ports:
       - "127.0.0.1:${RICARDOVSKY_PORT:-8000}:8000"  # .env (TLD-0008); bound to localhost only
     volumes:
-      - ${RICARDOVSKY_DATA:-./data}:/srv/data  # videos + ricardovsky.db, survive rebuilds (TLD-0002)
+      - ${RICARDOVSKY_DATA:-./data}:/srv/data  # ricardovsky.db, poses, objects, models: survive rebuilds (TLD-0002)
+      - ${RICARDOVSKY_VIDEOS:-${RICARDOVSKY_DATA:-./data}}:/srv/videos  # the videos and uploads (TLD-0020)
       - ./ricardovsky.toml:/srv/ricardovsky.toml:ro  # settings (TLD-0008); make deploy creates it empty
+    environment:
+      RICARDOVSKY_VIDEOS: /srv/videos
     restart: unless-stopped

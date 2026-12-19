@@ -1,14 +1,16 @@
-"""The data/ directory: its root and layout, which the app and the worker must agree on (stdlib only)."""
+"""The data/ directory and the videos folder: their layout, which the app and the worker must agree on (stdlib only)."""
 import os
 import secrets
 from pathlib import Path
 
 
 class DataDir:
-    """data/: the videos at its root, the DB, the pose and objects files, the models, the worker's heartbeat."""
+    """data/: the DB, the pose and objects files, the models, the worker's heartbeat; and the videos folder (data/
+    itself unless RICARDOVSKY_VIDEOS names another, e.g. a big disk), where uploads land too."""
 
-    def __init__(self, root):
-        self.root = Path(root)  # videos + DB; /srv/data in the container
+    def __init__(self, root, videos=None):
+        self.root = Path(root)  # /srv/data in the container
+        self.videos = Path(videos) if videos else self.root  # /srv/videos in the container
         self.db = self.root / "ricardovsky.db"
         self.poses = self.root / "poses"
         self.objects = self.root / "objects"  # ball and racket per video (TLD-0011)
@@ -16,7 +18,7 @@ class DataDir:
         self.heartbeat = self.root / ".worker"  # touched by the worker every 2 s; the API reads its age (TLD-0007)
 
     def video_path(self, filename):
-        return self.root / filename
+        return self.videos / filename
 
     def pose_path(self, filename):
         """The pose file (contract v1) of a video in data/."""
@@ -32,12 +34,13 @@ class DataDir:
         return path if path.is_relative_to(folder.resolve()) else None
 
     def new_upload(self):
-        """A hidden upload file without a video suffix, so the library scan skips it."""
-        return self.root / f".upload-{secrets.token_hex(8)}.part"
+        """A hidden upload file without a video suffix, so the library scan skips it; in the videos folder, so it can
+        be linked into place (same file system)."""
+        return self.videos / f".upload-{secrets.token_hex(8)}.part"
 
     def remove_uploads(self):
         """The .upload-*.part a restart mid-upload left behind: up to 1 GB each, hidden."""
-        for p in self.root.glob(".upload-*.part"):
+        for p in self.videos.glob(".upload-*.part"):
             p.unlink(missing_ok=True)
 
     def remove_parts(self):

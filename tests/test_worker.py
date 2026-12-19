@@ -248,6 +248,8 @@ def test_service_unit():
         assert line in lines, (line, text)
     assert f"RICARDOVSKY_DATA={Path('data').resolve()}" in cli.unit("/c", "/c/py", "data")  # relative data dir made absolute
     assert "RICARDOVSKY_CONFIG" not in cli.unit("/c", "/c/py", "data")
+    assert 'Environment="RICARDOVSKY_VIDEOS=/srv/da%%ta"' in lines  # TLD-0020: the data dir unless set
+    assert 'Environment="RICARDOVSKY_VIDEOS=/mnt/hdd/v"' in cli.unit("/c", "/c/py", "data", videos="/mnt/hdd/v").splitlines()
 
 
 def test_single_worker():

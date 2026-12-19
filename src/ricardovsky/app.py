@@ -82,4 +82,4 @@ class App:
     @classmethod
     @functools.cache
     def get(cls):
-        return cls(DataDir(os.environ.get("RICARDOVSKY_DATA", "data")))
+        return cls(DataDir(os.environ.get("RICARDOVSKY_DATA", "data"), os.environ.get("RICARDOVSKY_VIDEOS")))

@@ -10,7 +10,10 @@ import cv2
 import numpy as np
 
 DATA = Path(tempfile.mkdtemp()) / "data"  # missing on purpose: startup must create it
+VIDEOS = DATA.parent / "videos"  # TLD-0020: the videos in their own folder, as on a big disk
+VIDEOS.mkdir()
 os.environ["RICARDOVSKY_DATA"] = str(DATA)
+os.environ["RICARDOVSKY_VIDEOS"] = str(VIDEOS)
 os.environ["RICARDOVSKY_CONFIG"] = str(DATA.parent / "none.toml")  # defaults, never the checkout's file
 
 from fastapi.testclient import TestClient
@@ -48,8 +51,8 @@ def test_api():
         assert c.get("/api/config").json() == {"ui": config.DEFAULTS["ui"], "upload": config.DEFAULTS["upload"]}
 
         # dropping a video in makes it appear with its metadata
-        make_clip(DATA / "test-clip.mp4")
-        (DATA / "notes.txt").write_text("not a video")
+        make_clip(VIDEOS / "test-clip.mp4")
+        (VIDEOS / "notes.txt").write_text("not a video")
         [v] = c.get("/api/videos").json()
         assert v["filename"] == "test-clip.mp4" and v["exists"] and v["stroke_count"] == 0 and v["best_set_id"] is None
         assert v["fps"] == 10 and v["duration_s"] == 2 and (v["width"], v["height"]) == (64, 48)
@@ -101,7 +104,7 @@ def test_api():
         assert c.delete(f"/api/strokes/{s0['id']}").status_code == 404
 
         # file: full, and Range -> 206 so the browser can seek
-        size = (DATA / "test-clip.mp4").stat().st_size
+        size = (VIDEOS / "test-clip.mp4").stat().st_size
         r = c.get(f"/api/videos/{vid}/file")
         assert r.status_code == 200 and len(r.content) == size
         r = c.get(f"/api/videos/{vid}/file", headers={"Range": "bytes=0-9"})
@@ -131,8 +134,14 @@ def test_api():
         check_court(c, vid)
         check_upload(c)
 
+        # the videos folder gone (its disk not mounted): the library still lists them, as missing (TLD-0020)
+        VIDEOS.rename(DATA.parent / "unmounted")
+        listed = c.get("/api/videos").json()
+        assert listed and not any(v["exists"] for v in listed), listed
+        (DATA.parent / "unmounted").rename(VIDEOS)
+
         # file gone from disk: row and labels stay, exists=false
-        (DATA / "test-clip.mp4").rename(DATA / "moved.bin")
+        (VIDEOS / "test-clip.mp4").rename(VIDEOS / "moved.bin")
         v = c.get("/api/videos").json()[0]
         assert not v["exists"] and v["stroke_count"] == 1
         assert c.get(f"/api/videos/{vid}/file").status_code == 404
@@ -347,7 +356,7 @@ def check_jobs(c, vid):
 
 def check_upload(c):
     def leftovers():
-        return sorted(p.name for p in DATA.glob(".upload-*"))
+        return sorted(p.name for p in VIDEOS.glob(".upload-*"))
 
     src = DATA.parent / "source.mp4"  # outside data/, so the scan doesn't pick it up
     make_clip(src)
@@ -356,7 +365,7 @@ def check_upload(c):
     assert r.status_code == 201, r.text
     v = r.json()
     assert v["filename"] == "uploaded.mp4" and v["exists"] and v["fps"] == 10 and v["duration_s"] == 2, v
-    assert (DATA / "uploaded.mp4").read_bytes() == clip and leftovers() == []
+    assert (VIDEOS / "uploaded.mp4").read_bytes() == clip and leftovers() == []
     assert "uploaded.mp4" in [x["filename"] for x in c.get("/api/videos").json()]
 
     r = c.put("/api/videos/upload/uploaded.mp4", content=clip)
@@ -365,17 +374,17 @@ def check_upload(c):
                 "a%00.mp4", "x" * 252 + ".mp4"):  # NUL and > 255 bytes were 500s
         r = c.put(f"/api/videos/upload/{bad}", content=clip)
         assert r.status_code == 422 and "plain file name" in r.json()["detail"], (bad, r.text)
-    assert not (DATA.parent / "escape.mp4").exists() and not (DATA / "sub").exists()
+    assert not (DATA.parent / "escape.mp4").exists() and not (VIDEOS / "sub").exists()
 
     # the file of a known row went missing ("Missing" on Home): uploading it again restores it, same row
     vid = v["id"]
-    (DATA / "uploaded.mp4").unlink()
+    (VIDEOS / "uploaded.mp4").unlink()
     r = c.put("/api/videos/upload/uploaded.mp4", content=clip)
     assert r.status_code == 201 and r.json()["id"] == vid and r.json()["exists"], r.text
 
     r = c.put("/api/videos/upload/notes.mp4", content=b"not a video")  # right suffix, unreadable: removed again
     assert r.status_code == 422 and "can't read" in r.json()["detail"], r.text
-    assert not (DATA / "notes.mp4").exists()
+    assert not (VIDEOS / "notes.mp4").exists()
 
     # over the limit -> 413 and nothing left behind, whether Content-Length says so or the stream does
     with settings(RICARDOVSKY_UPLOAD_MAX_MB="1"):
@@ -384,16 +393,16 @@ def check_upload(c):
         assert r.status_code == 413 and r.json()["detail"] == "the upload limit is 1 MB", r.text
         r = c.put("/api/videos/upload/big.mp4", content=iter([b"x" * mb, b"x"]))  # chunked, no length
         assert r.status_code == 413, r.text
-    assert not (DATA / "big.mp4").exists() and leftovers() == []
+    assert not (VIDEOS / "big.mp4").exists() and leftovers() == []
 
     # [upload] extensions: anything else is refused on upload and skipped by the scan
     with settings(RICARDOVSKY_UPLOAD_EXTENSIONS='[".webm"]'):
         r = c.put("/api/videos/upload/clip2.mp4", content=clip)
         assert r.status_code == 422 and r.json()["detail"].endswith("ending in .webm"), r.text
-        (DATA / "fresh.mp4").write_bytes(clip)
+        (VIDEOS / "fresh.mp4").write_bytes(clip)
         assert "fresh.mp4" not in [v["filename"] for v in c.get("/api/videos").json()]
     assert "fresh.mp4" in [v["filename"] for v in c.get("/api/videos").json()]
-    (DATA / "fresh.mp4").unlink()
+    (VIDEOS / "fresh.mp4").unlink()
     with db.connect() as con:
         con.execute("DELETE FROM videos WHERE filename = 'fresh.mp4'")
 

@@ -110,11 +110,13 @@ def predictions(spotter):
     return videos, missing
 
 
-def unit(checkout, python, data, config=None):
-    """The unit file: this checkout's worker in the host .venv, on the absolute data dir, restarted after a crash."""
+def unit(checkout, python, data, config=None, videos=None):
+    """The unit file: this checkout's worker in the host .venv, on the absolute data dir (and videos folder), restarted
+    after a crash."""
     def q(s):  # one quoted systemd word: "%" is a specifier, backslash and quote are escapes
         return '"' + str(s).replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"') + '"'
-    env = ["PYTHONUNBUFFERED=1", f"RICARDOVSKY_DATA={Path(data).resolve()}"] + ([f"RICARDOVSKY_CONFIG={Path(config).resolve()}"] if config else [])
+    env = ["PYTHONUNBUFFERED=1", f"RICARDOVSKY_DATA={Path(data).resolve()}", f"RICARDOVSKY_VIDEOS={Path(videos or data).resolve()}"] + \
+        ([f"RICARDOVSKY_CONFIG={Path(config).resolve()}"] if config else [])
     return "\n".join([
         "# Written by make deploy (python -m ricardovsky.worker service, TLD-0013); rewritten on every deploy.",
         "[Unit]", "Description=Ricardovsky worker",
@@ -131,7 +133,7 @@ def service(args=()):
     except ValueError as e:
         sys.exit(f"worker: {e}")
     path = Path.home() / ".config/systemd/user" / f"{SERVICE}.service"
-    text = unit(Path(__file__).parents[3], sys.executable, DATA.root, os.environ.get("RICARDOVSKY_CONFIG"))
+    text = unit(Path(__file__).parents[3], sys.executable, DATA.root, os.environ.get("RICARDOVSKY_CONFIG"), DATA.videos)
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.is_file() or path.read_text() != text:
         path.write_text(text)

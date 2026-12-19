@@ -89,10 +89,10 @@ The two environments exist because `ultralytics` pulls `opencv-python` and the a
 | `api/strokes.py` | `/api/videos/{id}/stroke-sets`, `/api/stroke-sets/{id}[/strokes]`, `/api/strokes/{id}`: the routes and their bodies, each one call to `StrokeService` |
 | `api/court.py` | `/api/videos/{id}/court`, `/api/videos/{id}/court-track`, `/api/stroke-sets/{id}/movement`, `/api/court-shots/{id}[/reset]`: the routes and their bodies, each one call to `CourtService` |
 | `api/jobs.py` | `/api/videos/{id}/jobs`, `/api/jobs/{id}/cancel`: the routes and their bodies, each one call to `JobService` |
-| `app.py` | the composition root (TLD-0015): `App.get()`, once per process, builds the `DataDir` from `RICARDOVSKY_DATA`, the `Database` on its `ricardovsky.db`, and gives the `Settings`; the API and the worker take them from it |
+| `app.py` | the composition root (TLD-0015): `App.get()`, once per process, builds the `DataDir` from `RICARDOVSKY_DATA` and `RICARDOVSKY_VIDEOS` (the videos folder, `data/` unless set, [TLD-0020](tld/0020-videos-folder.md)), the `Database` on its `ricardovsky.db`, and gives the `Settings`; the API and the worker take them from it |
 | `storage/database.py` | `Database(path)`: `connect()` (foreign keys on, WAL, 5 s busy timeout; or read-only), `session()` (one connection and transaction, yields the repositories; `IntegrityError` → `Invalid`), forward-only `migrate()` keyed by `PRAGMA user_version`; stdlib only |
 | `storage/repos.py` | all the SQL: `VideoRepo`, `StrokeRepo`, `CourtRepo`, `JobRepo` over one session's connection, rows as dicts with their JSON parsed, `NotFound` for a missing row |
-| `storage/data_dir.py` | `DataDir(root)`: the `data/` layout: `video_path()`, `pose_path()` (`poses/<filename>.json`), `objects_path()` (`objects/<filename>.json`), `models`, the heartbeat file, `inside()` (a DB name never leaves its folder), upload and half-written files; `write_atomic()` (`.part` + `os.replace`); stdlib only |
+| `storage/data_dir.py` | `DataDir(root, videos)`: the `data/` layout and the videos folder (`data/` itself unless `RICARDOVSKY_VIDEOS` names another, [TLD-0020](tld/0020-videos-folder.md)): `video_path()` and uploads in the videos folder, `pose_path()` (`poses/<filename>.json`), `objects_path()` (`objects/<filename>.json`), `models`, the heartbeat file, `inside()` (a DB name never leaves its folder), upload and half-written files; `write_atomic()` (`.part` + `os.replace`); stdlib only |
 | `config.py` | settings ([TLD-0008](tld/0008-application-configuration.md)): code defaults < `ricardovsky.toml` < `RICARDOVSKY_<SECTION>_<KEY>`, checked, read once per process (`load()` → typed `Settings`: `upload`, `ui`, `worker`, `pose`); `[pose]` passes through to the engine's `PoseParams`; stdlib only |
 | `storage/migrations/schema.sql`, `schema-2-jobs.sql` … `schema-6-objects.sql` | migration steps 1 (players, videos, strokes), 2 (jobs), 3 (stroke types for TLD-0010: the slices and `unknown`, a table rebuild), 4 (stroke sets for TLD-0012: each video's strokes move into a `Manual` set, `strokes` and `jobs` rebuilt) 5 (`court_shots` for TLD-0014, `jobs` rebuilt for the `court` step) and 6 (`jobs` rebuilt for the `objects` step, TLD-0011): tables, `CHECK` constraints, indexes |
 | `domain/court.py` | the court model: ITF dimensions in metres (origin at the centre of the net, y towards the far baseline), the 14 keypoints in their stored order, the 9 painted lines; stdlib only |
@@ -123,8 +123,8 @@ The two environments exist because `ultralytics` pulls `opencv-python` and the a
 | `tests/test_config.py` | settings: layering, every error message, the example file naming every key (stdlib) |
 | `tests/test_api.py` / `test_pose.py` / `test_worker.py` | API tests on a temporary `data/` / stitching, smoothing, JSON contract on synthetic tracks and the engines import rule / the worker's claim, recovery, cancel and atomic write with fake steps (no GPU). Run from the repo root: `python -m tests.<name>` |
 | `requirements-app.txt`, `requirements-engine.txt` | pins of the app image (`.venv-app`) / of the host `.venv` (plus torch cu126) |
-| `Dockerfile`, `compose.yaml`, `compose.dev.yaml`, `Makefile` | image, run config (port and data dir from `.env`, `ricardovsky.toml` mounted read-only), dev override, commands |
-| `ricardovsky.example.toml`, `.env.example` | every setting with its default / the two compose settings; the real files are gitignored |
+| `Dockerfile`, `compose.yaml`, `compose.dev.yaml`, `Makefile` | image, run config (port, data dir and videos folder from `.env`, the videos folder mounted at `/srv/videos`, `ricardovsky.toml` mounted read-only), dev override, commands |
+| `ricardovsky.example.toml`, `.env.example` | every setting with its default / the compose settings (port, data dir, videos folder); the real files are gitignored |
 | `.github/workflows/ci.yml` | CI on every PR, image publish on `main` |
 
 ## Pipeline
@@ -372,7 +372,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 
 - `data/` holds the videos and `ricardovsky.db`. It is **local only**: gitignored, excluded from the Docker build context, and bind-mounted into the container, so it survives rebuilds. The footage is copyrighted and is never committed, pushed, or baked into an image.
 - Pose files live in `data/poses/`, so they share its rules. Model weights (`*.pt`) and ad-hoc tracking outputs (`out*.json`, `*.mp4`) are gitignored too.
-- Settings live in `ricardovsky.toml` at the repo root (gitignored; bind-mounted read-only to `/srv/ricardovsky.toml`), the host port and data dir in `.env`. Both are optional: without them every default applies. A change needs a restart of the app and the worker; each pose file's `params` records the values that made it.
+- Settings live in `ricardovsky.toml` at the repo root (gitignored; bind-mounted read-only to `/srv/ricardovsky.toml`), the host port, data dir and videos folder in `.env`. Both are optional: without them every default applies. A change needs a restart of the app and the worker; each pose file's `params` records the values that made it.
 - The image contains `src/` (run from source, `PYTHONPATH=/srv/src`; nothing under `engines/` is imported) and `web/`. CI builds it from a clean checkout.
 
 ## Design decisions

@@ -1,9 +1,14 @@
-# .env (optional, see .env.example): RICARDOVSKY_PORT and RICARDOVSKY_DATA, shared with compose (TLD-0008)
+# .env (optional, see .env.example): RICARDOVSKY_PORT, RICARDOVSKY_DATA and RICARDOVSKY_VIDEOS, shared with compose
+# (TLD-0008, TLD-0020)
 -include .env
 ifdef RICARDOVSKY_DATA
 export RICARDOVSKY_DATA
 endif
+ifdef RICARDOVSKY_VIDEOS
+export RICARDOVSKY_VIDEOS
+endif
 DATA := $(or $(RICARDOVSKY_DATA),data)
+VIDEOS := $(or $(RICARDOVSKY_VIDEOS),$(DATA))
 URL := http://localhost:$(or $(RICARDOVSKY_PORT),8000)
 # Two envs: ultralytics pulls opencv-python, the app pins opencv-python-headless (both own cv2/)
 PY ?= .venv/bin/python
@@ -12,14 +17,14 @@ APP_PY ?= .venv-app/bin/python
 .PHONY: deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes train-racket
 
 deploy: ## build and start the web app, wait until healthy, then (re)start the worker service
-	mkdir -p $(DATA)  # else docker creates it as root and the app can't write the DB
+	mkdir -p $(DATA) $(VIDEOS)  # else docker creates them as root and the app can't write the DB or uploads
 	touch ricardovsky.toml  # likewise: docker would mount a directory in its place
 	docker compose up -d --build --wait
 	@curl -fsS $(URL)/api/health && echo "  -> $(URL)"
 	@$(MAKE) --no-print-directory worker-service
 
 dev: ## like deploy, but src/ and web/ are bind-mounted and uvicorn reloads on every edit
-	mkdir -p $(DATA)
+	mkdir -p $(DATA) $(VIDEOS)
 	touch ricardovsky.toml
 	docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait
 	@curl -fsS $(URL)/api/health && echo "  -> $(URL) (live reload)"
