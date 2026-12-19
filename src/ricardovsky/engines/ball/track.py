@@ -24,6 +24,8 @@ class TrackParams:
     margin_m: float = 1.0  # a bounce lands on the court or this close to its lines
     static_s: float = 1.0  # a candidate in the same place (within tol) for most of this long is a fixed spot, not the ball
     still_m: float = 0.5  # metres: where the frame has a court, "the same place" is this close on the court
+    static_share: float = 0.5  # a fixed spot: in the same place in this share of the frames static_s around it (a ball
+    # lying still is part of the detector's background, so it is seen only now and then: 60-80 % of the frames on IW)
 
 
 class Quadratic:
@@ -43,7 +45,7 @@ class Quadratic:
 
 @register("ball.picker", "nearest")
 class NearestPicker(CandidatePicker):
-    """Drop the fixed spots (a candidate with one in the same place in 80 % of the frames static_s around it: a ball in
+    """Drop the fixed spots (a candidate with one in the same place in static_share of the frames static_s around it: a ball in
     play moves), then follow the candidate nearest the last pick if a ball could get there, else take the biggest.
     The same place is on the court where the frame has one: a camera pan moves a ball lying on the court, or a mark on
     it, across the picture, not across the court. Elsewhere it is in the picture."""
@@ -81,13 +83,13 @@ class NearestPicker(CandidatePicker):
         return out
 
     def fixed(self, pts, f, xy, fps, ends):
-        """In the same place in 80 % of the other frames static_s around f, the window clipped to ends (the first and
+        """In the same place in static_share of the other frames static_s around f, the window clipped to ends (the first and
         last frame with candidates), so a spot is fixed at the start and end of the video too."""
         n = max(1, round(self.params.static_s * fps / 2))
         lo, hi = max(f - n, ends[0]), min(f + n, ends[1])
         near = sum(1 for g in range(lo, hi + 1)
                    if g != f and g in pts and len(pts[g]) and np.min(np.linalg.norm(pts[g] - xy, axis=1)) <= 1)
-        return near >= 0.8 * max(1, hi - lo)
+        return near >= self.params.static_share * max(1, hi - lo)
 
 
 @register("ball.tracker", "quadratic")

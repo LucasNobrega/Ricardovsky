@@ -70,13 +70,14 @@ def test_pick_skips_a_fixed_spot():
 
 
 def test_pick_skips_a_ball_lying_on_the_court_while_the_camera_pans():
-    """A pan slides a ball lying on the court across the picture (400 px/s), but on the court it stays put."""
+    """A pan slides a ball lying on the court across the picture (400 px/s), but on the court it stays put. It is seen
+    only now and then (the detector's background holds it)."""
     ball = throw(0, 40, (200, 300), (600, 200))  # shorter than static_s: the window is clipped to the video
     lying = {f: (1000.0 - 8 * f, 200.0, 0.9) for f in ball}  # the biggest blob
 
     def ground(frames, points):  # a toy court: 50 px a metre, the picture's origin panning 8 px a frame
         return (np.asarray(points, float) + np.c_[8 * np.asarray(frames), np.zeros(len(frames))]) / 50
-    cands = {f: [lying[f], (*xy, 0.8)] for f, xy in ball.items()}
+    cands = {f: [lying[f], (*xy, 0.8)] if f % 3 < 2 else [(*xy, 0.8)] for f, xy in ball.items()}  # seen 2 frames in 3
     assert not all(np.allclose(pick(cands, FPS, W, TrackParams())[f][:2], ball[f]) for f in ball)  # in the picture
     picked = NearestPicker(TrackParams()).pick(cands, FPS, W, ground)
     assert all(np.allclose(picked[f][:2], ball[f]) for f in ball), "followed the ball lying on the court"
