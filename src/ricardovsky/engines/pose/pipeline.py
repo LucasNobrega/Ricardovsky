@@ -1,4 +1,5 @@
-"""The pose run: track -> stitch (the near player, and the far one with the court) -> smooth -> contract. Video path in, contract v1 dict out; no DB, no data/ layout.
+"""The pose run: track -> stitch (the near player, and the far one with the court) -> smooth -> contract. Video path
+in, contract v1 dict out; no DB, no data/ layout.
 Its callers are the worker's pose step and the one-shot CLI (python -m ricardovsky.worker pose)."""
 import os
 import subprocess
