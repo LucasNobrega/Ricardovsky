@@ -130,6 +130,11 @@ def test_racket_held_through_a_missed_swing():
     out = HeldRacketTracker().track(wrong, smooth, "right", 25)
     assert out[20]["tracked"] and np.linalg.norm(np.array(out[20]["kp"])[0, :2] - truth[20, 0]) < 0.1 * 120
 
+    swapped = [(r[0], [[2 * smooth[f][10][0] - q[0], q[1], q[2]] for q in r[1]]) if r and f >= 45 else r
+               for f, r in enumerate(near)]  # from frame 45 the racket points the other way for good: kept as seen
+    out = HeldRacketTracker().track(swapped, smooth, "right", 25)
+    assert all(not o["tracked"] and o["kp"] == swapped[f][1] for f, o in enumerate(out[45:], 45))
+
     near, smooth, _ = held_swing(miss=range(20, 40))  # 0.8 s without the racket: longer than max_gap_s
     assert [o for o in HeldRacketTracker().track(near, smooth, "right", 25)[20:40]] == [None] * 20
 

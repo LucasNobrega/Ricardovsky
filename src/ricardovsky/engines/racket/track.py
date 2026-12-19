@@ -70,11 +70,13 @@ class HeldRacketTracker(Strategy):
                 delta[a:b] = self.fit(wrap(theta[a:b] - phi[a:b]), obs, fps, p.huber, p.reject)
                 log_l[a:b] = self.fit(np.log(np.where(obs, length[a:b], 1.0)), obs, fps, np.inf, np.inf)
                 gap[a:b] = self.between(obs, round(p.max_gap_s * fps))
-        out = []
+        off = seen & ~(np.abs(wrap(theta - phi - delta)) <= p.reject)  # NaN delta: off too
+        off &= ~self.long_runs(off, seen, round(p.max_gap_s * fps))  # detections off the fit for long: not held
+        out = []                                                       # by the racket hand (a handover), kept as seen
         for f in range(n):
-            if seen[f] and abs(wrap(theta[f] - phi[f] - delta[f])) <= p.reject:
+            if seen[f] and not off[f]:
                 out.append(self.out(near[f], False))
-            elif gap[f]:
+            elif gap[f] and np.isfinite(delta[f]):
                 out.append(self.filled(phi[f] + delta[f], np.exp(log_l[f]), wrist[f], shape, grip))
             else:
                 out.append(self.out(near[f], False) if near[f] and not seen[f] else None)
@@ -137,6 +139,19 @@ class HeldRacketTracker(Strategy):
             if i == 4:
                 w[r > reject] = 0.0  # the last round: a wrong detection counts for nothing
         return x
+
+    @staticmethod
+    def long_runs(off, seen, k):
+        """True on the off detections of a run of k or more in a row (counting only the frames with a detection)."""
+        out, run = np.zeros(len(off), bool), []
+        for f in [*np.flatnonzero(seen), None]:
+            if f is not None and off[f]:
+                run.append(f)
+                continue
+            if len(run) >= k:
+                out[run] = True
+            run = []
+        return out
 
     @staticmethod
     def between(seen, k):
