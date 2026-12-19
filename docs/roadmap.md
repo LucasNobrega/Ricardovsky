@@ -185,6 +185,7 @@ Points from the ball's events: a serve starts a point; it ends when the ball bou
 Pose, ball and racket together (TLD-0016 draft, #40): contact is where the ball turns near the racket head, interpolated between frames. The class comes from the racket's and the ball's side and the swing path, with a learned model kept only if it beats the rules on held-out videos. Every correction the player makes is recorded and used to re-fit and retrain (#19).
 
 ### 11 · Swing metrics 2D 🔜
+Designed as motion, not frames: the racket tracked as a body held in the hand ([TLD-0028](tld/0028-racket-tracking.md)), and the player as a chain of segments whose angles, angular velocities and sequencing define each stroke's phases and measures ([TLD-0029](tld/0029-motion-model.md)).
 From the racket keypoints over each stroke: racket drop below the ball before the swing, the swing path (low to high), position at the end of the swing, wrist angle (forearm against the racket shaft), and contact distance to the body (rough in 2D). Racket head speed in m/s uses the racket's known length (about 0.69 m) as the scale, so it needs no 3D.
 
 ### 12 · Sessions: several videos of one scene 🔜
