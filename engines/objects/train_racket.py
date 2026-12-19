@@ -1,8 +1,11 @@
 """Racket keypoints (TLD-0011): fine-tune YOLO26-pose on RacketVision's tennis rackets (Dong et al., AAAI 2026;
 dataset MIT). RacketVision ships videos and COCO labels, not frames: prepare() decodes the labelled frames to a YOLO
-pose dataset, train() fine-tunes, pck() scores a model on the test split. ultralytics, OpenCV, numpy."""
+pose dataset, train() fine-tunes, pck() scores a model on the test split; fetch() downloads what is missing.
+ultralytics, OpenCV, numpy."""
 import json
 import random
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
@@ -12,6 +15,31 @@ KEYPOINTS = ("top", "bottom", "handle", "left", "right")  # RacketVision's order
 FLIP = [0, 1, 2, 4, 3]  # a mirrored image swaps the head's left and right
 RACKET = 2  # RacketVision's category id for tennis_racket
 WIDTH = 1280  # frames are stored at 1280 px wide: our videos are 720p, and 1080p frames would double the disk
+
+
+DATASET = ("https://huggingface.co/datasets/linfeng302/RacketVision/resolve/"
+           "85157ca21faa2abca96d837dd2b963738029bcc8/tennis/")  # pinned revision
+
+
+def fetch(rv):
+    """RacketVision's tennis labels and the train and test clips into rv (tennis/), skipping what is there (~1.8 GB)."""
+    rv = Path(rv)
+    info = ["info/train.json", "info/test.json", "info/train_coco.json", "info/test_coco.json"]
+    for rel in info:
+        get(rv, rel)
+    clips = [c for split in ("train", "test") for c in json.loads((rv / "info" / f"{split}.json").read_text())]
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda c: get(rv, f"videos/{c[0]}_{c[1]}.mp4"), clips))
+
+
+def get(rv, rel):
+    path = rv / rel
+    if path.is_file() and path.stat().st_size:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".part")
+    urllib.request.urlretrieve(DATASET + rel, part)
+    part.replace(path)
 
 
 def prepare(rv, out, val_share=0.1, seed=0):

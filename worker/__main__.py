@@ -400,6 +400,7 @@ def train_racket(args):
 
     ds = files.DATA / "datasets" / "racket-yolo"
     if not (ds / "data.yaml").is_file():
+        t.fetch(a.rv)
         print("frames:", t.prepare(a.rv, ds), flush=True)
     best = t.train(ds / "data.yaml", epochs=a.epochs, hours=a.hours, project=str(files.DATA / "models" / "racket-runs"))
     score, per, recall, n = t.pck(best, ds)

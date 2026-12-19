@@ -79,6 +79,8 @@ flowchart LR
 **Racket (`engines/objects/racket.py`).**
 - **Model:** YOLO26-pose (the ultralytics package we already pin), fine-tuned on the RacketVision tennis split (box + 5 keypoints).
 - **Training:** one-off, on the GTX 1060, via `make train-racket`: script and settings in the repo, weights and dataset in `data/` (local, never in git). The run is recorded (dataset version, epochs, metrics) in `params`.
+  - As built: RacketVision ships videos and COCO labels, not frames, so `prepare()` decodes the 5278 + 687 train/validation frames that carry a racket label (10 % of the train clips held out) and the 777 test frames, at 1280 px wide (1.3 GB). Frames labelled for the ball only are left out: their rackets are there but unlabelled, so as "no racket" images they would teach the model to miss them.
+  - YOLO26s-pose at 960 px, batch 8, flip pairs left/right; capped at 8 h on the GTX 1060 (~20 min an epoch, so ~24 epochs). The worker stops for it: training needs the whole 6 GB.
 - **Near racket:** per frame, the racket whose handle is nearest the near player's racket-hand wrist (pose file, `players.hand`), within one forearm length; else none.
 
 **Objects file, contract v1** (`data/objects/<filename>.json`, written atomically like the pose file):
@@ -148,7 +150,7 @@ Additive: an engine, a file, a step and two layers. Migration 6 rebuilds `jobs` 
 
 - [x] **Spike:** licences, weights, speed, F1 → pick the ball model; RacketVision licence and size.
 - [x] **PR 1, ball:** `engines/objects/ball.py`, the `objects` step, migration 6, `/objects`, Ball layer, tests.
-- [ ] **PR 2, racket:** `make train-racket`, `engines/objects/racket.py`, the file's `racket`, Racket layer, tests.
+- [x] **PR 2, racket:** `make train-racket`, `engines/objects/racket.py`, the file's `racket`, Racket layer, tests.
 
 ## Skills
 
