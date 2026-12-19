@@ -1,6 +1,6 @@
 # TLD-0017: The player on the court (feet in metres, near/far, court map)
 
-**Status:** Approved · **Date:** 2026-12-19 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-19 · **PR:** #38
 
 ## Goal
 Roadmap phase 4 (court geometry), its last items: every frame of the near player in court metres, and near/far as a court fact rather than box size. It's issue #36, and the first half of #18. It also gives the movement stats (#37) their input.
@@ -42,7 +42,7 @@ court_shots (DB) ───┘        │
 - [x] `tests/test_court.py`: the feet of a synthetic court project back to known metres within 1 cm; a frame without a court or ankles is `None`; `near_only` drops a far-half contact and keeps a near one and one without a court.
 - [x] `tests/test_api.py`: `court-track` returns 404 without a pose file, then the track for the test clip.
 - [x] The strokes step's message and the eval report say how many far-half strokes were dropped.
-- [ ] A browser check of the Labelling page, once. Docs: `docs/architecture.md`, roadmap. CI is green.
+- [x] A browser check of the Labelling page, once. Docs: `docs/architecture.md`, roadmap. CI is green.
 
 ## Rollout and rollback
 There is no migration and no new file. Rollback is a revert. Old stroke sets are untouched; only new runs drop far-half strokes.
@@ -52,7 +52,7 @@ There is no migration and no new file. Rollback is a revert. Old stroke sets are
 - [x] `near_only` in the strokes step and `eval-strokes`.
 - [x] `court-track` endpoint, test.
 - [x] Court map panel.
-- [ ] Docs, senior review, PR.
+- [x] Docs, senior review, PR.
 
 ## Skills
 | Task | Skill(s) | Agent / branch |
