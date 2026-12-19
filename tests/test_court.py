@@ -6,7 +6,12 @@ import cv2
 import numpy as np
 
 from ricardovsky.domain import court
-from ricardovsky.engines.court.line_fit import CourtParams, LineFitCourtDetector
+from ricardovsky.engines.court.line_fit import (
+    CourtFit,
+    CourtParams,
+    LineFitCourtDetector,
+    LineMask,
+)
 
 
 def fit(gray, metres, lines, params):
@@ -47,6 +52,21 @@ def test_fit_finds_the_court():
     assert h is not None and score > 0.8, score
     err = np.abs(project(h, court.METRES) - project(TRUTH, court.METRES)).max()
     assert err < 3, err  # every keypoint within 3 px
+
+
+def test_crowd_blobs_do_not_hide_the_court():
+    """#28: rows of seats above the court, short bright dashes in lines, make long false Hough lines that crowd out
+    the court's. Lines come from the long blobs first, so the court still fits (without it: a wrong court, 0.85)."""
+    img = frame()
+    for y in range(66, 176, 8):  # rows of seats: dashes in a line, gaps shorter than Hough's maxLineGap
+        for x in range(0, W, 14):
+            cv2.line(img, (x, y + x // 60), (x + 8, y + (x + 8) // 60), (235, 235, 235), 2)
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    fitter = CourtFit(CourtParams(), np.array(court.METRES, float), court.LINES)
+    mask = LineMask(CourtParams())(gray)
+    assert (fitter.long_blobs(mask)[62:190] > 0).sum() < 0.1 * (mask[62:190] > 0).sum()  # the seats are gone
+    h, score = fitter(gray)
+    assert h is not None and np.abs(project(h, court.METRES) - project(TRUTH, court.METRES)).max() < 3, score
 
 
 def test_no_court():
@@ -216,6 +236,7 @@ if __name__ == "__main__":
     test_slow_pan_starts_shots()
     test_follow_glides_across_a_pan()
     test_fit_finds_the_court()
+    test_crowd_blobs_do_not_hide_the_court()
     test_no_court()
     test_run_cuts_and_shots()
     print("ok")
