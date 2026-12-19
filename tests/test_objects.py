@@ -134,6 +134,20 @@ def test_racket_held_through_a_missed_swing():
     assert [o for o in HeldRacketTracker().track(near, smooth, "right", 25)[20:40]] == [None] * 20
 
 
+def test_objects_step_tracks_the_racket():
+    """The Ball and racket step's racket pass: every detection per frame, the selector's choice, then the tracker."""
+    from types import SimpleNamespace
+
+    from ricardovsky.engines.racket.track import HeldRacketTracker
+    from ricardovsky.worker.steps import ObjectsStep
+
+    near, smooth, _ = held_swing()
+    detector = SimpleNamespace(detect=lambda video, weights, progress=None, total=None: [[r] if r else [] for r in near])
+    step = SimpleNamespace(racket={"detector": detector, "selector": WristSelector(), "tracker": HeldRacketTracker()})
+    out = ObjectsStep.rackets(step, "v.mp4", "w.pt", smooth, "right", {"frames": 60, "fps": 25}, [], lambda x: None)
+    assert len(out) == 60 and [o["tracked"] for o in out[28:33]] == [False, True, True, True, False]
+
+
 def test_never_across_a_cut():
     dets = throw(0, 30, (200, 300), (600, 0), g=0)
     del dets[15]
@@ -206,6 +220,7 @@ if __name__ == "__main__":
     test_flight_outlier_gap_bounce()
     test_pick_skips_a_fixed_spot()
     test_racket_held_through_a_missed_swing()
+    test_objects_step_tracks_the_racket()
     test_pick_skips_a_ball_lying_on_the_court_while_the_camera_pans()
     test_play_is_the_rallies()
     test_never_across_a_cut()

@@ -77,9 +77,15 @@ play_after_s = 1.0                       # kept after its last ball, seconds
 [racket]
 detector = "yolo"                        # registered: yolo (make train-racket's fine-tuned YOLO26-pose)
 selector = "wrist"                       # registered: wrist (the racket at the racket-hand wrist)
+tracker = "held"                         # registered: held (the racket held in the hand, filled between detections, TLD-0028), none
 imgsz = 960                              # the image size it runs at
 conf = 0.25                              # the lowest box confidence kept
 reach = 1.0                              # forearms from the wrist to the handle, at most
+kp_conf = 0.3                            # held: a racket point below this confidence is unseen
+smooth = 2.0                             # held: how smooth the racket's angle and length are (at 25 fps; higher: smoother)
+max_gap_s = 0.3                          # held: fill only this close to a detection, seconds
+huber = 0.3                              # held: an angle this far from the fit counts less, radians
+reject = 0.7                             # held: a detection this far from the fit is wrong and replaced, radians
 
 [strokes]
 spotter = "fusion"                       # registered: fusion (the rules plus the ball and racket, TLD-0016), rules (stage 1, TLD-0010)

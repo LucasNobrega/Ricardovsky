@@ -94,7 +94,8 @@ export class BallLayer extends Layer {
 
 // the near racket: the head as an ellipse, its long axis top to bottom (keypoints 0, 1) and its width left to right
 // (3, 4), and the shaft to the handle (2); a dark stroke under the coloured one, like the skeleton, so it holds on
-// any court; low-confidence points fade. Loaded with the ball (BallLayer.load).
+// any court; low-confidence points fade; a racket the tracker filled between detections (TLD-0028) is dashed.
+// Loaded with the ball (BallLayer.load).
 export class RacketLayer extends Layer {
   constructor(file) {
     super("objects");
@@ -107,12 +108,14 @@ export class RacketLayer extends Layer {
     const g = this.g, k = this.canvas.width / obj.width, r = this.file.radius(this.canvas);
     const pts = racket.kp.map(([x, y, conf]) => [x * k, y * k, conf]);
     const lw = Math.max(2 * devicePixelRatio, r / 2);
+    g.setLineDash(racket.tracked ? [3 * lw, 2 * lw] : []); // not colour alone: filled, not seen
     for (const [colour, width] of [["--outline", lw + 2 * devicePixelRatio], ["--racket", lw]]) {
       this.frame(g, pts);
       g.strokeStyle = token(colour);
       g.lineWidth = width;
       g.stroke();
     }
+    g.setLineDash([]);
     for (const [x, y, conf] of pts) {
       g.globalAlpha = conf < 0.5 ? 0.4 : 1;
       g.beginPath();

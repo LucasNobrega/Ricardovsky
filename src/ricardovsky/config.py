@@ -28,7 +28,8 @@ ENGINES = {  # section -> {key naming an implementation: (registry kind, default
     "court": {"detector": ("court.detector", "line_fit")},
     "ball": {"detector": ("ball.detector", "tracknet_v3"), "picker": ("ball.picker", "nearest"),
              "tracker": ("ball.tracker", "quadratic"), "events": ("ball.events", "court")},
-    "racket": {"detector": ("racket.detector", "yolo"), "selector": ("racket.selector", "wrist")},
+    "racket": {"detector": ("racket.detector", "yolo"), "selector": ("racket.selector", "wrist"),
+               "tracker": ("racket.tracker", "held")},
     "strokes": {"spotter": ("strokes.spotter", "fusion")},
 }
 RULES = {  # setting -> (check, what was expected)

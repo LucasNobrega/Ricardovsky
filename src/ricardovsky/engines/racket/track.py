@@ -19,7 +19,7 @@ ARM = {"right": (8, 10), "left": (7, 9)}  # COCO elbow, wrist
 
 @dataclass(frozen=True)
 class HeldParams:
-    conf: float = 0.3  # a detected keypoint below this confidence is unseen
+    kp_conf: float = 0.3  # a detected keypoint below this confidence is unseen
     smooth: float = 2.0  # the weight of the angle's and length's second difference (at 25 fps; higher: smoother)
     max_gap_s: float = 0.3  # a frame is filled only this close to a detection
     huber: float = 0.3  # radians: an angle further than this from the fit counts less
@@ -44,8 +44,10 @@ class HeldRacketTracker(Strategy):
 
     def track(self, near, smooth, hand, fps, cuts=()):
         """near: per frame (box [cx, cy, w, h], kp [[x, y, conf] x 5]) or None, the selector's choice; smooth: the pose
-        file's smooth keypoints per frame; hand: "right" or "left"; cuts: frames where a shot or the pose's id changes."""
+        file's smooth keypoints per frame; hand: "right", "left" or None (then the wrist that holds the detected
+        handles); cuts: frames where a shot or the pose's id changes."""
         p, n = self.params, len(near)
+        hand = hand or self.hand_of(near, smooth)
         elbow, wrist = (np.array([f[j] if f and j < len(f) and f[j] else (np.nan, np.nan) for f in smooth[:n]]
                                  + [(np.nan, np.nan)] * (n - len(smooth)), float) for j in ARM[hand])
         phi = np.arctan2(*(wrist - elbow).T[::-1])  # the forearm's angle on the picture, NaN where unseen
@@ -53,7 +55,7 @@ class HeldRacketTracker(Strategy):
         for f, r in enumerate(near):
             if r:
                 kp[f] = r[1]
-        seen = (kp[:, [HANDLE, TOP], 2] >= p.conf).all(axis=1) & np.isfinite(phi)
+        seen = (kp[:, [HANDLE, TOP], 2] >= p.kp_conf).all(axis=1) & np.isfinite(phi)
         shaft = kp[:, TOP, :2] - kp[:, HANDLE, :2]
         theta = np.arctan2(shaft[:, 1], shaft[:, 0])
         length = np.linalg.norm(shaft, axis=1)
@@ -84,11 +86,21 @@ class HeldRacketTracker(Strategy):
         shaft (the head's width changing) is drawn at its median width."""
         r_inv = np.transpose(rot(theta[seen]), (0, 2, 1))
         local = np.einsum("nij,nkj->nki", r_inv, kp[seen, :, :2] - kp[seen, HANDLE, None, :2]) / length[seen, None, None]
-        ok = kp[seen, :, 2] >= self.params.conf
+        ok = kp[seen, :, 2] >= self.params.kp_conf
         shape = np.array([np.median(local[ok[:, k], k], axis=0) if ok[:, k].any() else (np.nan, np.nan) for k in range(5)])
         shape[[LEFT, RIGHT], 1] = np.sign(shape[[LEFT, RIGHT], 1]) * np.abs(shape[[LEFT, RIGHT], 1]).mean()  # symmetric
         g = np.einsum("nij,nj->ni", r_inv, kp[seen, HANDLE, :2] - wrist[seen]) / length[seen, None]
         return shape, np.median(g[np.isfinite(g).all(axis=1)], axis=0) if np.isfinite(g).any() else np.zeros(2)
+
+    @staticmethod
+    def hand_of(near, smooth):
+        """The hand whose wrist the near racket's handle is nearest more often."""
+        votes = {"right": 0, "left": 0}
+        for r, j in zip(near, smooth):
+            if r and j and j[ARM["right"][1]] and j[ARM["left"][1]]:
+                d = {h: np.hypot(*np.subtract(r[1][HANDLE][:2], j[ARM[h][1]])) for h in votes}
+                votes[min(d, key=d.get)] += 1
+        return max(votes, key=votes.get)
 
     @staticmethod
     def stretches(ok, cuts):
@@ -153,3 +165,18 @@ class HeldRacketTracker(Strategy):
     @staticmethod
     def out(r, tracked):
         return None if r is None else {"box": r[0], "kp": r[1], "tracked": tracked}
+
+
+@dataclass(frozen=True)
+class NoParams:
+    pass
+
+
+@register("racket.tracker", "none")
+class NoRacketTracker(Strategy):
+    """The selector's choice per frame, nothing filled (before TLD-0028)."""
+
+    Params = NoParams
+
+    def track(self, near, smooth, hand, fps, cuts=()):
+        return [HeldRacketTracker.out(r, False) for r in near]

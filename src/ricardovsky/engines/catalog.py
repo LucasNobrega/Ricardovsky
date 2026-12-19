@@ -3,7 +3,8 @@ a model runs, so the app (without them) can build an engine too: the camera chec
 from ricardovsky.engines.ball import track, tracknet
 from ricardovsky.engines.court import line_fit
 from ricardovsky.engines.pose import smooth, stitch, yolo
+from ricardovsky.engines.racket import track as racket_track
 from ricardovsky.engines.racket import yolo as racket_yolo
 from ricardovsky.engines.strokes import fusion, rules
 
-__all__ = ["fusion", "line_fit", "racket_yolo", "rules", "smooth", "stitch", "track", "tracknet", "yolo"]
+__all__ = ["fusion", "line_fit", "racket_track", "racket_yolo", "rules", "smooth", "stitch", "track", "tracknet", "yolo"]
