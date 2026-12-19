@@ -1,6 +1,6 @@
 # TLD-0024: Trim dead time (#52)
 
-**Status:** Approved · **Date:** 2026-12-19 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-19 · **PR:** #60
 
 ## Goal
 A practice or a match is mostly walking, picking up balls and resting. Find the rallies and let the page play only those. This is roadmap **phase 6** (real footage), and the first piece of auto-edit.
