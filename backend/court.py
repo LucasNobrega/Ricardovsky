@@ -12,7 +12,8 @@ from backend.videos import get_video
 from shared import court, db
 
 N = len(court.POINTS)
-SHOT_SQL = "SELECT id, start_frame, end_frame, auto, keypoints, pinned, score, edited FROM court_shots"
+SHOT_SQL = """SELECT s.id, s.start_frame, s.end_frame, s.auto, s.keypoints, s.pinned, s.score, s.edited, v.width, v.height
+    FROM court_shots s JOIN videos v ON v.id = s.video_id"""
 PIN_WEIGHT = 100  # fewer than 4 pinned points: each counts as this many of the others (lands within ~1 px of the drop)
 router = APIRouter()
 
@@ -25,11 +26,65 @@ class ShotEdit(BaseModel):
 
 
 def as_shot(row):
-    return {**dict(row), **{k: row[k] and json.loads(row[k]) for k in ("auto", "keypoints", "pinned")}, "edited": bool(row["edited"])}
+    shot = {**dict(row), **{k: row[k] and json.loads(row[k]) for k in ("auto", "keypoints", "pinned")}, "edited": bool(row["edited"])}
+    width, height = shot.pop("width"), shot.pop("height")
+    return {**shot, "net": net(shot["keypoints"], width, height)}
+
+
+def camera(h, width, height):
+    """The 3x4 camera of a court homography h (metres -> pixels), or None when it has none. Square pixels and the
+    principal point at the image centre leave the focal length the only unknown: the court's x and y axes must come
+    out of the camera at right angles and with the same length (Zhang), solved together by least squares."""
+    k0 = np.array([[1, 0, width / 2], [0, 1, height / 2], [0, 0, 1]])
+    c = np.linalg.solve(k0, h)  # centred pixels
+    a, b = c[:, 0], c[:, 1]
+    lhs = np.array([a[0] * b[0] + a[1] * b[1], a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2])
+    rhs = -np.array([a[2] * b[2], a[2] ** 2 - b[2] ** 2])
+    w = lhs @ rhs / (lhs @ lhs)  # 1 / f²
+    if not w > 0 or not 0.2 * width < w ** -0.5 < 20 * width:
+        return None
+    f = w ** -0.5
+    k = np.array([[f, 0, width / 2], [0, f, height / 2], [0, 0, 1]])
+    r = np.linalg.solve(k, h)
+    if r[2, 2] == 0:  # the camera on the court's plane
+        return None
+    r /= (np.linalg.norm(r[:, 0]) + np.linalg.norm(r[:, 1])) / 2 * np.sign(r[2, 2])  # unit axes; the court in front
+    u, _, vt = np.linalg.svd(np.column_stack([r[:, 0], r[:, 1], np.cross(r[:, 0], r[:, 1])]))
+    rot = u @ vt  # the nearest rotation
+    p = k @ np.column_stack([rot, r[:, 2]])
+    up, ground = p @ [0, 0, 1, 1], p @ [0, 0, 0, 1]
+    if up[1] / up[2] > ground[1] / ground[2]:  # z must point up the image: flip the court's normal
+        p[:, 2] *= -1
+    return p
+
+
+def net(keypoints, width, height):
+    """What the Court layer draws at the net, in source pixels: the division under it (the ground line across the
+    doubles court, through the homography) and, through the camera, the net's ends ("posts") and its sagging tape.
+    None without a court."""
+    if keypoints is None:
+        return None
+    h, _ = cv2.findHomography(np.array(court.METRES, float), np.array(keypoints, float), 0)
+    if h is None:
+        return None
+    x = court.NET_END_X
+    ground = cv2.perspectiveTransform(np.array([[(-x, 0), (x, 0)]], float), h)[0].round(1).tolist()
+    p = camera(h, width, height)
+    if p is None:
+        return {"ground": ground, "posts": None, "tape": None}
+
+    def project(pts):
+        q = np.column_stack([pts, np.ones(len(pts))]) @ p.T
+        return (q[:, :2] / q[:, 2:]).round(1).tolist()
+    xs = np.linspace(-x, x, 9)
+    sag = court.NET_CENTRE_H + (court.NET_POST_H - court.NET_CENTRE_H) * (xs / x) ** 2  # ponytail: a parabola, not the catenary
+    tape = project(np.column_stack([xs, np.zeros(9), sag]))
+    posts = [project(np.array([[sx, 0, 0], [sx, 0, court.NET_POST_H]])) for sx in (-x, x)]
+    return {"ground": ground, "posts": posts, "tape": tape}
 
 
 def get_shot(con, sid):
-    row = con.execute(SHOT_SQL + " WHERE id = ?", (sid,)).fetchone()
+    row = con.execute(SHOT_SQL + " WHERE s.id = ?", (sid,)).fetchone()
     if row is None:
         raise HTTPException(404, f"court shot {sid} not found")
     return as_shot(row)
@@ -60,7 +115,7 @@ def video_court(vid: int):
     """The court model (point names, lines) and the video's shots in frame order; no shots until the court step ran."""
     with db.session() as con:
         get_video(con, vid)
-        shots = [as_shot(r) for r in con.execute(SHOT_SQL + " WHERE video_id = ? ORDER BY start_frame", (vid,))]
+        shots = [as_shot(r) for r in con.execute(SHOT_SQL + " WHERE s.video_id = ? ORDER BY s.start_frame", (vid,))]
     return {"points": [name for name, _, _ in court.POINTS], "lines": court.LINES, "shots": shots}
 
 

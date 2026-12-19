@@ -67,6 +67,7 @@ export function drawCourt(f = shownFrame) {
     }
     g.stroke();
   }
+  if (s.net && !drag) drawNet(g, s.net, k, lw); // while dragging, the net waits for the server's re-fit
   // points: filled where the owner placed them, hollow where the fit put them (not colour alone)
   const r = (editing ? 3 : 1.5) * lw;
   g.lineWidth = devicePixelRatio;
@@ -79,6 +80,27 @@ export function drawCourt(f = shownFrame) {
     g.lineWidth = editing ? 2 * devicePixelRatio : devicePixelRatio;
     g.stroke();
   });
+}
+
+// the court's division under the net, dashed (ground, the court colour), then the posts and the sagging tape (solid,
+// the net colour), each over a dark outline
+function drawNet(g, net, k, lw) {
+  const line = (pts) => pts.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k)));
+  for (const outline of [true, false]) {
+    g.lineWidth = outline ? lw + 2 * devicePixelRatio : lw;
+    g.setLineDash(outline ? [] : [4 * lw, 3 * lw]);
+    g.strokeStyle = token(outline ? "--outline" : "--court");
+    g.beginPath();
+    line(net.ground);
+    g.stroke();
+    g.setLineDash([]);
+    if (!net.tape) continue; // no camera for this court: the ground line only
+    g.strokeStyle = token(outline ? "--outline" : "--net");
+    g.beginPath();
+    line(net.tape);
+    for (const post of net.posts) line(post);
+    g.stroke();
+  }
 }
 
 function setEditing(on) {

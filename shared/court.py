@@ -23,3 +23,5 @@ LINES = [  # the painted lines, as pairs of keypoint indices
     (12, 13),  # centre service line
 ]
 METRES = [(x, y) for _, x, y in POINTS]
+NET_END_X = DOUBLES  # the drawn net spans the doubles court: its real ends vary (posts 0.914 m outside it, or singles sticks)
+NET_POST_H, NET_CENTRE_H = 1.07, 0.914  # tape height at the ends and at the centre strap

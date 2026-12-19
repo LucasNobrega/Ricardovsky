@@ -173,6 +173,7 @@ def check_court(c, vid):
     first, none = c.get(f"/api/videos/{vid}/court").json()["shots"]
     assert (first["start_frame"], first["end_frame"], first["keypoints"], first["pinned"], first["edited"]) == (0, 12, auto, [], False)
     assert none["keypoints"] is None and none["auto"] is None
+    assert none["net"] is None and len(first["net"]["ground"]) == 2  # #24: the division under the net, from the court
 
     # 4 pinned points: the court goes exactly through them, the others follow as one court
     moved = [list(p) for p in auto]
@@ -497,8 +498,34 @@ def test_migrate_stroke_sets():
         db.MIGRATIONS, db.DB = full, path
 
 
+def test_net_from_camera():
+    """#24: a court seen by a known broadcast-like camera gives back that camera's net, posts up the image."""
+    from backend.court import net
+    from shared import court
+    w, h, f = 1280, 720, 1500.0
+    centre = np.array([0.5, -30.0, 9.0])  # metres: behind the near baseline, 9 m up
+    z = np.array([0, 2.0, 0]) - centre
+    z /= np.linalg.norm(z)
+    x = np.cross(z, [0, 0, 1])
+    x /= np.linalg.norm(x)
+    rot = np.stack([x, np.cross(z, x), z])
+    p = np.array([[f, 0, w / 2], [0, f, h / 2], [0, 0, 1]]) @ np.column_stack([rot, -rot @ centre])
+
+    def proj(pt):
+        q = p @ [*pt, 1]
+        return q[:2] / q[2]
+    got = net([proj((mx, my, 0)).tolist() for mx, my in court.METRES], w, h)
+    px = court.NET_END_X
+    sag = lambda sx: court.NET_CENTRE_H + (court.NET_POST_H - court.NET_CENTRE_H) * (sx / px) ** 2
+    assert np.abs(np.array(got["tape"]) - [proj((sx, 0, sag(sx))) for sx in np.linspace(-px, px, 9)]).max() < 0.1
+    assert np.abs(np.array(got["ground"]) - [proj((-px, 0, 0)), proj((px, 0, 0))]).max() < 0.1
+    (bottom, top), _ = got["posts"]
+    assert top[1] < bottom[1] - 20  # the post stands up the image
+
+
 if __name__ == "__main__":
     test_api()  # first: it checks that startup creates the missing data dir
+    test_net_from_camera()
     test_migrate_from_v1()
     test_migrate_stroke_types()
     test_migrate_stroke_sets()
