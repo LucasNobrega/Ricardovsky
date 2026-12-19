@@ -45,10 +45,11 @@ class RuleStrokeSpotter(StrokeSpotter):
 
     Params = StrokeParams
 
-    def detect(self, pose, hand="right"):
+    def detect(self, pose, hand="right", objects=None):
+        """objects: unused here (the fusion spotter reads it)."""
         if not pose["smooth"]:
             return []
-        b, p = self.body(pose, hand), self.params
+        b, p = self.body(pose, hand, objects), self.params
         fps = b.fps
         # here, not at the top: the catalog stays cheap (the app has no scipy)
         from scipy.signal import find_peaks
@@ -58,12 +59,19 @@ class RuleStrokeSpotter(StrokeSpotter):
         for c in peaks:
             kind = self.classify(b, c)
             start = self.serve_start(b, c) if kind == "serve" else self.split_step(b, c)
-            out.append({"type": kind, "start_s": round(int(start) / fps, 3), "contact_s": round(int(c) / fps, 3),
-                        "end_s": round(int(self.follow_through(b, c)) / fps, 3), "score": round(float(b.v[c]), 2)})
+            t, source = self.contact(b, c)
+            out.append({"type": kind, "start_s": round(int(start) / fps, 3), "contact_s": round(t / fps, 3),
+                        "end_s": round(int(self.follow_through(b, c)) / fps, 3), "score": round(float(b.v[c]), 2),
+                        "contact_from": source})
         return out
 
+    def contact(self, b, c):
+        """(contact time in frames, what it came from): here the wrist-speed peak; the fusion spotter's can be from
+        the ball, and fractional."""
+        return int(c), "wrist"
+
     @staticmethod
-    def body(pose, hand):
+    def body(pose, hand, objects=None):
         """The tracks the rules read, mirrored for a left-hander (his forehand is on the image's left): racket and other
         wrist, shoulder and hip midpoints, torso length per frame, the faster wrist's speed v (two-handed backhands)."""
         pts = np.array([[p if p is not None else (np.nan, np.nan) for p in f] for f in pose["smooth"]], float)
@@ -84,25 +92,36 @@ class RuleStrokeSpotter(StrokeSpotter):
         """The stroke at contact frame c."""
         p, frame = self.params, lambda s: round(s * b.fps)
         a, e = max(c - frame(p.before_s), 0), min(c + frame(p.after_s), len(b.pts) - 1)
-        seen, t = np.isfinite(b.racket[a:e + 1, 1]).mean(), b.torso[c]
+        seen = np.isfinite(b.racket[a:e + 1, 1]).mean()
         # serve: the racket wrist high at contact, and the other arm raised (the toss) earlier
         near = slice(max(c - frame(0.15), 0), c + frame(0.15) + 1)
         above = ((b.shoulders[near, 1] - b.racket[near, 1]) / b.torso[near] > p.overhead).any()
         toss = slice(max(c - frame(p.toss_max_s), 0), max(c - frame(0.3), 1))
         tossed = ((b.shoulders[toss, 1] - b.other[toss, 1]) / b.torso[toss] > p.toss).any()
-        side = (b.racket[c, 0] - b.other[c, 0]) / t  # two-handed backhand: the wrists together; forehand: far apart
-        sb, sa = max(c - frame(p.swing_s), 0), min(c + frame(p.swing_s), len(b.pts) - 1)
-        drop = (b.racket[sa, 1] - b.racket[sb, 1]) / t  # > 0: the wrist goes down through contact (y is down)
+        fh = self.forehand(b, c)
         ankles = b.pts[c, [L_ANK, R_ANK], 1]
-        if seen < p.min_seen or np.isnan(side) or (above and not tossed):
+        if seen < p.min_seen or fh is None or (above and not tossed):
             return "unknown"  # unseen, or an overhead
         if above:
             return "serve"
         if np.isfinite(ankles).all() and (ankles < p.near_net * b.height).all():
             return "unknown"  # near the net: a volley
+        drop = self.drop(b, c)
         if np.isnan(drop) or 0 < drop < p.slice_drop:
             return "unknown"  # a flat path: too close to call slice or topspin
-        return ("forehand" if side > p.fh_spread else "backhand") + ("_slice" if drop >= p.slice_drop else "")
+        return ("forehand" if fh else "backhand") + ("_slice" if drop >= p.slice_drop else "")
+
+    def forehand(self, b, c):
+        """True, False, or None when the wrists are unseen: a two-handed backhand has the wrists together, a forehand
+        has them far apart."""
+        side = (b.racket[c, 0] - b.other[c, 0]) / b.torso[c]
+        return None if np.isnan(side) else bool(side > self.params.fh_spread)
+
+    def drop(self, b, c):
+        """How far the racket wrist falls through contact, torso lengths (> 0: down, y is down); NaN when unseen."""
+        frame, p = lambda s: round(s * b.fps), self.params
+        sb, sa = max(c - frame(p.swing_s), 0), min(c + frame(p.swing_s), len(b.pts) - 1)
+        return (b.racket[sa, 1] - b.racket[sb, 1]) / b.torso[c]
 
     def split_step(self, b, c):
         """The last landing of a hop: a local low point of the hips (largest y) in the window before contact."""
