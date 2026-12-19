@@ -38,11 +38,11 @@ def test_api():
         assert c.get("/api/videos").json() == []
 
         # the two pages (TLD-0005)
-        for page, marker in [("/", 'src="/static/home.js"'), ("/label", 'src="/static/label.js"')]:
+        for page, marker in [("/", 'src="/static/js/home.js"'), ("/label", 'src="/static/js/label.js"')]:
             r = c.get(page)
             assert r.status_code == 200 and r.headers["content-type"].startswith("text/html") and marker in r.text, page
             assert r.headers["cache-control"] == "no-cache", page  # a deploy reaches the browser on the next load
-        assert c.get("/static/strokes.js").headers["cache-control"] == "no-cache"
+        assert c.get("/static/js/panels/strokes.js").headers["cache-control"] == "no-cache"
 
         # the pages' settings (TLD-0008): exactly the allowlist, no paths or pose internals
         assert c.get("/api/config").json() == {"ui": config.DEFAULTS["ui"], "upload": config.DEFAULTS["upload"]}
