@@ -67,6 +67,7 @@ min_points = 4                           # detections a chain or flight needs
 reach = 3.5                              # forearms from a wrist: a ball this close is at the racket
 margin_m = 1.0                           # a bounce lands on the court or this close to its lines, metres
 static_s = 1.0                           # a candidate in one place for most of this long is a fixed spot, seconds
+still_m = 0.5                            # "one place" where the frame has a court: this close on the court, metres (a pan moves the picture, not the court)
 
 [racket]
 detector = "yolo"                        # registered: yolo (make train-racket's fine-tuned YOLO26-pose)
