@@ -1,4 +1,5 @@
-"""The pose run: track -> stitch -> smooth -> contract. Video path in, contract v1 dict out; no DB, no data/ layout.
+"""The pose run: track -> stitch (the near player, and the far one with the court) -> smooth -> contract. Video path
+in, contract v1 dict out; no DB, no data/ layout.
 Its callers are the worker's pose step and the one-shot CLI (python -m ricardovsky.worker pose)."""
 import os
 import subprocess
@@ -11,7 +12,8 @@ from ricardovsky.engines.pose.contract import NAMES, contract
 
 
 class PosePipeline:
-    """The near player's pose: an estimator, a stitcher and a smoother, chosen by [pose] (TLD-0015)."""
+    """The players' pose: an estimator, a stitcher and a smoother, chosen by [pose] (TLD-0015); the far player too
+    when [pose] players = "both" and the court is known (TLD-0022)."""
 
     def __init__(self, estimator, stitcher, smoother):
         self.estimator, self.stitcher, self.smoother = estimator, stitcher, smoother
@@ -26,7 +28,11 @@ class PosePipeline:
         boxes, kp, frames = self.estimator.track(video, tick)
         raw, switches = self.player(boxes, kp, frames, fps, ground)
         sm = self.smoother.smooth(raw, fps, cuts=switches)
-        return contract(video, fps, width, height, raw, sm, self.record(), switches), raw, sm, meta_frames
+        far = None
+        if self.params.players == "both" and ground:
+            far_raw, far_switches = self.player(boxes, kp, frames, fps, ground, "far")
+            far = far_raw, self.smoother.smooth(far_raw, fps, cuts=far_switches), far_switches
+        return contract(video, fps, width, height, raw, sm, self.record(), switches, far), raw, sm, meta_frames
 
     @staticmethod
     def probe(video):
@@ -38,11 +44,11 @@ class PosePipeline:
             raise ValueError(f"OpenCV can't read {os.path.basename(video)}")
         return fps, frames, width, height
 
-    def player(self, boxes, kp, frames, fps, ground=None):
+    def player(self, boxes, kp, frames, fps, ground=None, half="near"):
         """The stitched player's raw keypoints (frames, 17, 3), NaN when absent, and the id switches."""
         raw, switches = np.full((frames, len(NAMES), 3), np.nan), []
         if boxes:
-            chosen, switches = self.stitcher.stitch(boxes, fps, ground)
+            chosen, switches = self.stitcher.stitch(boxes, fps, ground, half)
             for i, tid in chosen.items():
                 raw[i] = kp[tid, i]
         return raw, switches

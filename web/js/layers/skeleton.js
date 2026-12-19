@@ -1,4 +1,5 @@
-// SkeletonLayer (TLD-0006): data/poses/<file>.json from the pose engine, contract v1, drawn on the pose canvas.
+// SkeletonLayer (TLD-0006): data/poses/<file>.json from the pose engine, contract v1, drawn on the pose canvas: the
+// near player, the far one (TLD-0022, the file's "far") or both, as the Players select says (remembered).
 import { $, CONFIG, say, token } from "../common.js";
 import { Layer } from "../overlay.js";
 
@@ -10,6 +11,16 @@ export class SkeletonLayer extends Layer {
     this.api = client;
     this.pose = null; // the current video's pose file, or null
     this.id = null;
+    const sel = $("players-on");
+    sel.value = localStorage.getItem("players") ?? "both";
+    sel.onchange = () => { localStorage.setItem("players", sel.value); this.note(); this.changed(); };
+    this.msg = "";
+  }
+
+  // the load message, and a hint when the far player is asked for but the file has none
+  note() {
+    const noFar = this.pose && !this.pose.far && $("players-on").value !== "near";
+    say($("pose-msg"), this.msg || (noFar ? "No far player in this pose file: run Court, then Body pose." : ""), this.warn);
   }
 
   async load(v) {
@@ -32,8 +43,8 @@ export class SkeletonLayer extends Layer {
       [msg, warn] = [`Warning: the pose file has ${p.frames} frames at ${p.fps.toFixed(3)} fps, the video ${frames} at ` +
         `${v.fps.toFixed(3)} fps. The skeleton may drift; re-run Body pose.`, true];
     }
-    this.pose = p;
-    say($("pose-msg"), msg, warn);
+    [this.pose, this.msg, this.warn] = [p, msg, warn];
+    this.note();
     this.changed();
   }
 
@@ -41,17 +52,21 @@ export class SkeletonLayer extends Layer {
     const pose = this.pose, skel = $("skeleton-on").checked;
     $("pose-legend").hidden = !pose || !skel;
     if (!pose) return;
-    const c = this.canvas, g = this.g, pts = pose.smooth[f];
+    const c = this.canvas, g = this.g, show = $("players-on").value;
     // source pixels -> canvas pixels, one factor per axis (keypoints are in the decoder's pixels)
     this.sx = c.width / pose.width;
     this.sy = c.height / pose.height;
     this.lw = Math.max(2 * devicePixelRatio, c.height / 180) * CONFIG.ui.skeleton_scale;
     g.lineCap = "round";
-    if (skel && pts) {
-      this.bones(g, pts);
-      this.joints(g, pts);
+    for (const p of [show !== "far" && pose, show !== "near" && pose.far]) {
+      if (!p) continue;
+      const pts = p.smooth[f];
+      if (skel && pts) {
+        this.bones(g, pts);
+        this.joints(g, pts);
+      }
+      if ($("raw-on").checked) this.raw(g, p.raw[f] || []);
     }
-    if ($("raw-on").checked) this.raw(g, pose.raw[f] || []);
   }
 
   bones(g, pts) {

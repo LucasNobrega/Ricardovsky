@@ -140,6 +140,21 @@ def test_stitch_skips_the_far_half():
     assert stitch({2: boxes[2]}, fps, ground) == ({}, [])  # nobody on the near half: no player
 
 
+def test_stitch_the_far_player():
+    """TLD-0022: half="far" stitches among the ids on the far half only, and needs the court."""
+    fps = 25
+    boxes = {1: box_track(range(100), 500, 600),  # the near player, feet at y 700 px
+             2: box_track(range(60), 700, 250, 40, 80),  # the far player, feet at y 290
+             3: box_track(range(62, 100), 690, 255, 40, 80)}  # the far player again, after an id switch
+
+    def ground(frames, points):
+        return np.array([[0.0, -10.0 if y > 500 else 8.0] for _, y in points])
+    chosen, switches = HeightStitcher().stitch(boxes, fps, ground, "far")
+    assert set(chosen.values()) == {2, 3} and switches == [62]
+    assert set(stitch(boxes, fps, ground)[0].values()) == {1}  # the near player as before
+    assert HeightStitcher().stitch(boxes, fps, None, "far") == ({}, [])  # no court: no far player
+
+
 def test_contract():
     fps, n = 23.976, 10
     raw = np.full((n, 17, 3), np.nan)
@@ -150,7 +165,7 @@ def test_contract():
               "max_gap_s": 0.25, "window_s": 0.15, "polyorder": 2, "commit": "abc1234"}
     d = json.loads(json.dumps(contract("data/clip.mp4", fps, 1920, 1080, raw, sm, params, [3])))
     assert list(d) == ["version", "video", "fps", "frames", "width", "height", "keypoints", "skeleton",
-                       "params", "id_switches", "raw", "smooth"]
+                       "params", "id_switches", "raw", "smooth", "far"]
     assert (d["version"], d["video"], d["frames"], d["id_switches"]) == (1, "clip.mp4", n, [3])
     assert d["keypoints"] == NAMES and all(len(e) == 2 for e in d["skeleton"])
     assert list(d["params"]) == list(params)
@@ -158,6 +173,9 @@ def test_contract():
     assert all(len(f) == 17 for f in d["raw"] + d["smooth"])
     assert d["raw"][0][0] == [100.12, 200.46, 0.9] and d["smooth"][0][0] == [100.12, 200.46]
     assert d["raw"][2][9] is None and d["raw"][7][0] is None and d["smooth"][7][0] is None
+    assert d["far"] is None  # not tracked
+    d = contract("clip.mp4", fps, 1920, 1080, raw, sm, params, [3], far=(raw, sm, [4]))
+    assert d["far"]["id_switches"] == [4] and d["far"]["smooth"][0][0] == [100.12, 200.46]
 
 
 def test_engines_import_no_project_package():

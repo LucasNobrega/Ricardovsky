@@ -22,14 +22,14 @@ class PoseEstimator(Strategy, ABC):
 
 
 class PlayerStitcher(Strategy, ABC):
-    """The near player's track id per frame. Next: one person across changeovers (re-ID)."""
+    """The near player's, or the far player's, track id per frame. Next: one person across changeovers (re-ID, #43)."""
 
     Params = PoseParams
 
     @abstractmethod
-    def stitch(self, boxes, fps, ground=None):
+    def stitch(self, boxes, fps, ground=None, half="near"):
         """({frame: track id}, sorted frames where the id changes). ground(frames, points) -> (n, 2) court metres
-        (NaN without a court), or None."""
+        (NaN without a court), or None. half: "near" or "far" (TLD-0022; the far one needs ground)."""
 
 
 class Smoother(Strategy, ABC):

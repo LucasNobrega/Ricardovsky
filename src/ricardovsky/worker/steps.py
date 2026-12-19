@@ -51,8 +51,8 @@ class Step(ABC):
 
 
 class PoseStep(Step):
-    """The near player's body (TLD-0006): the pose file, contract v1. With the video's court (TLD-0019, #18), nobody
-    standing on the far half is followed."""
+    """The players' bodies (TLD-0006): the pose file, contract v1. With the video's court (TLD-0019, #18), nobody
+    standing on the far half is the near player, and the far player is a second track (TLD-0022, [pose] players)."""
 
     name = "pose"
 
@@ -69,8 +69,10 @@ class PoseStep(Step):
         doc["params"]["court"] = court
         self.write(self.data.pose_path(filename), doc, progress)
         seen = int((~np.isnan(raw[:, 0, 0])).sum())  # frames with the stitched player, as make pose prints
+        far = doc["far"] and sum(any(p is not None for p in f) for f in doc["far"]["raw"])
         return (f"{seen}/{len(raw)} frames, {len(doc['id_switches'])} id switches"
-                + ("" if court else "; no court yet: run Court, then this, to keep the far player out"))
+                + (f"; far player in {far} frames" if doc["far"] else "")
+                + ("" if court else "; no court yet: run Court, then this, to tell the near player from the far one"))
 
 
 class StrokesStep(Step):

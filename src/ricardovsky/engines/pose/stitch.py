@@ -1,4 +1,4 @@
-"""Identity: follow the near player across tracker id switches and camera cuts."""
+"""Identity: follow the near player, or the far one (TLD-0022), across tracker id switches and camera cuts."""
 import itertools
 import math
 
@@ -21,16 +21,20 @@ class HeightStitcher(PlayerStitcher):
     A cross-fade between shots shows the player twice, so the old and the new id overlap for a few frames: a track
     may overlap the chosen frames by up to max_overlap_s, and those frames stay with the id already chosen.
     With the court (#18, TLD-0019), an id whose feet stand on the far half is never the player: a close-up of the far
-    player after a cut passes the height gate."""
+    player after a cut passes the height gate. The far player (TLD-0022) is stitched the same way among the ids whose
+    feet stand on the far half, so it needs the court.
+    ponytail: the far player is the biggest id on the far half; a line judge there the whole video can outweigh them."""
 
-    def stitch(self, boxes, fps, ground=None):
+    def stitch(self, boxes, fps, ground=None, half="near"):
         """boxes: {track id: {frame: (cx, cy, w, h)}} in source pixels. ground(frames, points): (n, 2) court metres of
-        image points on the ground, NaN where the frame's shot has no court; None: no court, box size alone."""
+        image points on the ground, NaN where the frame's shot has no court; None: no court, box size alone.
+        half: "near", or "far" (only ids seen on the far half; none without ground)."""
         self.boxes, self.fps = boxes, fps
         self.chosen, self.used = {}, set()
         self.overlap = int(self.params.max_overlap_s * fps)
-        self.far = self.far_ids(boxes, ground) if ground else set()
-        area = {t: sum(w * h for _, _, w, h in b.values()) for t, b in boxes.items() if t not in self.far}
+        far = self.far_ids(boxes, ground) if ground else set()
+        self.out = far if half == "near" else set(boxes) - far  # the ids that can't be this player
+        area = {t: sum(w * h for _, _, w, h in b.values()) for t, b in boxes.items() if t not in self.out}
         if not area:
             return {}, []
         height = {t: sum(b[3] for b in boxes[t].values()) / len(boxes[t]) for t in area}
@@ -60,7 +64,7 @@ class HeightStitcher(PlayerStitcher):
         return far
 
     def free(self, t):
-        return t not in self.used and t not in self.far and len(self.chosen.keys() & self.boxes[t].keys()) <= self.overlap
+        return t not in self.used and t not in self.out and len(self.chosen.keys() & self.boxes[t].keys()) <= self.overlap
 
     def take(self, t):
         self.used.add(t)
