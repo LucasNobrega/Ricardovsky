@@ -1,5 +1,7 @@
 """Settings (TLD-0008): code defaults < ricardovsky.toml < env RICARDOVSKY_<SECTION>_<KEY>. Read once per process,
-so a change needs a restart. [pose] is passed through as a dict: the engine's PoseParams owns its defaults and checks."""
+so a change needs a restart. The engine sections ([pose], [court], [ball], [racket], [strokes]) are passed through as
+dicts: each names its implementations (ENGINES) next to their parameters, and the worker's composition root (app.py)
+checks them against the implementations' Params when it builds them (TLD-0015)."""
 import copy
 import dataclasses
 import functools
@@ -13,6 +15,19 @@ DEFAULTS = {
            "layers": {"overlay": True, "skeleton": True, "raw_points": False, "court": True, "ball": True, "racket": True}, "skeleton_scale": 1.0},
     "pose": {},
     "worker": {"host": "local"},
+    "court": {},
+    "ball": {},
+    "racket": {},
+    "strokes": {},
+}
+ENGINES = {  # section -> {key naming an implementation: (registry kind, default implementation)}
+    "pose": {"estimator": ("pose.estimator", "yolo"), "stitcher": ("pose.stitcher", "height"),
+             "smoother": ("pose.smoother", "savitzky_golay")},
+    "court": {"detector": ("court.detector", "line_fit")},
+    "ball": {"detector": ("ball.detector", "tracknet_v3"), "picker": ("ball.picker", "nearest"),
+             "tracker": ("ball.tracker", "quadratic"), "events": ("ball.events", "court")},
+    "racket": {"detector": ("racket.detector", "yolo"), "selector": ("racket.selector", "wrist")},
+    "strokes": {"spotter": ("strokes.spotter", "rules")},
 }
 RULES = {  # setting -> (check, what was expected)
     "upload.max_mb": (lambda v: v > 0, "> 0"),
@@ -92,10 +107,10 @@ def env_layers(env):
 
 
 def merge(cfg, sources, source, section, key, value):
-    """One setting from one layer into cfg, checked; [pose] passes through for PoseParams to check."""
+    """One setting from one layer into cfg, checked; an engine section passes through for its Params to check."""
     name = f"{section}.{key}"
-    if section == "pose":
-        cfg["pose"][key], sources[name] = value, source
+    if section in ENGINES:
+        cfg[section][key], sources[name] = value, source
     elif key not in DEFAULTS[section]:
         raise ConfigError(f"{source}: unknown setting {name}")
     else:
@@ -123,17 +138,19 @@ class Worker:
 
 @dataclass(frozen=True)
 class Settings:
-    """The checked settings, one typed section each. [pose] stays a dict: the engine's PoseParams checks it."""
+    """The checked settings, one typed section each. The engine sections stay dicts (see ENGINES)."""
     upload: Upload
     ui: Ui
     worker: Worker
     pose: dict
     sources: dict  # "section.key" -> the file or env var that set it
+    engines: dict  # section -> its table as set, e.g. {"court": {"detector": "line_fit", "min_score": 0.8}}
 
     @classmethod
     def read(cls, path=None, env=None):
         cfg = read(path, env)
-        return cls(Upload(**cfg["upload"]), Ui(**cfg["ui"]), Worker(**cfg["worker"]), cfg["pose"], cfg["sources"])
+        return cls(Upload(**cfg["upload"]), Ui(**cfg["ui"]), Worker(**cfg["worker"]), cfg["pose"], cfg["sources"],
+                   {section: cfg[section] for section in ENGINES})
 
     def page(self):
         """What the pages need: an allowlist, never paths or pose internals."""
@@ -150,11 +167,12 @@ def load():
 
 
 def pose_params(cfg, PoseParams):
-    """The engine's PoseParams from [pose]; its errors name the file or env var, like ours."""
+    """The engine's PoseParams from [pose] (its implementation names aside); its errors name the file or env var."""
+    values = {k: v for k, v in cfg["pose"].items() if k not in ENGINES["pose"]}
     try:
-        return PoseParams(**cfg["pose"])
+        return PoseParams(**values)
     except TypeError:
-        bad = sorted(set(cfg["pose"]) - set(PoseParams.__dataclass_fields__))
+        bad = sorted(set(values) - set(PoseParams.__dataclass_fields__))
         raise ConfigError(f"{cfg['sources'][f'pose.{bad[0]}']}: unknown setting pose.{bad[0]}") from None
     except ValueError as e:
         key = str(e).split(" ", 1)[0]

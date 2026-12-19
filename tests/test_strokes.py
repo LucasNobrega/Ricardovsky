@@ -1,8 +1,10 @@
 """Stroke spotting self-check (TLD-0010) on synthetic keypoint tracks, no video or GPU: python -m tests.test_strokes"""
 import numpy as np
 
-from ricardovsky.engines.strokes.detect import detect
 from ricardovsky.engines.strokes.evaluate import evaluate, match
+from ricardovsky.engines.strokes.rules import RuleStrokeSpotter
+
+detect = RuleStrokeSpotter().detect
 
 FPS, N = 25, 100
 SH, HIP, ANK = 300, 430, 650  # y of shoulders, hips, ankles: torso 130 px, the player near the baseline

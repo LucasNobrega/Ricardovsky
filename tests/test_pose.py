@@ -6,8 +6,16 @@ from pathlib import Path
 import numpy as np
 
 from ricardovsky.engines.pose.contract import NAMES, contract
-from ricardovsky.engines.pose.smooth import smooth
-from ricardovsky.engines.pose.stitch import stitch
+from ricardovsky.engines.pose.smooth import SavitzkyGolaySmoother
+from ricardovsky.engines.pose.stitch import HeightStitcher
+
+
+def smooth(kps, fps, cuts=()):
+    return SavitzkyGolaySmoother().smooth(kps, fps, cuts)
+
+
+def stitch(boxes, fps):
+    return HeightStitcher().stitch(boxes, fps)
 
 
 def test_smooth():
@@ -138,7 +146,8 @@ def test_contract():
 
 
 def test_engines_import_no_project_package():
-    """engines/ is pure (video path + params in, dict out): it imports no other part of the project (TLD-0009)."""
+    """engines/ is pure (video path + params in, dict out): besides itself it imports only the registry and domain/,
+    never the DB, the data/ layout, the config or the worker (TLD-0009, TLD-0015)."""
     for path in (Path(__file__).parent.parent / "src" / "ricardovsky" / "engines").rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):
             if isinstance(node, ast.Import):
@@ -148,18 +157,18 @@ def test_engines_import_no_project_package():
             else:
                 continue
             for name in names:
-                assert name == "ricardovsky.engines" or not name.startswith("ricardovsky") or name.startswith("ricardovsky.engines."), \
-                    f"{path} imports {name}"
+                assert not name.startswith("ricardovsky") or name == "ricardovsky.registry" or \
+                    name.startswith(("ricardovsky.engines", "ricardovsky.domain")), f"{path} imports {name}"
 
 
 
 def test_app_side_never_imports_engines():
-    """TLD-0015: the API and what it stands on (config, app, storage/, domain/) never load engines/ or the worker, so
-    the image needs no torch."""
+    """TLD-0015: the API and what it stands on (config, app, storage/, domain/) never load engines/ or the worker at
+    module level, so the image needs no torch (app.py builds the worker's engines inside its methods)."""
     root = Path(__file__).parent.parent / "src" / "ricardovsky"
     for path in [root / "config.py", root / "app.py", *(root / "api").rglob("*.py"), *(root / "storage").rglob("*.py"),
                  *(root / "domain").rglob("*.py")]:
-        for node in ast.walk(ast.parse(path.read_text())):
+        for node in ast.parse(path.read_text()).body:
             names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
                 [node.module] if isinstance(node, ast.ImportFrom) and node.module else []
             for name in names:

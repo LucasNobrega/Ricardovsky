@@ -1,0 +1,195 @@
+"""The worker's command line (TLD-0007, 0010, 0011, 0013).
+
+usage: make worker   (python -m ricardovsky.worker [--model yolo26m-pose.pt]; RICARDOVSKY_DATA like the app, default data/)
+       Engine settings: [pose], [court], [ball], [racket], [strokes] in ricardovsky.toml (TLD-0008, TLD-0015), read once
+       at start; a bad name or value stops the worker.
+       make pose     (python -m ricardovsky.worker pose VIDEO [-o OUT] [--render MP4] [--model ...]: one run, no DB, no queue)
+       make eval-strokes (python -m ricardovsky.worker eval-strokes [-o REPORT.md]: stroke spotting vs the labels, DB read-only)
+       make train-racket (python -m ricardovsky.worker train-racket: racket keypoints fine-tuned on RacketVision, TLD-0011)
+       make deploy   (python -m ricardovsky.worker service: installs and restarts the worker as a systemd user service, TLD-0013)
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from ricardovsky.app import App
+from ricardovsky.worker.worker import SERVICE, Worker
+
+CTX = App.get()
+DATA = CTX.data
+COMMANDS = {}  # name -> fn(args), the one-off commands
+
+
+def command(name):
+    def add(fn):
+        COMMANDS[name] = fn
+        return fn
+    return add
+
+
+@command("pose")
+def pose_once(args):
+    """python -m ricardovsky.worker pose VIDEO: the same engine run as a pose job, on any file, writing -o; no DB (make pose)."""
+    p = argparse.ArgumentParser(prog="python -m ricardovsky.worker pose", description="Track the near player's body: contract v1 JSON.")
+    p.add_argument("video")
+    p.add_argument("-o", "--out", default="out.json", help="keypoints JSON path")
+    p.add_argument("--render", metavar="MP4", help="also write a video with the skeleton burned in")
+    p.add_argument("--model", help="pose weights (default: [pose] model)")
+    p.add_argument("--conf", type=float, help="min keypoint confidence to trust (default: [pose] conf)")
+    p.add_argument("--max-gap", type=float, dest="max_gap_s", help="longest gap to fill, seconds")
+    p.add_argument("--window", type=float, dest="window_s", help="smoothing window, seconds")
+    a = p.parse_args(args)
+    flags = {k: getattr(a, k) for k in ("model", "conf", "max_gap_s", "window_s") if getattr(a, k) is not None}
+    pipeline = engines(lambda: CTX.pose(**flags))  # a flag beats the file; PoseParams checks it again
+    from ricardovsky.engines.pose import render
+
+    doc, raw, sm, meta_frames = pipeline.run(a.video)
+    DATA.write_atomic(Path(a.out), json.dumps(doc))
+    if a.render:
+        render.render(a.video, a.render, raw, sm, pipeline.params.conf)
+
+    summary(doc, raw, sm, meta_frames, a.out)
+
+
+def summary(doc, raw, sm, meta_frames, out):
+    """What make pose prints: frames, the player's coverage, id switches, per-joint coverage."""
+    fps, switches = doc["fps"], doc["id_switches"]
+    print(f"{len(raw)} frames decoded ({meta_frames} in metadata), {fps:.3f} fps, "
+          f"{(~np.isnan(raw[:, 0, 0])).sum()} with the player -> {out}")
+    if len(raw) != meta_frames:
+        print("WARNING: decoded frame count != metadata; the overlay may drift")
+    print(f"id switches: {len(switches)}", switches)
+    found = (~np.isnan(sm[:, :, 0])).mean(axis=0)
+    print("coverage per joint:", ", ".join(f"{n} {c:.0%}" for n, c in zip(doc["keypoints"], found)))
+
+
+@command("eval-strokes")
+def eval_strokes(args):
+    """Stage 1 stroke spotting on every labelled video with a pose file, scored against its labels (TLD-0010)."""
+    p = argparse.ArgumentParser(prog="python -m ricardovsky.worker eval-strokes", description=eval_strokes.__doc__)
+    p.add_argument("-o", "--out", help="also write the report here (markdown)")
+    a = p.parse_args(args)
+    from dataclasses import asdict
+
+    from ricardovsky.engines.strokes.evaluate import evaluate
+
+    spotter = engines(lambda: CTX.engines("strokes"))["spotter"]
+    videos, missing = predictions(spotter)
+    report = (f"# Stroke spotting, stage 1 (TLD-0010)\n\nParams: `{asdict(spotter.params)}`\n\n"
+              "The thresholds were set while looking at the videos labelled on 2026-12-18, so their numbers are optimistic; "
+              "videos labelled later are the honest test.\n\n"
+              + (f"No pose file, skipped: {', '.join(missing)}\n\n" if missing else "") + evaluate(videos))
+    print(report)
+    if a.out:
+        DATA.write_atomic(Path(a.out), report)
+
+
+def predictions(spotter):
+    """[{name, fps, labels, pred}] of every labelled video with a pose file, and the labelled ones without one."""
+    videos, missing = [], []
+    with CTX.db.session(read_only=True) as s:  # read-only: labels never change here
+        labelled = s.strokes.labelled()
+    for v in labelled:
+        labels = v["labels"]
+        path = DATA.pose_path(v["filename"])
+        if not path.is_file():
+            missing.append(v["filename"])
+            continue
+        pred = spotter.detect(json.loads(path.read_text()), v["hand"] or "right")
+        videos.append({"name": v["filename"], "fps": v["fps"], "labels": labels, "pred": pred})
+    return videos, missing
+
+
+def unit(checkout, python, data, config=None):
+    """The unit file: this checkout's worker in the host .venv, on the absolute data dir, restarted after a crash."""
+    def q(s):  # one quoted systemd word: "%" is a specifier, backslash and quote are escapes
+        return '"' + str(s).replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"') + '"'
+    env = ["PYTHONUNBUFFERED=1", f"RICARDOVSKY_DATA={Path(data).resolve()}"] + ([f"RICARDOVSKY_CONFIG={Path(config).resolve()}"] if config else [])
+    return "\n".join([
+        "# Written by make deploy (python -m ricardovsky.worker service, TLD-0013); rewritten on every deploy.",
+        "[Unit]", "Description=Ricardovsky worker",
+        "[Service]", f"WorkingDirectory={str(Path(checkout).resolve()).replace('%', '%%')}", *(f"Environment={q(e)}" for e in env),
+        f"ExecStart={q(python)} -m ricardovsky.worker", "Restart=on-failure", "RestartSec=5",
+        "[Install]", "WantedBy=default.target", ""])
+
+
+@command("service")
+def service(args=()):
+    """python -m ricardovsky.worker service: install the unit (if changed) and restart the worker, so new code and settings load."""
+    try:
+        CTX.settings  # noqa: B018 - a bad setting stops the deploy here; [worker] host can only be "local" until phase 2
+    except ValueError as e:
+        sys.exit(f"worker: {e}")
+    path = Path.home() / ".config/systemd/user" / f"{SERVICE}.service"
+    text = unit(Path(__file__).parents[3], sys.executable, DATA.root, os.environ.get("RICARDOVSKY_CONFIG"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.is_file() or path.read_text() != text:
+        path.write_text(text)
+    for cmd in (["daemon-reload"], ["enable", SERVICE], ["restart", SERVICE]):
+        try:
+            subprocess.run(["systemctl", "--user", *cmd], check=True)
+        except (OSError, subprocess.CalledProcessError) as e:  # no systemd, or no user session (e.g. over plain SSH)
+            sys.exit(f"worker: systemctl --user {' '.join(cmd)} failed ({e}); run make worker by hand instead")
+    print(f"worker: {SERVICE} restarted on {DATA.root.resolve()} (logs: make worker-logs)")
+    linger = subprocess.run(["loginctl", "show-user", os.environ.get("USER", ""), "-p", "Linger", "--value"],
+                            check=False, capture_output=True, text=True).stdout.strip()  # no answer: print the hint
+    if linger != "yes":
+        print("worker: it starts when you log in; to start it at boot like the app, run once: sudo loginctl enable-linger $USER")
+
+
+def engines(build):
+    """build(), or exit naming the bad setting: a wrong name or parameter stops the start (TLD-0008, TLD-0015)."""
+    try:
+        return build()
+    except ValueError as e:
+        sys.exit(f"worker: {e}")
+
+
+def settings():
+    """The pose params the worker runs with ([pose] in ricardovsky.toml, checked)."""
+    return engines(lambda: CTX.pose()).params
+
+
+@command("train-racket")
+def train_racket(args):
+    """Fine-tune YOLO26-pose on RacketVision's tennis rackets, score it on the test split, keep it for the objects step."""
+    p = argparse.ArgumentParser(prog="python -m ricardovsky.worker train-racket", description=train_racket.__doc__)
+    p.add_argument("--rv", default=str(DATA.root / "datasets" / "racketvision" / "tennis"),
+                   help="RacketVision's tennis/ dir: info/*_coco.json and videos/ (default: data/datasets/racketvision/tennis)")
+    p.add_argument("--epochs", type=int, default=40)
+    p.add_argument("--hours", type=float, default=8.0, help="stop after this long at most (default 8)")
+    a = p.parse_args(args)
+    import shutil
+
+    from ricardovsky.engines.racket.train import RacketTrainer
+    from ricardovsky.engines.racket.yolo import YoloRacketDetector
+
+    t = RacketTrainer(a.rv, DATA.root / "datasets" / "racket-yolo")
+    if not (t.out / "data.yaml").is_file():
+        t.fetch()
+        print("frames:", t.prepare(), flush=True)
+    best = t.train(epochs=a.epochs, hours=a.hours, project=str(DATA.models / "racket-runs"))
+    score, per, recall, n = t.pck(best)
+    print(f"test: PCK@0.1 {score:.3f} {per}, box recall {recall:.3f} over {n} rackets")
+    out = DATA.models / YoloRacketDetector.FILE
+    shutil.copy(best, out)
+    out.with_suffix(".json").write_text(json.dumps({"pck": score, "per_keypoint": per, "box_recall": recall,
+                                                    "rackets": n, "epochs": a.epochs, "hours": a.hours}))
+    print("->", out)
+
+
+def main():
+    if sys.argv[1:2] and sys.argv[1] in COMMANDS:
+        return COMMANDS[sys.argv[1]](sys.argv[2:])
+    p = argparse.ArgumentParser(prog="python -m ricardovsky.worker", description="Pipeline worker (TLD-0007): runs the "
+                                "jobs the web app queues, one at a time, on the host GPU.",
+                                epilog="python -m ricardovsky.worker pose -h: one run on a file, no DB")
+    p.add_argument("--model", help="pose weights (default: [pose] model)")
+    model = p.parse_args().model
+    steps = engines(lambda: CTX.steps(**({"model": model} if model else {})))
+    Worker(CTX, steps).run()

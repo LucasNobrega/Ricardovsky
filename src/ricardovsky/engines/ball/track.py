@@ -1,0 +1,195 @@
+"""Ball track clean-up (TLD-0011): per-frame detections in, flights out. Between two events (a hit or a bounce) the
+ball's image path is close to a quadratic in time, x(t) and y(t); a detection that fits no flight is dropped, a gap
+inside a flight is filled from its fit, and nothing is joined across a cut or an event. numpy only."""
+from dataclasses import dataclass
+from itertools import pairwise
+
+import numpy as np
+
+from ricardovsky.engines.ball.base import (
+    CandidatePicker,
+    EventClassifier,
+    FlightTracker,
+)
+from ricardovsky.registry import register
+
+
+@dataclass(frozen=True)
+class TrackParams:
+    max_speed: float = 2.5  # frame widths per second: a ball faster than this between two detections is another object
+    max_gap_s: float = 0.2  # the longest gap inside a flight filled from its fit
+    tol: float = 0.01  # frame widths: a detection this far from its flight's fit is not on it
+    min_points: int = 4  # a chain or flight needs this many detections; fewer is noise
+    reach: float = 3.5  # forearms (elbow to wrist) from a wrist: a ball this close is at the racket (it adds ~2.5)
+    margin_m: float = 1.0  # a bounce lands on the court or this close to its lines
+    static_s: float = 1.0  # a candidate in the same place (within tol) for most of this long is a fixed spot, not the ball
+
+
+class Quadratic:
+    """x(t), y(t) through the points (least squares); a line or a point when there are too few."""
+
+    def __init__(self, t, xy):
+        deg = min(2, len(t) - 1)
+        self.coef = [np.polyfit(t, xy[:, k], deg) for k in (0, 1)]
+
+    def __call__(self, t):
+        return np.stack([np.polyval(c, t) for c in self.coef], -1)
+
+    def vy(self, t):
+        """The speed down the screen at t."""
+        return np.polyval(np.polyder(self.coef[1]), t)
+
+
+@register("ball.picker", "nearest")
+class NearestPicker(CandidatePicker):
+    """Drop the fixed spots (a candidate with one within tol in 80 % of the frames static_s around it: a ball in play
+    moves), then follow the candidate nearest the last pick if a ball could get there, else take the biggest."""
+
+    Params = TrackParams
+
+    def pick(self, cands, fps, width):
+        p = self.params
+        pts = {f: np.array([c[:2] for c in cs], float) for f, cs in cands.items()}
+        out, last = {}, None
+        for f in sorted(cands):
+            moving = [c for c in cands[f] if not self.fixed(pts, f, np.array(c[:2]), fps, width)]
+            if not moving:
+                continue
+            if last is not None and 0 < f - last[0] <= p.max_gap_s * fps + 1:
+                d = [np.hypot(c[0] - last[1][0], c[1] - last[1][1]) for c in moving]
+                if min(d) <= p.max_speed * width * (f - last[0]) / fps:
+                    moving = [moving[int(np.argmin(d))]]
+            out[f] = moving[0]
+            last = (f, out[f][:2])
+        return out
+
+    def fixed(self, pts, f, xy, fps, width):
+        n, tol = max(1, round(self.params.static_s * fps / 2)), self.params.tol * width
+        near = sum(1 for g in range(f - n, f + n + 1) if g != f and g in pts and np.min(np.hypot(*(pts[g] - xy).T)) <= tol)
+        return near >= 0.8 * 2 * n
+
+
+@register("ball.tracker", "quadratic")
+class QuadraticFlightTracker(FlightTracker):
+    """Detections chained at a ball's speed (never across a cut), each chain cut into flights where one quadratic in
+    time stops fitting; a lone point off its flight is an outlier."""
+
+    Params = TrackParams
+
+    def flights(self, dets, cuts, fps, width):
+        out = []
+        for ch in self.chains(dets, cuts, fps, width):
+            fls = self.split(ch, dets, width)
+            out.append([(fl, Quadratic(np.array(fl, float), np.array([dets[f] for f in fl], float))) for fl in fls])
+        return out
+
+    def chains(self, dets, cuts, fps, width):
+        """Runs of detections close enough in time and space to be one ball: [[frame, ...], ...]. A detection too far
+        from the run is skipped (an outlier) when one of the next ones continues the run, and starts a new run otherwise."""
+        p, frames, cut = self.params, sorted(dets), set(cuts)
+        max_gap = p.max_gap_s * fps + 1
+
+        def joins(a, b):  # b can follow a: no cut between, within the gap, at a ball's speed
+            return 0 < b - a <= max_gap and not any(c in cut for c in range(a + 1, b + 1)) and \
+                np.hypot(*np.subtract(dets[b], dets[a])) <= p.max_speed * width * (b - a) / fps
+        out = []
+        for i, f in enumerate(frames):
+            if out and joins(out[-1][-1], f):
+                out[-1].append(f)
+            elif out and any(joins(out[-1][-1], g) for g in frames[i + 1:i + 4]):
+                continue  # off the run, and the run goes on after it
+            else:
+                out.append([f])
+        return [c for c in out if len(c) >= p.min_points]
+
+    def split(self, frames, dets, width):
+        """A chain cut into flights: lists of frames, each fitting one quadratic; outliers are left out.
+        A flight grows a point at a time; a point off the fit is an outlier when the points after it fit without it,
+        and the start of the next flight (an event) when they don't. Consecutive flights share their boundary point."""
+        tol = self.params.tol * width
+        out, cur, i = [], [], 0
+        xy = {f: np.asarray(dets[f], float) for f in frames}
+
+        def fits(pts, f):
+            return np.hypot(*(Quadratic(np.array(pts, float), np.array([xy[g] for g in pts]))(f) - xy[f])) <= tol
+        while i < len(frames):
+            f = frames[i]
+            if len(cur) < 3 or fits(cur, f):
+                cur.append(f)
+                i += 1
+                continue
+            ahead = frames[i + 1:i + 3]
+            if ahead and all(fits(cur, g) for g in ahead):  # this point alone is off: an outlier
+                i += 1
+                continue
+            out.append(cur)  # the flight ends: the ball changed course here
+            cur = [cur[-1]]
+        out.append(cur)
+        return [fl for fl in out if len(fl) >= self.params.min_points]
+
+
+@register("ball.events", "court")
+class CourtEventClassifier(EventClassifier):
+    """- within the near player's reach (pose: the pose file's smooth keypoints per frame): a hit;
+    - else, where the shot has a court (ground(frame, xy) -> its point on the court plane in metres, or None): a bounce
+      when that point is on the court (court: its half width and half length, plus margin_m). A hit is ~1 m up, so its
+      point on the ground plane lands far behind the player;
+    - else by the screen: a bounce turns the ball from going down the screen to going up (far court only)."""
+
+    Params = TrackParams
+
+    def classify(self, f, xy, before, after, pose=None, ground=None, court=(5.485, 11.885)):
+        m = ground(f, xy) if ground else None
+        if pose and f < len(pose) and self.in_reach(pose[f], xy, self.params.reach):
+            return "hit", None
+        if m is not None:
+            on = abs(m[0]) <= court[0] + self.params.margin_m and abs(m[1]) <= court[1] + self.params.margin_m
+            return ("bounce", m) if on else ("hit", None)
+        return ("bounce" if before.vy(f) > 0 > after.vy(f) else "hit"), m
+
+    @staticmethod
+    def in_reach(joints, point, reach):
+        """The point is within racket reach of the player: a wrist closer than reach forearms (elbow to wrist).
+        joints: one frame of the pose file's smooth keypoints (COCO order), None where unseen."""
+        if not joints:
+            return False
+        for elbow, wrist in ((joints[7], joints[9]), (joints[8], joints[10])):
+            if elbow and wrist and np.hypot(*np.subtract(point, wrist)) <= reach * np.hypot(*np.subtract(wrist, elbow)):
+                return True
+        return False
+
+
+class BallTrack:
+    """The ball's track from the picked detections: the flights of the tracker, their gaps filled, their meeting points
+    classified."""
+
+    def __init__(self, tracker, events):
+        self.tracker, self.events = tracker, events
+        self.params = tracker.params
+
+    def clean(self, dets, n_frames, fps, width, cuts=(), pose=None, ground=None, court=(5.485, 11.885)):
+        """dets: {frame: (x, y)}. Returns (track, filled, events, dropped): track[f] = (x, y) or None for every frame;
+        filled = frames taken from a fit, not seen; dropped = detections judged not to be the ball;
+        events = [(frame, kind, metres | None)] where two flights meet, kind 'hit' or 'bounce'."""
+        track, filled, events, kept = [None] * n_frames, [], [], set()
+        for run in self.tracker.flights(dets, cuts, fps, width):
+            for fl, q in run:
+                kept.update(fl)
+                filled += self.fill(track, fl, q, dets, fps)
+            for (before, q0), (after, q1) in pairwise(run):
+                if before[-1] == after[0]:  # an outlier-free gap between flights is not an event we saw
+                    f, xy = after[0], dets[after[0]]
+                    events.append((f, *self.events.classify(f, xy, q0, q1, pose, ground, court)))
+        return track, sorted(filled), events, sorted(set(dets) - kept)
+
+    def fill(self, track, fl, q, dets, fps):
+        """The flight's detections into track, and its gaps up to max_gap_s from its fit; the frames filled."""
+        filled = []
+        for f in fl:
+            track[f] = tuple(map(float, dets[f]))
+        for a, b in pairwise(fl):
+            if 1 < b - a <= self.params.max_gap_s * fps + 1:
+                for f in range(a + 1, b):
+                    track[f] = tuple(map(float, q(f)))
+                    filled.append(f)
+        return filled

@@ -6,7 +6,15 @@ import cv2
 import numpy as np
 
 from ricardovsky.domain import court
-from ricardovsky.engines.court.detect import CourtParams, fit, run
+from ricardovsky.engines.court.line_fit import CourtParams, LineFitCourtDetector
+
+
+def fit(gray, metres, lines, params):
+    return LineFitCourtDetector(params).fit(gray, metres, lines)
+
+
+def run(video, metres, lines, params, progress=None):
+    return LineFitCourtDetector(params).run(video, metres, lines, progress=progress)
 
 W, H = 1280, 720
 CORNERS = [(420, 190), (860, 190), (150, 660), (1130, 660)]  # far left, far right, near left, near right doubles corners

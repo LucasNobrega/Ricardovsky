@@ -1,0 +1,174 @@
+"""The pipeline's steps (TLD-0007, 0010, 0011, 0014): each reads a video in data/ and writes its result (a file or DB
+rows), reporting progress; progress() raises Cancelled once the job is cancelled. Each gets its algorithms from the
+composition root (App.steps)."""
+import json
+import subprocess
+import time
+from abc import ABC, abstractmethod
+from dataclasses import asdict
+from pathlib import Path
+
+import numpy as np
+
+from ricardovsky.domain import court as model
+from ricardovsky.domain.geometry import Court
+
+
+class Cancelled(Exception):
+    pass
+
+
+class Step(ABC):
+    name = None  # jobs.step (its CHECK constraint lists them)
+    needs = frozenset()  # the files it reads besides the video (the API refuses to queue it without them)
+
+    def __init__(self, app):
+        self.app, self.data = app, app.data
+
+    def session(self):
+        return self.app.db.session()
+
+    def video(self, filename):
+        path = self.data.video_path(filename)
+        if not path.is_file():
+            raise FileNotFoundError(f"{filename} is no longer in data/")
+        return path
+
+    def pose(self, filename):
+        path = self.data.pose_path(filename)
+        if not path.is_file():
+            raise FileNotFoundError("no pose file yet: run Body pose first")
+        return json.loads(path.read_text())
+
+    def write(self, path, doc, progress):
+        path.parent.mkdir(exist_ok=True)
+        self.data.write_atomic(path, json.dumps(doc), lambda: progress(1.0))  # last chance to cancel: the previous file stays
+
+    @abstractmethod
+    def run(self, filename, progress):
+        """The step on data/<filename>; returns the job's summary message."""
+
+
+class PoseStep(Step):
+    """The near player's body (TLD-0006): the pose file, contract v1."""
+
+    name = "pose"
+
+    def __init__(self, app, pipeline):
+        super().__init__(app)
+        self.pipeline = pipeline
+
+    def run(self, filename, progress):
+        video = self.video(filename)
+        doc, raw, _, _ = self.pipeline.run(str(video), progress=progress)  # same settings as make pose: same file
+        self.write(self.data.pose_path(filename), doc, progress)
+        seen = int((~np.isnan(raw[:, 0, 0])).sum())  # frames with the stitched player, as make pose prints
+        return f"{seen}/{len(raw)} frames, {len(doc['id_switches'])} id switches"
+
+
+class StrokesStep(Step):
+    """Stroke spotting (TLD-0010) on the pose file, saved as a new auto stroke set (TLD-0012); none is overwritten."""
+
+    name = "strokes"
+
+    def __init__(self, app, spotter):
+        super().__init__(app)
+        self.spotter = spotter
+
+    def run(self, filename, progress):
+        pose = self.pose(filename)
+        with self.session() as s:
+            vid, hand = s.videos.by_filename(filename)
+        pred = self.spotter.detect(pose, hand or "right")
+        progress(1.0)  # last chance to cancel: nothing is written yet
+        name = f"Auto {time.strftime('%Y-%m-%d %H:%M:%S')}"  # ponytail: two runs in one second clash (UNIQUE, the job fails)
+        with self.session() as s:  # the set and its strokes land together
+            s.strokes.add_auto_set(vid, name, asdict(self.spotter.params), pred)
+        return f"{len(pred)} stroke{'s' * (len(pred) != 1)} in {name}"
+
+
+class CourtStep(Step):
+    """The court in each camera shot (TLD-0014). A re-run replaces the shots the owner never edited and keeps the rest."""
+
+    name = "court"
+
+    def __init__(self, app, detector):
+        super().__init__(app)
+        self.detector = detector
+
+    def run(self, filename, progress):
+        doc = self.detector.run(self.video(filename), model.METRES, model.LINES, progress=progress)
+        progress(1.0)  # last chance to cancel: nothing is written yet
+        with self.session() as s:  # the old shots go and the new ones land together
+            kept = s.court.replace_auto(s.videos.by_filename(filename)[0], doc["shots"])
+        found = sum(s["keypoints"] is not None for s in doc["shots"])
+        return f"court in {found}/{len(doc['shots'])} shots" + (f", {kept} edited kept" if kept else "")
+
+
+class ObjectsStep(Step):
+    """The ball and the near racket (TLD-0011): the ball detected on every frame, cleaned into flights, bounces placed
+    on the court; the racket nearest the racket hand, when make train-racket has made its weights."""
+
+    name = "objects"
+    needs = frozenset({"pose"})
+
+    def __init__(self, app, ball, track, racket):
+        super().__init__(app)
+        self.ball, self.track, self.racket = ball, track, racket  # {detector, picker}, BallTrack, {detector, selector}
+
+    def run(self, filename, progress):
+        video = self.video(filename)
+        pose = self.pose(filename)["smooth"]
+        with self.session() as s:
+            shots = s.court.shots_of(filename)
+            _, hand = s.videos.by_filename(filename)
+        racket_weights = self.racket["detector"].weights(self.data.models)
+        share = 0.6 if racket_weights.is_file() else 1.0  # of the progress bar: the ball pass, then the racket pass
+        ball = self.ball_track(video, shots, pose, lambda x: progress(x * share))
+        rackets = None  # no racket model yet: the page says so
+        if racket_weights.is_file():
+            rackets = self.rackets(video, racket_weights, pose, hand, ball["frames"],
+                                   lambda x: progress(share + x * (1 - share)))
+        self.write(self.data.objects_path(filename), self.document(filename, ball, rackets, racket_weights), progress)
+        return self.summary(ball, rackets)
+
+    def ball_track(self, video, shots, pose, progress):
+        detector, cuts = self.ball["detector"], [s for s, _, _ in shots]
+        dets, frames, fps, (width, height) = detector.detect(video, detector.weights(self.data.models), cuts=cuts,
+                                                             progress=progress)
+        dets = self.ball["picker"].pick(dets, fps, width)  # {frame: (x, y, conf)}
+        court_of = {f: kp for s, e, kp in shots if kp for f in range(s, e)}
+        track, filled, events, dropped = self.track.clean(
+            {f: d[:2] for f, d in dets.items()}, frames, fps, width, cuts=cuts, pose=pose,
+            ground=lambda f, xy: Court(court_of[f]).to_metres(xy) if f in court_of else None,
+            court=(model.DOUBLES, model.HALF_LENGTH))
+        return {"dets": dets, "frames": frames, "fps": fps, "width": width, "height": height, "track": track,
+                "filled": filled, "events": events, "dropped": dropped}
+
+    def rackets(self, video, weights, pose, hand, frames, progress):
+        """The near racket per frame ({box, kp} or None), one entry per frame like the ball."""
+        every = self.racket["detector"].detect(video, weights, progress=progress, total=frames)
+        near = self.racket["selector"].near
+        return [None if (r := near(rs, pose[f] if f < len(pose) else None, hand)) is None else {"box": r[0], "kp": r[1]}
+                for f, rs in enumerate(every[:frames] + [[]] * (frames - len(every)))]
+
+    def document(self, filename, b, rackets, racket_weights):
+        fill = set(b["filled"])  # a filled frame may hold a dropped detection: its conf is not the ball's
+        commit = subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True,
+                                cwd=Path(__file__).parent).stdout.strip() or None
+        return {"version": 1, "video": filename, "fps": b["fps"], "frames": b["frames"], "width": b["width"],
+                "height": b["height"],
+                "ball": [None if p is None else [round(p[0], 1), round(p[1], 1), None if f in fill else b["dets"][f][2]]
+                         for f, p in enumerate(b["track"])],
+                "ball_fill": b["filled"], "events": [{"frame": f, "kind": k, "court": m} for f, k, m in b["events"]],
+                "racket": rackets,
+                "params": {**self.ball["detector"].record(), **asdict(self.track.params),
+                           "racket_model": racket_weights.name if rackets is not None else None, "commit": commit}}
+
+    @staticmethod
+    def summary(b, rackets):
+        seen = sum(p is not None for p in b["track"]) - len(b["filled"])
+        near = "no racket model: make train-racket" if rackets is None else \
+            f"racket in {sum(r is not None for r in rackets)}/{b['frames']}"
+        return (f"ball in {seen + len(b['filled'])}/{b['frames']} frames ({len(b['filled'])} filled, {len(b['dropped'])} dropped), "
+                f"{sum(k == 'bounce' for _, k, _ in b['events'])} bounces; {near}")

@@ -10,7 +10,7 @@ flowchart LR
         API -- "upload, scan + probe (OpenCV headless)<br/>stream bytes" --> FILES["data/*.mp4|webm|mov"]
     end
     subgraph gpu["Host .venv, GPU (systemd user service ricardovsky-worker / make pose)"]
-        WK["worker/<br/>claim, progress, finish"] --> RUN["engines/pose<br/>pipeline.run()"]
+        WK["worker/<br/>claim, progress, finish"] --> RUN["engines/pose<br/>PosePipeline.run()"]
         IN["data/clip.mp4"] --> RUN
         RUN --> POSE["YOLO pose<br/>yolo26m-pose.pt"] --> TRACK["BoT-SORT +<br/>near-player stitching"] --> SMOOTH["gap fill +<br/>Savitzky-Golay"] --> OUT["data/poses/clip.mp4.json<br/>(out.mp4 with --render)"]
     end
@@ -31,12 +31,15 @@ The code is one package, `src/ricardovsky/` (src layout, `pyproject.toml`, insta
 web/                      the pages: HTML, CSS, native ES modules, no build step; served at /static/
 src/ricardovsky/
   api/                    FastAPI app (image env): main.py + one module per resource (videos, strokes, jobs, court)
-  app.py                  the composition root: App.get() builds the shared objects (DataDir, Database, Settings)
+  app.py                  the composition root: App.get() builds the shared objects (DataDir, Database, Settings, the API's
+                          services, the worker's steps with the algorithms the settings name)
+  registry.py             @register(kind, name): every algorithm, chosen by name in ricardovsky.toml
   config.py               settings (typed Settings), stdlib only
   storage/                stdlib only: Database (database.py, migrations/*.sql), the repositories (repos.py), DataDir (data_dir.py)
   domain/                 the court model (court.py), Court, Camera and Net (geometry.py, numpy + OpenCV), errors
-  worker/                 python -m ricardovsky.worker: the job loop, and ... pose VIDEO (one run, no DB)
-  engines/                pure engines (host env): pose/ = video path + params in, contract v1 dict out; strokes/, court/, objects/
+  worker/                 python -m ricardovsky.worker: Worker (the job loop), the Step classes, cli.py (pose VIDEO, eval-strokes, ...)
+  engines/                the algorithms (host env), per task an abstract base.py + implementations: pose/, court/, ball/,
+                          racket/, strokes/
 tests/                    one file per part, run as python -m tests.<name> from the repo root
 ```
 
@@ -53,7 +56,8 @@ flowchart LR
 - `web/` reaches the backend only over HTTP: the API table below and contract v1.
 - `api/` imports `config`, `storage/` and `domain/`, never `engines/` or `worker/`. The image has no torch, so the rule is also physical.
 - `worker/` imports `config`, `storage/`, `domain/` and `engines/`; it is the only bridge between them.
-- `engines/` imports no other part of the package: no DB, no `data/` layout, no config. `tests/test_pose.py` checks this with `ast`.
+- `engines/` imports only itself, `registry` and `domain/`: no DB, no `data/` layout, no config. `tests/test_pose.py` checks this with `ast`.
+- **Strategies** ([TLD-0015](tld/0015-object-oriented-structure.md)): each engine section of `ricardovsky.toml` (`[pose]`, `[court]`, `[ball]`, `[racket]`, `[strokes]`) names its implementations (`config.ENGINES`, e.g. `[court] detector = "line_fit"`) next to their parameters; `App.engines(section)` looks each name up in the registry and builds it with its `Params`, so a new algorithm is one registered class and one name in the file. A wrong name or parameter stops the worker at start, naming the key. ruff's complexity limit (C901, 10) keeps every function a sequence of named stages.
 - `config`, `app` and `storage/` use the stdlib only, `domain/` adds numpy and OpenCV (in both environments). None of them, nor `api/`, imports `engines/` or `worker/`: `tests/test_pose.py` checks it with `ast`.
 - Only `storage/` holds SQL and sees `sqlite3`: the services (`api/services.py`) and the worker call the repositories of one `Database.session()`; routers hold neither SQL nor rules. A missing row raises `NotFound`, a refused constraint `Invalid`, and `api/main.py` maps them (and `TooLarge`, `NoSpace`) to 404/409/422/413/507 in one handler.
 - Job statuses and stroke types are `CHECK` constraints in the schema, their single definition.
@@ -92,17 +96,22 @@ The two environments exist because `ultralytics` pulls `opencv-python` and the a
 | `domain/court.py` | the court model: ITF dimensions in metres (origin at the centre of the net, y towards the far baseline), the 14 keypoints in their stored order, the 9 painted lines; stdlib only |
 | `domain/geometry.py` | `Court` (the 14 keypoints in pixels: `homography()`, `through(pinned)` re-fits around the owner's points, `default()`), `Camera.from_homography()` (focal length by Zhang's constraints), `Net.drawing()` (ground line, posts, tape) |
 | `domain/errors.py` | `NotFound`, `Conflict`, `Invalid`: what can go wrong in a request, without HTTP |
-| `worker/__main__.py` | pipeline worker (`python -m ricardovsky.worker`; `python -m ricardovsky.worker pose VIDEO` runs the engine once on a file, no DB; `python -m ricardovsky.worker service` installs and restarts it as the systemd user service, TLD-0013): claims queued jobs, runs the step (`pose`; `court`: the court per shot, keeping the shots the owner edited; `objects`: the ball track and its bounces, and the near racket when its weights exist; or `strokes`: stage 1 spotting saved as a new auto stroke set), writes progress and the result, honours Cancel, recovers after a crash |
-| `engines/pose/params.py` | `PoseParams`: the pose run's settings, defaults and range checks (stdlib only) |
-| `engines/pose/pipeline.py` | `run(video, params, progress)`: detect → stitch → smooth → contract, and the `params` record; the one pose run, called by the worker's job loop and its one-shot CLI (`make pose`). No DB, no `data/` layout |
-| `engines/strokes/detect.py`, `evaluate.py` | stroke spotting, stage 1 ([TLD-0010](tld/0010-automatic-stroke-classification.md)): contacts at wrist-speed peaks, rules for the class, start (split step or toss) and end (follow-through); scoring against the labels (one-to-one contact matching, per-class F1, confusion matrix, start/end error) into a markdown report. `make eval-strokes` (`python -m ricardovsky.worker eval-strokes`) reads the labels read-only: per video, the best stroke set if it is manual, else the newest manual one; a video with no manual set is skipped |
-| `engines/court/detect.py` | court geometry ([TLD-0014](tld/0014-court-geometry.md)): `run(video, metres, lines)` → shots, each a stretch where the camera holds still, with the court's 14 keypoints or none. Keyframes every 0.5 s: the previous court re-fitted to the line pixels near it, else the full search (white-line mask, Hough lines, every line pair matched to the model, Farin scoring, plausibility checks); a cut or a court that moved 1 % of the width starts a shot. OpenCV + numpy, no weights |
-| `engines/objects/ball.py` | ball detection ([TLD-0011](tld/0011-ball-and-racket-tracking.md)): TrackNetV3 as trained by RacketVision (MIT), a U-Net over a median background + the last 4 frames at 512×288 → a heatmap, its biggest blob above 0.5 is the ball. `fetch()` downloads the pinned checkpoint, checks its SHA-256 and keeps only its tensors (read with torch's weights-only loader, the training log's classes bound to inert stubs) |
-| `engines/objects/racket.py` | racket ([TLD-0011](tld/0011-ball-and-racket-tracking.md)): `detect()` runs the fine-tuned YOLO26-pose on every frame (box + 5 keypoints: top, bottom, handle, left, right); `near()` keeps the racket whose handle is nearest the racket-hand wrist (either wrist when the hand is unknown), within one forearm |
-| `engines/objects/train_racket.py` | `make train-racket` (`python -m ricardovsky.worker train-racket`): RacketVision's tennis labels and clips downloaded at a pinned revision (`fetch()`, what is missing only), its racket-labelled frames decoded to a YOLO pose set in `data/datasets/racket-yolo/` (1280 px wide; 10 % of the train clips held out for validation), YOLO26s-pose fine-tuned at 960 px (8 h cap on the GTX 1060), PCK@0.1 on the test split; the weights go to `data/models/racket-yolo26s-pose.pt` with their scores beside them |
-| `engines/objects/track.py` | ball clean-up, numpy: detections chained at a ball's speed (never across a cut), each chain cut into flights where one quadratic in time stops fitting; a lone point off its flight is dropped, gaps up to 0.2 s inside a flight filled from its fit; where two flights meet, a bounce (down the screen, then up, out of the near player's reach) or a hit; `to_court()` maps a bounce to metres through its shot's court |
-| `engines/pose/detect.py` | YOLO pose + BoT-SORT per frame, progress callback; the only module importing `ultralytics` (torch) |
-| `engines/pose/stitch.py`, `smooth.py` | near-player identity across id switches and cuts; gap fill + Savitzky-Golay |
+| `registry.py` | the strategy registry (TLD-0015): `@register(kind, name)` on each implementation, `lookup()`; `Strategy`, the base of every algorithm, holds its `Params` (a frozen dataclass) |
+| `worker/worker.py` | `Worker`: the job loop (claim the oldest queued job, run its step, progress about once a second, finish), Cancel (a progress write that touches no row stops the step), one worker per data dir (a `flock` on the heartbeat file), the heartbeat thread, recovery after a crash, the schema check, the GPU memory freed after each job |
+| `worker/steps.py` | `Step` (`name`, `needs`, `run(filename, progress) -> summary`) and `PoseStep` (the pose file), `StrokesStep` (a new auto stroke set), `CourtStep` (the court per shot, keeping the shots the owner edited), `ObjectsStep` (the ball track and its bounces, and the near racket when its weights exist); each gets its algorithms from `App.steps()` |
+| `worker/cli.py` | `python -m ricardovsky.worker` (`__main__.py`): the worker; `pose VIDEO` (the pose pipeline once on a file, no DB), `eval-strokes`, `train-racket`, `service` (the systemd user unit, TLD-0013). A bad engine name or parameter stops it at start |
+| `engines/catalog.py` | imports every implementation so it registers; torch and ultralytics load only when a model runs |
+| `engines/*/base.py` | the abstract bases, each naming the ticket of its next implementation: `PoseEstimator`, `PlayerStitcher`, `Smoother`; `CourtDetector`; `BallDetector`, `CandidatePicker`, `FlightTracker`, `EventClassifier`; `RacketDetector`, `NearRacketSelector`; `StrokeSpotter` |
+| `engines/pose/params.py` | `PoseParams`: the pose run's settings, defaults and range checks (stdlib only), shared by the three pose stages |
+| `engines/pose/pipeline.py` | `PosePipeline(estimator, stitcher, smoother).run(video, progress)`: probe → track → stitch → smooth → contract, and the `params` record; called by the pose step and `make pose`. No DB, no `data/` layout |
+| `engines/pose/yolo.py` | `YoloPoseEstimator` (`yolo`): YOLO pose + BoT-SORT per frame, progress callback; ultralytics imported when it runs |
+| `engines/pose/stitch.py`, `smooth.py` | `HeightStitcher` (`height`): near-player identity across id switches and cuts (seed, follow forwards and backwards, re-seed after a cut); `SavitzkyGolaySmoother` (`savitzky_golay`): gap fill + Savitzky-Golay per joint, never across a cut |
+| `engines/strokes/rules.py`, `evaluate.py` | `RuleStrokeSpotter` (`rules`), stroke spotting stage 1 ([TLD-0010](tld/0010-automatic-stroke-classification.md)): contacts at wrist-speed peaks, `classify()` the class by rules, `split_step()`/`serve_start()` the start, `follow_through()` the end; `StrokeEvaluator`: scoring against the labels (one-to-one contact matching, per-class F1, confusion matrix, start/end error) into a markdown report. `make eval-strokes` reads the labels read-only: per video, the best stroke set if it is manual, else the newest manual one |
+| `engines/court/line_fit.py` | `LineFitCourtDetector` (`line_fit`), court geometry ([TLD-0014](tld/0014-court-geometry.md)): shots, each a stretch where the camera holds still, with the court's 14 keypoints or none. Its stages: `LineMask` (white-line mask) → `LineExtractor` (Hough lines merged) → `HypothesisGenerator` (every line pair matched to the model, plausibility checks) → `CourtScorer` (Farin scoring) → `CourtRefiner` (each line re-fitted to its pixels); `ShotTracker`: keyframes every 0.5 s, the previous court followed, a cut or a court that moved 1 % of the width starts a shot. OpenCV + numpy, no weights |
+| `engines/ball/tracknet.py`, `tracknet_model.py` | `TrackNetV3Detector` (`tracknet_v3`), ball detection ([TLD-0011](tld/0011-ball-and-racket-tracking.md)): TrackNetV3 as trained by RacketVision (MIT), a U-Net over a median background (`Background`) + the last 4 frames at 512×288 → a heatmap, up to 3 blobs above 0.5 per frame. `tracknet_model.fetch()` downloads the pinned checkpoint, checks its SHA-256 and keeps only its tensors (read with torch's weights-only loader, the training log's classes bound to inert stubs) |
+| `engines/ball/track.py` | ball clean-up, numpy: `NearestPicker` (`nearest`: fixed spots dropped, the candidate nearest the track kept), `QuadraticFlightTracker` (`quadratic`: chained at a ball's speed, never across a cut, cut into flights where one quadratic in time stops fitting, a lone point off its flight dropped), `CourtEventClassifier` (`court`: where two flights meet, a hit in the player's reach, a bounce on the court, else by the screen); `BallTrack` puts them together and fills gaps up to 0.2 s from the fit |
+| `engines/racket/yolo.py` | `YoloRacketDetector` (`yolo`): the fine-tuned YOLO26-pose on every frame (box + 5 keypoints: top, bottom, handle, left, right); `WristSelector` (`wrist`): the racket whose handle is nearest the racket-hand wrist (either wrist when the hand is unknown), within one forearm ([TLD-0011](tld/0011-ball-and-racket-tracking.md)) |
+| `engines/racket/train.py` | `RacketTrainer`, for `make train-racket`: RacketVision's tennis labels and clips downloaded at a pinned revision (`fetch()`, what is missing only), its racket-labelled frames decoded to a YOLO pose set in `data/datasets/racket-yolo/` (1280 px wide; 10 % of the train clips held out for validation), YOLO26s-pose fine-tuned at 960 px (8 h cap on the GTX 1060), `pck()` PCK@0.1 on the test split; the weights go to `data/models/racket-yolo26s-pose.pt` with their scores beside them |
 | `engines/pose/contract.py` | contract v1: `VERSION`, `NAMES`, `SKELETON`, `contract()` |
 | `engines/pose/render.py` | debug video with the skeleton burned in (`--render`) |
 | `tests/test_strokes.py` | stroke spotting on synthetic keypoint tracks: contact frame, forehand vs two-handed backhand, slice, serve and toss start, split-step start, mirroring, no stroke across a cut, the report's numbers |
@@ -124,7 +133,7 @@ make deploy                     # the app, then the worker service that runs the
 make pose VIDEO=data/clip.mp4   # -> data/poses/clip.mp4.json; prints frame count, id switches, coverage per joint
 ```
 
-`pipeline.run()` runs in four steps:
+`PosePipeline.run()` runs in four steps (track, stitch, smooth, contract; each stage the implementation `[pose]` names):
 
 1. **Detect and track** (`detect.py`). YOLO26m-pose (COCO-17 keypoints) plus BoT-SORT (`botsort.yaml`) on every decoded frame, which gives boxes and keypoints per tracker id.
 2. **Stitch the near player** (`stitch.py`). Seed with the id that has the biggest summed box area. When that id ends, continue with the first id that starts within 0.5 s and whose box centre is within one box-width of the last box. The same rule runs backwards from the seed's first frame. Anything else is left as a gap, because a gap is better than a jump to another person. Edited footage cuts between camera shots and the player reappears elsewhere, so when a chain stops, the biggest unused id that shares no frame with the chosen ones, lasts at least 1 s and is at least half the first seed's height starts a new chain (the far player and ball kids are much smaller). The frames where the id changed, both same-shot bridges and new chains after a cut, are listed in `id_switches`.
@@ -147,7 +156,7 @@ Points are in source pixels (x right, y down, origin top-left). Frame `i` is sho
 
 ### Worker
 
-The worker (`worker/__main__.py`, [TLD-0007](tld/0007-video-pipeline-runs.md)) is a single foreground process. Its states and moves:
+The worker (`worker/worker.py`, [TLD-0007](tld/0007-video-pipeline-runs.md)) is a single foreground process. Its states and moves:
 
 ```mermaid
 stateDiagram-v2
@@ -165,7 +174,7 @@ stateDiagram-v2
 - **Progress:** `detect()` calls back after every frame; the worker writes `UPDATE jobs SET progress = ? WHERE id = ? AND status = 'running'` at most once a second, and always at 1 just before the result is renamed in. When that write touches no row, the job was cancelled: the step stops, the `.part` file is deleted, any previous pose file stays, and the job becomes `cancelled`. Cancel latency is under a second on the GTX 1060.
 - **Result:** `data/poses/<file>.json.part`, then `os.replace`, so the page never reads half a file. `done` carries a summary ("1341/1741 frames, 3 id switches"); a cancel that lands after the last write is too late, and the job ends `done`.
 - **Heartbeat:** a thread touches `data/.worker` every 2 s, even while a step holds the main thread; the API reports `worker_online` while the file is less than 10 s old. Ctrl-C and SIGTERM mark the running job `failed` "worker stopped" and remove the file.
-- **Steps:** `STEPS = {"pose": pose, "court": court, "strokes": strokes, "objects": objects}`; a new step (feet) is one function `fn(filename, progress) -> summary` plus a value in the `unknown_step` `CHECK`. After each job the worker frees torch's cached GPU memory (an idle worker held 4.8 of the 6 GB).
+- **Steps:** `App.steps()` builds `PoseStep`, `CourtStep`, `StrokesStep` and `ObjectsStep` (`worker/steps.py`) with the algorithms the settings name; a new step (feet) is one `Step` subclass (`name`, `run(filename, progress) -> summary`) plus a value in the `unknown_step` `CHECK`. After each job the worker frees torch's cached GPU memory (an idle worker held 4.8 of the 6 GB).
 
 ## API
 
@@ -325,7 +334,7 @@ Two static pages, no framework, templating or build step ([TLD-0003](tld/0003-vi
 **Run a pipeline step**
 
 1. Run → `POST /api/videos/{id}/jobs {step: "pose"}` (or `"strokes"`) inserts a `queued` row. A second click while one is active hits `one_active_job` → `409`.
-2. The worker (`make worker`) claims it within a second, runs `pipeline.run()` and writes progress about once a second. The page polls `GET /api/videos/{id}/jobs` every second while a job is active; without a fresh heartbeat it shows "run `make worker`".
+2. The worker (`make worker`) claims it within a second, runs the pose step (`PosePipeline.run()`) and writes progress about once a second. The page polls `GET /api/videos/{id}/jobs` every second while a job is active; without a fresh heartbeat it shows "run `make worker`".
 3. The worker writes `data/poses/<file>.json.part`, renames it into place and marks the job `done` with its summary; the page then loads the new skeleton. A `strokes` job reads that pose file and inserts a new auto stroke set and its strokes in one transaction; the page then reloads the sets. An exception marks it `failed` with its last line.
 4. Cancel → `POST /api/jobs/{id}/cancel`: a queued job is `cancelled` at once; a running one turns `cancelling`, and the worker's next progress write finds it, stops, keeps the previous pose file and sets `cancelled`.
 
