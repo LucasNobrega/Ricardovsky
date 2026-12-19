@@ -261,7 +261,7 @@ class CourtService(Service):
         with self.session() as s:
             video = s.videos.get(vid)
             shots = s.court.shots_of(video["filename"])
-        return pose, *ankles(pose["smooth"], shots), video["hand"]
+        return pose, *ankles(pose, shots), video["hand"]
 
     def edit(self, sid, keypoints, pinned):
         """The court through the points the owner placed (pinned), or no court (keypoints None)."""

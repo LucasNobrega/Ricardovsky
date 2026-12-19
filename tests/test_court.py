@@ -85,12 +85,39 @@ def test_court_track_and_near_only():
         px, py = project(TRUTH, [(x, y)])[0]
         smooth[f][15], smooth[f][16] = [px - 1, py], [px + 1, py]  # the ankles either side of the point
     smooth[2][15] = smooth[0][15]  # one ankle seen: that ankle
-    track = court_track(smooth, [(0, 3, kp), (3, 4, None)])
+    track = court_track({"smooth": smooth}, [(0, 3, kp), (3, 4, None)])
     assert np.abs(np.array(track[:2]) - spots).max() < 0.01, track
     assert track[2] is not None and track[3] is None  # frame 3: no court in its shot
     strokes = [{"contact_s": f / 25} for f in range(4)]
     kept, dropped = near_only(strokes, track, 25)
     assert dropped == 1 and [s["contact_s"] * 25 for s in kept] == [0, 2, 3]
+
+
+def test_ankles_at_ankle_height():
+    """#39: an ankle 8 cm up, seen by a known broadcast-like camera, lands over the foot through the shot's camera;
+    taken as on the ground it reads ~0.2 m deeper."""
+    from ricardovsky.domain.movement import ANKLE_H, ankles
+
+    w, h, f = 1280, 720, 1500.0
+    centre = np.array([0.5, -30.0, 9.0])  # metres: behind the near baseline, 9 m up
+    z = np.array([0, 2.0, 0]) - centre
+    z /= np.linalg.norm(z)
+    x = np.cross(z, [0, 0, 1])
+    x /= np.linalg.norm(x)
+    rot = np.stack([x, np.cross(z, x), z])
+    p = np.array([[f, 0, w / 2], [0, f, h / 2], [0, 0, 1]]) @ np.column_stack([rot, -rot @ centre])
+
+    def proj(pt):
+        q = p @ [*pt, 1]
+        return (q[:2] / q[2]).tolist()
+
+    kp = [proj((mx, my, 0)) for mx, my in court.METRES]
+    joints = [None] * 17
+    joints[15] = joints[16] = proj((1.0, -12.5, ANKLE_H))
+    over, _ = ankles({"smooth": [joints], "width": w, "height": h}, [(0, 1, kp)])
+    ground, _ = ankles({"smooth": [joints]}, [(0, 1, kp)])  # no image size: no camera, on the ground
+    assert np.abs(over[0, 0] - (1.0, -12.5)).max() < 0.02, over[0]
+    assert ground[0, 0, 1] - (-12.5) > 0.1, ground[0]  # deeper: away from the camera
 
 
 def test_movement_stats():
@@ -148,6 +175,7 @@ def test_movement_stats():
 
 if __name__ == "__main__":
     test_court_track_and_near_only()
+    test_ankles_at_ankle_height()
     test_movement_stats()
     test_fit_finds_the_court()
     test_no_court()

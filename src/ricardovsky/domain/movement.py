@@ -9,6 +9,7 @@ from ricardovsky.domain import court as model
 from ricardovsky.domain.geometry import Court
 
 L_SH, R_SH, L_HIP, R_HIP, L_ANK, R_ANK = 5, 6, 11, 12, 15, 16  # COCO-17, the pose file's order
+ANKLE_H = 0.08  # m: the ankle joint above the ground, where the pose puts the foot (#39)
 SPEED_S = 0.2  # speed: displacement over this window, centred
 MAX_SPEED = 7.0  # m/s: faster is the track jumping (pose errors, someone else), not a tennis player
 STEP_S, STEP_SPEED, STEP_MIN = 0.1, 1.0, 0.2  # a step: an ankle faster than STEP_SPEED m/s that covers STEP_MIN m or more
@@ -16,17 +17,20 @@ SPLIT_MIN_S, SPLIT_MAX_S, SPLIT_DIP = 0.3, 1.5, 0.03  # split step: the hips' di
 STANCES = [(30, "open"), (60, "semi-open"), (105, "neutral"), (math.inf, "closed")]  # upper bound in degrees, band
 
 
-def ankles(smooth, shots):
+def ankles(pose, shots):
     """((frames, 2, 2) the left and right ankle in court metres, NaN without a court or that ankle; (frames,) each
-    frame's shot index, -1 outside every shot). smooth: the pose file's keypoints; shots: [(start, end, keypoints or
-    None)], end exclusive.
-    ponytail: the ankle (~8 cm up) is taken as on the ground, so points land ~0.2 m deep from a high camera (#39)."""
+    frame's shot index, -1 outside every shot). pose: the pose file; shots: [(start, end, keypoints or None)], end
+    exclusive. Each ankle is placed ANKLE_H up through its shot's camera, so it lands over the foot, not ~0.2 m behind
+    it (#39); on the ground where the court gives no camera.
+    ponytail: a foot in the air (a serve's jump) still reads deeper into the court; that needs the body in 3D."""
+    smooth, size = pose["smooth"], (pose.get("width"), pose.get("height"))
+    size = size if None not in size else None
     a, shot = np.full((len(smooth), 2, 2), np.nan), np.full(len(smooth), -1)
     for i, (start, end, kp) in enumerate(shots):
         shot[start:end] = i
         seen = [(f, k) for f in range(start, min(end, len(smooth))) for k, j in enumerate((L_ANK, R_ANK))
                 if kp and smooth[f] and smooth[f][j]]
-        for (f, k), xy in zip(seen, Court(kp).metres([smooth[f][(L_ANK, R_ANK)[k]] for f, k in seen]) if seen else []):
+        for (f, k), xy in zip(seen, Court(kp).metres([smooth[f][(L_ANK, R_ANK)[k]] for f, k in seen], ANKLE_H, size) if seen else []):
             a[f, k] = xy
     return a, shot
 
@@ -37,9 +41,9 @@ def midpoint(a):
         return np.nansum(a, axis=1) / np.isfinite(a[..., 0]).sum(axis=1)[:, None]
 
 
-def court_track(smooth, shots):
+def court_track(pose, shots):
     """[[x, y] metres or None] per frame: the feet."""
-    return track_of(ankles(smooth, shots)[0])
+    return track_of(ankles(pose, shots)[0])
 
 
 def track_of(a):

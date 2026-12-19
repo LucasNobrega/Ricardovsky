@@ -105,7 +105,7 @@ def predictions(spotter):
             missing.append(v["filename"])
             continue
         pose = json.loads(path.read_text())
-        pred, far = near_only(spotter.detect(pose, v["hand"] or "right"), court_track(pose["smooth"], shots), pose["fps"])
+        pred, far = near_only(spotter.detect(pose, v["hand"] or "right"), court_track(pose, shots), pose["fps"])
         videos.append({"name": v["filename"], "fps": v["fps"], "labels": v["labels"], "pred": pred, "far": far})
     return videos, missing
 

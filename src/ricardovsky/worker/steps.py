@@ -82,7 +82,7 @@ class StrokesStep(Step):
         with self.session() as s:
             vid, hand = s.videos.by_filename(filename)
             shots = s.court.shots_of(filename)
-        pred, far = near_only(self.spotter.detect(pose, hand or "right"), court_track(pose["smooth"], shots), pose["fps"])
+        pred, far = near_only(self.spotter.detect(pose, hand or "right"), court_track(pose, shots), pose["fps"])
         progress(1.0)  # last chance to cancel: nothing is written yet
         name = f"Auto {time.strftime('%Y-%m-%d %H:%M:%S')}"  # ponytail: two runs in one second clash (UNIQUE, the job fails)
         with self.session() as s:  # the set and its strokes land together
