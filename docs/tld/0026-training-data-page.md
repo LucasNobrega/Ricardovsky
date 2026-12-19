@@ -1,6 +1,6 @@
 # TLD-0026: Training data page, frame labelling for our models
 
-**Status:** Implemented (timing by the owner pending) · **Date:** 2026-12-20 · **PR:** —
+**Status:** Implemented (timing by the owner pending) · **Date:** 2026-12-20 · **PR:** [#65](https://github.com/LucasNobrega/Ricardovsky/pull/65)
 
 ## Goal
 A page for making training data, separate from the Labelling page (which is about strokes and is busy enough). Its first task is rackets: a frame from one of the owner's videos, every racket in it boxed with its 5 keypoints, a key for the next frame. It's the first of the project's development tools, built so that more labelling tasks fit in later: the ball, the court's keypoints (#22), stroke contact frames. It feeds [TLD-0027](0027-own-racket-dataset.md) and the loop in [mlops.md](../mlops.md). Roadmap: the tools track. It helps phases 6 (real footage) and 10 (strokes v2).
