@@ -62,32 +62,44 @@ def read(path=None, env=None):
     """{section: {key: value}} plus "sources": {"section.key": the file or env var that set it}."""
     env = os.environ if env is None else env
     path = str(path or env.get("RICARDOVSKY_CONFIG", "ricardovsky.toml"))
-    layers = []
-    if os.path.isfile(path):
-        try:
-            with open(path, "rb") as f:
-                layers.append((path, tomllib.load(f)))
-        except tomllib.TOMLDecodeError as e:
-            raise ConfigError(f"{path}: {e}") from None
-    for name, text in sorted(env.items()):
-        for section in DEFAULTS:
-            if name.startswith(prefix := f"RICARDOVSKY_{section.upper()}_"):
-                layers.append((name, {section: {name.removeprefix(prefix).lower(): literal(text)}}))
     cfg, sources = copy.deepcopy(DEFAULTS), {}
-    for source, data in layers:
+    for source, data in file_layer(path) + env_layers(env):
         for section, table in data.items():
             if section not in DEFAULTS or not isinstance(table, dict):
                 raise ConfigError(f"{source}: unknown section [{section}]")
             for key, value in table.items():
-                name = f"{section}.{key}"
-                if section == "pose":
-                    cfg["pose"][key], sources[name] = value, source
-                elif key not in DEFAULTS[section]:
-                    raise ConfigError(f"{source}: unknown setting {name}")
-                else:
-                    cfg[section][key] = checked(cfg[section][key], value, DEFAULTS[section][key], name, source, sources)
+                merge(cfg, sources, source, section, key, value)
     cfg["sources"] = sources
     return cfg
+
+
+def file_layer(path):
+    """[(path, its tables)], or [] when there is no file."""
+    if not os.path.isfile(path):
+        return []
+    try:
+        with open(path, "rb") as f:
+            return [(path, tomllib.load(f))]
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"{path}: {e}") from None
+
+
+def env_layers(env):
+    """[(name, {section: {key: value}})] for each RICARDOVSKY_<SECTION>_<KEY>, in name order."""
+    return [(name, {section: {name.removeprefix(prefix).lower(): literal(text)}})
+            for name, text in sorted(env.items()) for section in DEFAULTS
+            if name.startswith(prefix := f"RICARDOVSKY_{section.upper()}_")]
+
+
+def merge(cfg, sources, source, section, key, value):
+    """One setting from one layer into cfg, checked; [pose] passes through for PoseParams to check."""
+    name = f"{section}.{key}"
+    if section == "pose":
+        cfg["pose"][key], sources[name] = value, source
+    elif key not in DEFAULTS[section]:
+        raise ConfigError(f"{source}: unknown setting {name}")
+    else:
+        cfg[section][key] = checked(cfg[section][key], value, DEFAULTS[section][key], name, source, sources)
 
 
 @dataclass(frozen=True)

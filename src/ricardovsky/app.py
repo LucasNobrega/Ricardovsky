@@ -13,6 +13,13 @@ class App:
         self.data = data
         self.db = Database(data.db)
 
+    @functools.cached_property
+    def api(self):
+        """The API's services (built on first use: the worker never needs them)."""
+        from ricardovsky.api.services import Services
+
+        return Services(self)
+
     @property
     def settings(self):
         return config.load()  # cached per process; tests clear the cache to change it

@@ -16,7 +16,7 @@ os.environ["RICARDOVSKY_CONFIG"] = str(DATA.parent / "none.toml")  # defaults, n
 from fastapi.testclient import TestClient
 
 from ricardovsky import config
-from ricardovsky.api import jobs
+from ricardovsky.api import services
 from ricardovsky.api.main import app
 from ricardovsky.app import App
 
@@ -318,7 +318,7 @@ def check_jobs(c, vid):
     # worker_online follows the heartbeat file's age
     files.heartbeat.touch()
     assert c.get(url).json()["worker_online"] is True
-    old = time.time() - jobs.WORKER_TIMEOUT_S - 1
+    old = time.time() - services.WORKER_TIMEOUT_S - 1
     os.utime(files.heartbeat, (old, old))
     assert c.get(url).json()["worker_online"] is False
     files.heartbeat.unlink()
