@@ -39,7 +39,7 @@ The settings live in `[ball]` with the rest of the ball's.
 ## Acceptance criteria
 - [x] `tests/test_objects.py::test_play_is_the_rallies`: two runs 1 s apart make one padded rally; a 0.2 s stray flight is dead time; no ball means no rallies.
 - [x] Page check (headless, muted), with rallies at 0–5 s and 20–25 s: the band shows them; playing from 4.5 s jumps to 20 s; after 25 s it pauses; the toggle is remembered; the console is clean.
-- [ ] A practice with dead time (Fonseca, 256 s): report how much of the video is kept, and spot-check stretch borders against the video. GPU run once racket training finishes.
+- [x] A practice with dead time (Fonseca, 256 s): 4 rallies, 248 s kept (97%: a practice hits almost without stopping); the gaps of 0.8, 0.9 and 5.2 s are players talking at the baseline or out of the picture, and no stroke is cut at a border (checked on frames at each border).
 
 ## Rollout and rollback
 Run Ball again for the rallies. To roll back, revert: the page ignores the extra key.
