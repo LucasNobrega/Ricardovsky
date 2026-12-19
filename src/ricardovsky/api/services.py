@@ -1,6 +1,7 @@
 """The API's rules, one service per resource, without HTTP: the routers parse the request, call one method and send
 its result back; a broken rule raises a domain error (domain/errors.py) that the app maps to its status code."""
 import errno
+import json
 import logging
 import os
 import time
@@ -12,6 +13,7 @@ import cv2
 from ricardovsky.domain import court as model
 from ricardovsky.domain.errors import Conflict, Invalid, NoSpace, NotFound, TooLarge
 from ricardovsky.domain.geometry import Court, Net
+from ricardovsky.domain.movement import court_track
 
 log = logging.getLogger("uvicorn.error")
 WORKER_TIMEOUT_S = 10  # the worker touches its heartbeat file every 2 s
@@ -237,6 +239,14 @@ class CourtService(Service):
             s.videos.get(vid)
             shots = [self.view(shot) for shot in s.court.shots(vid)]
         return {"points": [name for name, _, _ in model.POINTS], "lines": model.LINES, "shots": shots}
+
+    def track(self, vid):
+        """The near player's feet in court metres per pose frame (TLD-0017), with the court model in metres to draw
+        them on; computed on request, so a court correction shows at once."""
+        pose = json.loads(self.app.api.videos.pose_file(vid).read_text())
+        with self.session() as s:
+            shots = s.court.shots_of(s.videos.get(vid)["filename"])
+        return {"fps": pose["fps"], "track": court_track(pose["smooth"], shots), "points": model.METRES, "lines": model.LINES}
 
     def edit(self, sid, keypoints, pinned):
         """The court through the points the owner placed (pinned), or no court (keypoints None)."""

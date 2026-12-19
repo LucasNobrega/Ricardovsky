@@ -174,10 +174,12 @@ kbd { font-family: ui-monospace, monospace; font-size: 0.85em; padding: 0 0.3rem
 .set-name input { min-width: 0; }
 .tick { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--bg); }
 
-/* under the video: Pipeline beside Details */
-.below { grid-column: 1; display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); align-items: start; }
-.details h2, .steps-panel h2 { display: inline; }
-.details summary, .steps-panel summary { cursor: pointer; }
+/* under the video: Pipeline, the Court map, Details */
+.below { grid-column: 1; display: grid; grid-template-columns: 1fr auto 1fr; gap: var(--space-3); align-items: start; }
+.details h2, .steps-panel h2, .map-panel h2 { display: inline; }
+.details summary, .steps-panel summary, .map-panel summary { cursor: pointer; }
+#court-map { display: block; background: var(--bg); border-radius: 4px; }
+.map-panel .hint { max-width: 240px; }
 .below details[open] summary { margin-bottom: var(--space-2); }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
 .steps li { display: grid; grid-template-columns: 1.25rem 6rem 1fr; align-items: center; min-height: 2rem; }

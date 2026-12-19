@@ -37,6 +37,7 @@ export class CourtLayer extends Layer {
     this.editing = false; // set by the CourtEditor: bigger points
     this.drag = null; // {shot, i, kp} while the editor holds a point
     this.onShot = () => {}; // fn(shot), when the shot on screen changes
+    this.onEdit = () => {}; // fn(), when an edit of a shot was saved
     this.shownShot = undefined;
   }
 
@@ -61,6 +62,7 @@ export class CourtLayer extends Layer {
   replace(shot, fresh) { // the server's answer to an edit: a new object, so the editor's line and buttons update
     this.shots[this.shots.indexOf(shot)] = fresh;
     this.changed();
+    this.onEdit();
   }
 
   draw(f) {

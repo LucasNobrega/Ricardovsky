@@ -80,7 +80,9 @@ def eval_strokes(args):
 
     spotter = engines(lambda: CTX.engines("strokes"))["spotter"]
     videos, missing = predictions(spotter)
+    far = sum(v.pop("far") for v in videos)
     report = (f"# Stroke spotting, stage 1 (TLD-0010)\n\nParams: `{asdict(spotter.params)}`\n\n"
+              f"Strokes with their contact on the far half of the court, dropped as the far player's (TLD-0017): {far}.\n\n"
               "The thresholds were set while looking at the videos labelled on 2026-12-18, so their numbers are optimistic; "
               "videos labelled later are the honest test.\n\n"
               + (f"No pose file, skipped: {', '.join(missing)}\n\n" if missing else "") + evaluate(videos))
@@ -90,18 +92,21 @@ def eval_strokes(args):
 
 
 def predictions(spotter):
-    """[{name, fps, labels, pred}] of every labelled video with a pose file, and the labelled ones without one."""
+    """[{name, fps, labels, pred, far}] of every labelled video with a pose file (far: far-half strokes dropped, as the
+    strokes step drops them), and the labelled ones without one."""
+    from ricardovsky.domain.movement import court_track, near_only
+
     videos, missing = [], []
     with CTX.db.session(read_only=True) as s:  # read-only: labels never change here
-        labelled = s.strokes.labelled()
-    for v in labelled:
-        labels = v["labels"]
+        labelled = [(v, s.court.shots_of(v["filename"])) for v in s.strokes.labelled()]
+    for v, shots in labelled:
         path = DATA.pose_path(v["filename"])
         if not path.is_file():
             missing.append(v["filename"])
             continue
-        pred = spotter.detect(json.loads(path.read_text()), v["hand"] or "right")
-        videos.append({"name": v["filename"], "fps": v["fps"], "labels": labels, "pred": pred})
+        pose = json.loads(path.read_text())
+        pred, far = near_only(spotter.detect(pose, v["hand"] or "right"), court_track(pose["smooth"], shots), pose["fps"])
+        videos.append({"name": v["filename"], "fps": v["fps"], "labels": v["labels"], "pred": pred, "far": far})
     return videos, missing
 
 

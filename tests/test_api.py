@@ -194,6 +194,21 @@ def check_court(c, vid):
 
     r = c.post(f"/api/court-shots/{first['id']}/reset")
     assert (r.json()["keypoints"], r.json()["pinned"], r.json()["edited"]) == (auto, [], False)
+
+    # TLD-0017: the feet through the court of their shot, in metres; 404 without a pose file
+    pose = files.pose_path("test-clip.mp4")
+    before = pose.read_text()
+    pose.unlink()
+    assert c.get(f"/api/videos/{vid}/court-track").status_code == 404
+    x, y = cv2.perspectiveTransform(np.array([[(0, -8)]], float), Court(auto).homography())[0, 0]
+    smooth = [[None] * 17 for _ in range(20)]
+    smooth[1][15] = smooth[1][16] = smooth[13][15] = [x, y]  # frame 13: in the shot without a court
+    pose.write_text(json.dumps({"fps": 10, "smooth": smooth}))
+    r = c.get(f"/api/videos/{vid}/court-track").json()
+    assert r["fps"] == 10 and r["lines"] == [list(x) for x in court.LINES] and len(r["points"]) == len(court.POINTS)
+    assert np.allclose(r["track"][1], (0, -8), atol=0.01) and r["track"][0] is None and r["track"][13] is None, r["track"]
+    pose.write_text(before)
+    assert c.get("/api/videos/999/court-track").status_code == 404
     r = c.post(f"/api/court-shots/{none['id']}/reset")  # no auto court: a default one to drag into place
     assert r.json()["keypoints"] == auto and r.json()["edited"], r.text
     r = c.put(f"/api/court-shots/{none['id']}", json={"keypoints": None})  # remove

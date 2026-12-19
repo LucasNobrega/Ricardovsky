@@ -1,4 +1,4 @@
-"""The pipeline's steps (TLD-0007, 0010, 0011, 0014): each reads a video in data/ and writes its result (a file or DB
+"""The pipeline's steps (TLD-0007, 0010, 0011, 0014, 0017): each reads a video in data/ and writes its result (a file or DB
 rows), reporting progress; progress() raises Cancelled once the job is cancelled. Each gets its algorithms from the
 composition root (App.steps)."""
 import json
@@ -12,6 +12,7 @@ import numpy as np
 
 from ricardovsky.domain import court as model
 from ricardovsky.domain.geometry import Court
+from ricardovsky.domain.movement import court_track, near_only
 
 
 class Cancelled(Exception):
@@ -67,7 +68,8 @@ class PoseStep(Step):
 
 
 class StrokesStep(Step):
-    """Stroke spotting (TLD-0010) on the pose file, saved as a new auto stroke set (TLD-0012); none is overwritten."""
+    """Stroke spotting (TLD-0010) on the pose file, saved as a new auto stroke set (TLD-0012); none is overwritten.
+    A stroke with its contact on the far half of the court is the far player's, and is dropped (TLD-0017)."""
 
     name = "strokes"
 
@@ -79,12 +81,13 @@ class StrokesStep(Step):
         pose = self.pose(filename)
         with self.session() as s:
             vid, hand = s.videos.by_filename(filename)
-        pred = self.spotter.detect(pose, hand or "right")
+            shots = s.court.shots_of(filename)
+        pred, far = near_only(self.spotter.detect(pose, hand or "right"), court_track(pose["smooth"], shots), pose["fps"])
         progress(1.0)  # last chance to cancel: nothing is written yet
         name = f"Auto {time.strftime('%Y-%m-%d %H:%M:%S')}"  # ponytail: two runs in one second clash (UNIQUE, the job fails)
         with self.session() as s:  # the set and its strokes land together
             s.strokes.add_auto_set(vid, name, asdict(self.spotter.params), pred)
-        return f"{len(pred)} stroke{'s' * (len(pred) != 1)} in {name}"
+        return f"{len(pred)} stroke{'s' * (len(pred) != 1)} in {name}" + (f", {far} on the far half dropped" if far else "")
 
 
 class CourtStep(Step):

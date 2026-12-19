@@ -1,4 +1,5 @@
-"""/api/videos/{id}/court, /api/court-shots/{id}[/reset] (TLD-0014): the court in each camera shot, the owner's edits."""
+"""/api/videos/{id}/court, /api/court-shots/{id}[/reset] (TLD-0014): the court in each camera shot, the owner's edits;
+/api/videos/{id}/court-track (TLD-0017): the player's feet on it, in metres."""
 from typing import Annotated
 
 from fastapi import APIRouter
@@ -25,6 +26,11 @@ def court():
 @router.get("/api/videos/{vid}/court")
 def video_court(vid: int):
     return court().court(vid)
+
+
+@router.get("/api/videos/{vid}/court-track")
+def video_court_track(vid: int):
+    return court().track(vid)
 
 
 @router.put("/api/court-shots/{sid}")

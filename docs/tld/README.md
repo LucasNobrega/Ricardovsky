@@ -17,3 +17,4 @@
 | [0013](0013-managed-worker.md) | Managed worker (started by deploy, location in the settings) | Implemented (phase 1) | [#16](https://github.com/LucasNobrega/Ricardovsky/pull/16) |
 | [0014](0014-court-geometry.md) | Court geometry (court per camera shot, overlay, hand corrections) | Implemented | [#21](https://github.com/LucasNobrega/Ricardovsky/pull/21) |
 | [0015](0015-object-oriented-structure.md) | Object-oriented structure, pluggable algorithms | Implemented | #31, #32, #33, #34, #35 |
+| [0017](0017-player-on-court.md) | The player on the court (feet in metres, near/far, court map) | Approved | — |

@@ -74,7 +74,27 @@ def test_run_cuts_and_shots():
     assert doc["shots"][2]["keypoints"] is None
 
 
+def test_court_track_and_near_only():
+    """TLD-0017: the feet through each shot's court back to metres; no court or no ankles: None; far half dropped."""
+    from ricardovsky.domain.movement import court_track, near_only
+
+    kp = project(TRUTH, court.METRES).tolist()
+    spots = [(-2.0, -12.5), (3.0, 4.0)]  # behind the near baseline; on the far half
+    smooth = [[None] * 17 for _ in range(4)]
+    for f, (x, y) in enumerate(spots):
+        px, py = project(TRUTH, [(x, y)])[0]
+        smooth[f][15], smooth[f][16] = [px - 1, py], [px + 1, py]  # the ankles either side of the point
+    smooth[2][15] = smooth[0][15]  # one ankle seen: that ankle
+    track = court_track(smooth, [(0, 3, kp), (3, 4, None)])
+    assert np.abs(np.array(track[:2]) - spots).max() < 0.01, track
+    assert track[2] is not None and track[3] is None  # frame 3: no court in its shot
+    strokes = [{"contact_s": f / 25} for f in range(4)]
+    kept, dropped = near_only(strokes, track, 25)
+    assert dropped == 1 and [s["contact_s"] * 25 for s in kept] == [0, 2, 3]
+
+
 if __name__ == "__main__":
+    test_court_track_and_near_only()
     test_fit_finds_the_court()
     test_no_court()
     test_run_cuts_and_shots()
