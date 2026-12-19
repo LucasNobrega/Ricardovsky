@@ -1,4 +1,5 @@
 """API self-check (TLD-0002, 0005, 0006, 0007) on a temporary data dir: python -m tests.test_api"""
+import json
 import os
 import sqlite3
 import tempfile
@@ -37,11 +38,12 @@ def test_api():
     with TestClient(app) as c:
         # empty data dir: schema created, latest version, no videos
         assert DATA.is_dir()
-        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.migrations) == 7
+        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.migrations) == 8
         assert c.get("/api/videos").json() == []
 
         # the two pages (TLD-0005)
-        for page, marker in [("/", 'src="/static/js/home.js"'), ("/label", 'src="/static/js/label.js"')]:
+        for page, marker in [("/", 'src="/static/js/home.js"'), ("/label", 'src="/static/js/label.js"'),
+                             ("/training", 'src="/static/js/training.js"')]:
             r = c.get(page)
             assert r.status_code == 200 and r.headers["content-type"].startswith("text/html") and marker in r.text, page
             assert r.headers["cache-control"] == "no-cache", page  # a deploy reaches the browser on the next load
@@ -187,7 +189,6 @@ def test_api():
 
 def check_court(c, vid):
     """TLD-0014: the shots the court step stored; an edit re-fits a whole court; reset, place, remove; bad bodies."""
-    import json
 
     from ricardovsky.domain import court
     from ricardovsky.domain.geometry import Court
@@ -440,6 +441,70 @@ def settings(**env):
         config.load.cache_clear()
 
 
+def test_labels():
+    """The Training data page's API (TLD-0026) on a 20-frame clip at 10 fps, 64x48."""
+    make_clip(VIDEOS / "label-clip.mp4")
+    with TestClient(app) as c:
+        vid = next(v["id"] for v in c.get("/api/videos").json() if v["filename"] == "label-clip.mp4")
+        assert c.get("/api/labelling/tasks").json()["racket"]["points"] == ["top", "bottom", "handle", "left", "right"]
+        r = c.get(f"/api/videos/{vid}/frames/3.jpg")
+        assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+        assert cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR).shape == (48, 64, 3)
+        assert c.get(f"/api/videos/{vid}/frames/20.jpg").status_code == 422
+        assert c.get("/api/videos/999/frames/0.jpg").status_code == 404
+
+        # the guess: the objects file's racket at that frame, a low-confidence point unplaced
+        rackets = [None] * 20
+        rackets[3] = {"box": [30, 20, 10, 20], "kp": [[30, 12, 0.9], [30, 20, 0.9], [30, 29, 0.1], [26, 15, 0.8], [34, 15, 0.8]]}
+        files.objects_path("label-clip.mp4").write_text(json.dumps({"version": 1, "racket": rackets}))
+        g = c.get(f"/api/labelling/racket/{vid}/3").json()
+        assert g["label"] is None and (g["width"], g["height"], g["fps"]) == (64, 48, 10)
+        assert g["guess"] == [{"box": [25, 10, 35, 30], "points": [[30, 12, 2], [30, 20, 2], None, [26, 15, 2], [34, 15, 2]]}], g
+        assert c.get(f"/api/labelling/racket/{vid}/4").json()["guess"] == []
+
+        # a frame written whole: put, read, replace, skip
+        obj = {"box": [10, 10, 30, 40], "points": [[20, 12, 2], [20, 25, 2], [20, 38, 1], None, None]}
+        r = c.put(f"/api/labelling/racket/{vid}/5", json={"status": "done", "objects": [obj], "source": "guess"})
+        assert r.status_code == 200 and r.json()["objects"] == [obj] and r.json()["source"] == "guess", r.text
+        r = c.put(f"/api/labelling/racket/{vid}/5", json={"status": "done", "objects": [obj, obj]})
+        assert len(r.json()["objects"]) == 2 and r.json()["source"] == "manual"
+        assert c.get(f"/api/labelling/racket/{vid}/5").json()["label"]["objects"] == [obj, obj]
+        r = c.put(f"/api/labelling/racket/{vid}/12", json={"status": "skipped", "objects": [obj]})
+        assert r.json()["status"] == "skipped" and r.json()["objects"] == []  # skipped: never used, nothing kept
+        bad_box = {**obj, "box": [10, 10, 70, 40]}
+        for url, body, status in [
+                (f"/api/labelling/racket/{vid}/6", {"status": "done", "objects": [bad_box]}, 422),  # outside the picture
+                (f"/api/labelling/racket/{vid}/6", {"status": "done", "objects": [{**obj, "box": [30, 10, 10, 40]}]}, 422),
+                (f"/api/labelling/racket/{vid}/6", {"status": "done", "objects": [{**obj, "points": obj["points"][:4]}]}, 422),
+                (f"/api/labelling/racket/{vid}/6", {"status": "done", "objects": [{**obj, "points": [[20, 12, 3]] + obj["points"][1:]}]}, 422),
+                (f"/api/labelling/ball/{vid}/6", {"status": "done"}, 422),  # unknown task
+                (f"/api/labelling/racket/{vid}/20", {"status": "done"}, 422),  # past the end
+                (f"/api/labelling/racket/{vid}/6", {"status": "maybe"}, 422),
+                ("/api/labelling/racket/999/6", {"status": "done"}, 404)]:
+            r = c.put(url, json=body)
+            assert r.status_code == status, (url, body, r.text)
+
+        # next: never a labelled or skipped frame, nor one within 1 s (10 frames) of a labelled one
+        seen = {c.get(f"/api/labelling/racket/next?video={vid}").json()["frame"] for _ in range(40)}
+        assert seen == {15, 16, 17, 18, 19}, seen
+        assert c.get(f"/api/labelling/racket/next?video={vid}&pending_video={vid}&pending_frame=17").status_code == 404
+        assert c.get(f"/api/labelling/racket/next?video={vid}&mode=strokes").status_code == 404  # no strokes
+        assert c.get(f"/api/labelling/racket/next?video={vid}&mode=nope").status_code == 422
+        assert c.get("/api/labelling/racket/next").status_code == 200  # any video
+        assert c.get("/api/labelling/ball/next").status_code == 422
+        [st] = c.get("/api/labelling/racket/stats").json()
+        assert st == {"video_id": vid, "filename": "label-clip.mp4", "done": 1, "empty": 0, "skipped": 1, "objects": 2}, st
+
+    # a video's labels go with it
+    con = db.connect()
+    with con:
+        con.execute("DELETE FROM videos WHERE id = ?", (vid,))
+    assert con.execute("SELECT count(*) FROM labels WHERE video_id = ?", (vid,)).fetchone()[0] == 0
+    con.close()
+    files.objects_path("label-clip.mp4").unlink()
+    (VIDEOS / "label-clip.mp4").unlink()
+
+
 def test_migrate_from_v1():
     """A DB created before TLD-0007 (user_version 1) gains the jobs table and keeps its rows."""
     full, path = db.migrations, db.path
@@ -578,6 +643,7 @@ def test_net_from_camera():
 
 if __name__ == "__main__":
     test_api()  # first: it checks that startup creates the missing data dir
+    test_labels()
     test_net_from_camera()
     test_migrate_from_v1()
     test_migrate_stroke_types()

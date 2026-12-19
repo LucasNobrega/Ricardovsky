@@ -1,6 +1,6 @@
 # TLD-0026: Training data page, frame labelling for our models
 
-**Status:** Draft · **Date:** 2026-12-20 · **PR:** —
+**Status:** Implemented (timing by the owner pending) · **Date:** 2026-12-20 · **PR:** —
 
 ## Goal
 A page for making training data, separate from the Labelling page (which is about strokes and is busy enough). Its first task is rackets: a frame from one of the owner's videos, every racket in it boxed with its 5 keypoints, a key for the next frame. It's the first of the project's development tools, built so that more labelling tasks fit in later: the ball, the court's keypoints (#22), stroke contact frames. It feeds [TLD-0027](0027-own-racket-dataset.md) and the loop in [mlops.md](../mlops.md). Roadmap: the tools track. It helps phases 6 (real footage) and 10 (strokes v2).
@@ -70,19 +70,27 @@ There is one row per labelled frame, with its objects as JSON: a frame is read a
 - **Guesses bias the labels towards the model.** The `source` column lets TLD-0027 report the share labelled from scratch. Mode `strokes` sends the frames where the guess is worst.
 - **Decode time:** a seek on a 4K 60 fps video takes 1–2 s (measured for TLD-0025). The page fetches the next frame while you label the current one.
 
+## Changes made while building it
+- **The worker's `SCHEMA_VERSION` stays 7:** the worker doesn't read labels. Bumping it would make a worker restarted before `make deploy` refuse the DB for nothing. The export (TLD-0027) bumps it, since it reads them.
+- **The racket's point names live in `domain/labelling.py`,** and `engines/racket/train.py` imports them: one list, and the app never imports engine code.
+- **`GET /api/labelling/{task}/{video}/{frame}`** is added: the page opens a frame by number for `Z` (back to the previous frame), and `next` returns the same shape.
+- **`pending_video` and `pending_frame` on `next`:** the next frame is fetched while the current one is labelled, and the frame on screen counts as labelled.
+- **`Z`** undoes the last edit, and on an untouched frame goes back to the previous one. **`Esc`** stops placing points, leaving the rest out.
+- **A skipped frame keeps no objects.**
+
 ## Acceptance criteria
-- [ ] `tests/test_api.py`: the migration lands at version 8. A label round trip: put, list, replace, skip. Validation: a box outside the picture, a wrong point count, an unknown task or a frame past the end each give `422`; an unknown video gives `404`. Deleting a video deletes its labels. `next` never returns a labelled or skipped frame, nor one within `min_gap_s` of a labelled frame. The frame endpoint returns a JPEG of the right size.
-- [ ] Page check (headless, muted): drag a box, click 5 points, `N` saves and loads another frame; `0` and `S` store `done []` and `skipped`; a guess is drawn dashed and stored as `source: guess` when accepted unchanged; the console is clean.
+- [x] `tests/test_api.py` (`test_labels`): the migration lands at version 8. A label round trip: put, list, replace, skip. Validation: a box outside the picture, a wrong point count, an unknown task or a frame past the end each give `422`; an unknown video gives `404`. Deleting a video deletes its labels. `next` never returns a labelled or skipped frame, nor one within `min_gap_s` of a labelled frame. The frame endpoint returns a JPEG of the right size.
+- [x] Page check (headless, muted), once, on a 6 s test clip with a guess on every frame: drag a box, click 5 points, `N` saves and loads another frame; `0` and `S` store `done []` and `skipped`; a guess is drawn dashed and stored as `source: guess` when accepted unchanged; the console is clean.
 - [ ] The owner labels 50 frames and times it. Target: under 10 s a frame with a guess, under 25 s without.
 
 ## Rollout and rollback
 `make deploy` migrates the DB to version 8. The worker refuses an older DB until then, as with every migration. To roll back, revert the code; the table stays, unused. An old worker refuses a version-8 DB, so a full rollback needs the backup.
 
 ## Tasks
-- [ ] migration 8, the repo, `domain/labelling.py`
-- [ ] the API: tasks, frame image, next, put, stats, with tests
-- [ ] the page: frame view, drawing and editing, keys, the guess, counts
-- [ ] docs: architecture (schema, API, page), README, mlops.md, roadmap
+- [x] migration 8, the repo, `domain/labelling.py`
+- [x] the API: tasks, frame image, next, put, stats, with tests
+- [x] the page: frame view, drawing and editing, keys, the guess, counts
+- [x] docs: architecture (schema, API, page), README, mlops.md, roadmap
 
 ## Skills
 | Task | Skill(s) | Agent / branch |

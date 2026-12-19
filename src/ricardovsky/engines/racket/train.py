@@ -12,7 +12,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-KEYPOINTS = ("top", "bottom", "handle", "left", "right")  # RacketVision's order: head tip, head base, butt, head sides
+from ricardovsky.domain.labelling import TASKS
+
+KEYPOINTS = TASKS["racket"].points  # RacketVision's order: head tip, head base, butt, head sides (TLD-0026 labels them so)
 FLIP = [0, 1, 2, 4, 3]  # a mirrored image swaps the head's left and right
 RACKET = 2  # RacketVision's category id for tennis_racket
 WIDTH = 1280  # frames are stored at 1280 px wide: our videos are 720p, and 1080p frames would double the disk

@@ -43,7 +43,7 @@ h2 { font-size: 1.1rem; margin-bottom: var(--space-2); display: flex; gap: var(-
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* nav bar shared by both pages (duplicated in index.html and label.html) */
+/* nav bar shared by the pages (duplicated in index.html, label.html and training.html) */
 .top { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-3);
   border-bottom: 1px solid var(--border); }
 .nav { display: flex; align-items: center; gap: var(--space-2); }
@@ -208,3 +208,17 @@ kbd { font-family: ui-monospace, monospace; font-size: 0.85em; padding: 0 0.3rem
 #meta button { justify-self: start; margin-top: var(--space-1); }
 
 .foot { text-align: center; color: var(--muted); padding: var(--space-2) var(--space-3) var(--space-3); font-size: 0.9rem; }
+
+/* Training data (TLD-0026): the frame beside its panel */
+.training { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--space-3); padding: var(--space-2) var(--space-3);
+  max-width: 1920px; margin: 0 auto; align-items: start; }
+.canvas-box { width: 100%; }
+#frame { display: block; background: var(--bg); border-radius: 4px; cursor: crosshair; touch-action: none; }
+.training-side { display: flex; flex-direction: column; gap: 0.35rem; position: sticky; top: var(--space-2); }
+.training-side .actions { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-top: var(--space-1); }
+.counts-h { font-size: 1rem; margin: var(--space-2) 0 0; }
+.counts { border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.counts th, .counts td { padding: 0.15rem 0.4rem; text-align: right; border-bottom: 1px solid var(--border); }
+.counts th:first-child, .counts td:first-child { text-align: left; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.training-side .help dl { grid-template-columns: 8.5rem 1fr; font-size: 0.85rem; }
+.training-side .help dt { font-family: var(--font); }

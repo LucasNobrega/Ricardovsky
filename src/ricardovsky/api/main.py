@@ -1,5 +1,6 @@
-"""Ricardovsky web app: create_app() puts together the Home and Labelling pages (TLD-0005), health and settings, and
-the resource routers (videos.py, strokes.py, court.py, jobs.py), each thin over its service in services.py."""
+"""Ricardovsky web app: create_app() puts together the Home, Labelling (TLD-0005) and Training data (TLD-0026) pages,
+health and settings, and the resource routers (videos.py, strokes.py, court.py, jobs.py, labels.py), each thin over its
+service in services.py."""
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from ricardovsky.api import court, jobs, strokes, videos
+from ricardovsky.api import court, jobs, labels, strokes, videos
 from ricardovsky.app import App
 from ricardovsky.domain.errors import Conflict, Invalid, NoSpace, NotFound, TooLarge
 
@@ -33,7 +34,7 @@ pages = APIRouter()
 async def revalidate_pages(request: Request, call_next):
     """The pages and their modules revalidate (ETag) on every load: after a deploy no browser keeps running old JS."""
     response = await call_next(request)
-    if request.url.path in ("/", "/label") or request.url.path.startswith("/static/"):
+    if request.url.path in ("/", "/label", "/training") or request.url.path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-cache"
     return response
 
@@ -56,6 +57,11 @@ def index():
 @pages.get("/label", include_in_schema=False)
 def label():
     return FileResponse(STATIC / "label.html")
+
+
+@pages.get("/training", include_in_schema=False)
+def training():
+    return FileResponse(STATIC / "training.html")
 
 
 @pages.get("/api/health")
@@ -82,7 +88,7 @@ def create_app():
     app.add_exception_handler(RequestValidationError, invalid_request)
     for error in STATUS:
         app.add_exception_handler(error, domain_error)
-    for router in (pages, videos.router, jobs.router, strokes.router, court.router):
+    for router in (pages, videos.router, jobs.router, strokes.router, court.router, labels.router):
         app.include_router(router)
     return app
 
