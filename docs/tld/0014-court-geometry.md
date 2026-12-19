@@ -68,6 +68,12 @@ flowchart LR
 | Court results in a file like the pose | no | hand corrections are labels and belong with the strokes in the DB; a file would race between the worker and the app |
 | Re-fit in the browser | no | needs homography maths in JS; the app already has OpenCV |
 
+**Addendum: the net (#24, 2026-12-19).** `GET /court` gives each shot a `net`, computed from its current keypoints, so it follows every edit:
+- **The division under the net:** the ground line at y = 0 across the doubles court, through the homography; drawn dashed.
+- **The net:** a full camera from the homography. With square pixels and the principal point at the image centre, the focal length is the one unknown; the court's two axes must leave the camera at right angles and with equal length (Zhang), solved together by least squares. The posts and the tape (1.07 m at the ends, 0.914 m at the centre, a parabola between) are projected through it; drawn solid in white. On the owner's shots: a camera for 91 of 92, focal lengths 0.8–1.4 image widths, steady within a video.
+- **Its ends span the doubles court**, not the ITF post position 0.914 m outside it: on the US Open clip the visible net ends sit near the doubles lines (singles sticks or posts vary by venue).
+- Checked on a hand-corrected US Open shot: tape centre within 2 px of the real one, the ends' height within 5 px. On a wrong fit the net shows it at once (too high or too wide), which helps spot the court errors of #22.
+
 ## Risks and open questions
 
 - **Footage variety:** close-ups, replays and crowd shots get no court (right). The court-level practice video may have the near baseline out of the frame; the service lines can still anchor it, or the owner places it.
