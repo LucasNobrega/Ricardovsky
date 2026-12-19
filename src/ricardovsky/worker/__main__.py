@@ -28,45 +28,37 @@ from pathlib import Path
 
 import numpy as np
 
-from ricardovsky import config
+from ricardovsky.app import App
 from ricardovsky.engines.pose.params import PoseParams
-from ricardovsky.storage import db, files
 
-NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 SCHEMA_VERSION = 6  # the objects step (TLD-0011)
 PROGRESS_EVERY_S = 1.0
 HEARTBEAT_EVERY_S = 2.0
 PARAMS = PoseParams()  # main() and pose_once() set it from ricardovsky.toml (+ flags)
+CTX = App.get()
+DATA = CTX.data
 
 
 class Cancelled(Exception):
     pass
 
 
-def sql(query, *args):
+def session():
     """One short transaction per call, so the app's writes never wait long on the worker."""
-    con = db.connect()
-    try:
-        with con:
-            return con.execute(query, args).fetchall()
-    finally:
-        con.close()
+    return CTX.db.session()
 
 
 def recover():
     """Jobs a dead worker left behind (lock() makes sure no other worker is running them)."""
-    sql(f"UPDATE jobs SET status = 'failed', message = 'worker restarted', finished_at = {NOW} WHERE status = 'running'")
-    sql(f"UPDATE jobs SET status = 'cancelled', finished_at = {NOW} WHERE status = 'cancelling'")
-    for p in [*files.POSES.glob("*.json.part"), *files.OBJECTS.glob("*.json.part")]:  # a killed worker's half-written file
-        p.unlink(missing_ok=True)
+    with session() as s:
+        s.jobs.recover()
+    DATA.remove_parts()
 
 
 def claim():
-    """The oldest queued job, now running; None when the queue is empty. One statement, so atomic."""
-    rows = sql(f"""UPDATE jobs SET status = 'running', progress = 0, started_at = {NOW}
-        WHERE id = (SELECT id FROM jobs WHERE status = 'queued' ORDER BY id LIMIT 1)
-        RETURNING id, step, (SELECT filename FROM videos WHERE videos.id = jobs.video_id) AS filename""")
-    return rows[0] if rows else None
+    """The oldest queued job, now running; None when the queue is empty."""
+    with session() as s:
+        return s.jobs.claim()
 
 
 def reporter(job_id):
@@ -79,22 +71,24 @@ def reporter(job_id):
         if fraction < 1 and time.monotonic() - last < PROGRESS_EVERY_S:
             return
         last = time.monotonic()
-        if not sql("UPDATE jobs SET progress = ? WHERE id = ? AND status = 'running' RETURNING id", fraction, job_id):
+        with session() as s:
+            running = s.jobs.progress(job_id, fraction)
+        if not running:
             raise Cancelled
     return progress
 
 
 def pose(filename, progress):
-    video = files.video_path(filename)
+    video = DATA.video_path(filename)
     if not video.is_file():
         raise FileNotFoundError(f"{filename} is no longer in data/")
     # torch + ultralytics: only a real run needs them, so tests/test_worker.py runs without
     from ricardovsky.engines.pose import pipeline
 
     doc, raw, _, _ = pipeline.run(str(video), PARAMS, progress=progress)  # same settings as make pose: same file
-    out = files.pose_path(filename)
+    out = DATA.pose_path(filename)
     out.parent.mkdir(exist_ok=True)
-    files.write_atomic(out, json.dumps(doc), lambda: progress(1.0))  # last chance to cancel: the previous file stays
+    DATA.write_atomic(out, json.dumps(doc), lambda: progress(1.0))  # last chance to cancel: the previous file stays
     seen = int((~np.isnan(raw[:, 0, 0])).sum())  # frames with the stitched player, as make pose prints
     return f"{seen}/{len(raw)} frames, {len(doc['id_switches'])} id switches"
 
@@ -105,23 +99,17 @@ def strokes(filename, progress):
 
     from ricardovsky.engines.strokes.detect import StrokeParams, detect
 
-    path = files.pose_path(filename)
+    path = DATA.pose_path(filename)
     if not path.is_file():
         raise FileNotFoundError("no pose file yet: run Body pose first")
-    [(vid, hand)] = sql("SELECT v.id, p.hand FROM videos v LEFT JOIN players p ON p.id = v.player_id WHERE v.filename = ?", filename)
+    with session() as s:
+        vid, hand = s.videos.by_filename(filename)
     params = StrokeParams()
     pred = detect(json.loads(path.read_text()), hand or "right", params)
     progress(1.0)  # last chance to cancel: nothing is written yet
     name = f"Auto {time.strftime('%Y-%m-%d %H:%M:%S')}"  # ponytail: two runs in one second clash (UNIQUE, the job fails)
-    con = db.connect()
-    try:
-        with con:  # the set and its strokes land together
-            set_id = con.execute("INSERT INTO stroke_sets (video_id, name, source, params) VALUES (?, ?, 'auto', ?) RETURNING id",
-                                 (vid, name, json.dumps(asdict(params)))).fetchone()[0]
-            con.executemany("INSERT INTO strokes (set_id, type, start_s, contact_s, end_s, score) VALUES (?, ?, ?, ?, ?, ?)",
-                            [(set_id, s["type"], s["start_s"], s["contact_s"], s["end_s"], s["score"]) for s in pred])
-    finally:
-        con.close()
+    with session() as s:  # the set and its strokes land together
+        s.strokes.add_auto_set(vid, name, asdict(params), pred)
     return f"{len(pred)} stroke{'s' * (len(pred) != 1)} in {name}"
 
 
@@ -130,29 +118,15 @@ def court(filename, progress):
     from ricardovsky.domain import court as model
     from ricardovsky.engines.court.detect import run
 
-    video = files.video_path(filename)
+    video = DATA.video_path(filename)
     if not video.is_file():
         raise FileNotFoundError(f"{filename} is no longer in data/")
     doc = run(video, model.METRES, model.LINES, progress=progress)
     progress(1.0)  # last chance to cancel: nothing is written yet
-    con = db.connect()
-    try:
-        with con:  # the old shots go and the new ones land together
-            [(vid,)] = con.execute("SELECT id FROM videos WHERE filename = ?", (filename,)).fetchall()
-            con.execute("DELETE FROM court_shots WHERE video_id = ? AND NOT edited", (vid,))
-            kept = con.execute("SELECT start_frame, end_frame FROM court_shots WHERE video_id = ?", (vid,)).fetchall()
-            # same video, same settings: the same shots, so an edited shot stands where its new twin would.
-            # ponytail: after an engine change a new shot overlapping an edited one is dropped, leaving frames with no
-            # shot (no court, no Place court); split the new shot around the edited one if that ever matters
-            new = [s for s in doc["shots"] if not any(s["start"] < e and b < s["end"] for b, e in kept)]
-            con.executemany("INSERT INTO court_shots (video_id, start_frame, end_frame, auto, keypoints, score)"
-                            " VALUES (?, ?, ?, ?, ?, ?)",
-                            [(vid, s["start"], s["end"], s["keypoints"] and json.dumps(s["keypoints"]),
-                              s["keypoints"] and json.dumps(s["keypoints"]), s["score"]) for s in new])
-    finally:
-        con.close()
+    with session() as s:  # the old shots go and the new ones land together
+        kept = s.court.replace_auto(s.videos.by_filename(filename)[0], doc["shots"])
     found = sum(s["keypoints"] is not None for s in doc["shots"])
-    return f"court in {found}/{len(doc['shots'])} shots" + (f", {len(kept)} edited kept" if kept else "")
+    return f"court in {found}/{len(doc['shots'])} shots" + (f", {kept} edited kept" if kept else "")
 
 
 def objects(filename, progress):
@@ -165,22 +139,22 @@ def objects(filename, progress):
     from ricardovsky.engines.objects import ball, racket
     from ricardovsky.engines.objects.track import TrackParams, clean, pick, to_court
 
-    video = files.video_path(filename)
+    video = DATA.video_path(filename)
     if not video.is_file():
         raise FileNotFoundError(f"{filename} is no longer in data/")
-    if not files.pose_path(filename).is_file():
+    if not DATA.pose_path(filename).is_file():
         raise FileNotFoundError("no pose file yet: run Body pose first")
-    weights = ball.fetch(files.DATA / "models" / "racketvision_balltrack.weights.pt")
-    shots = [(s, e, kp and json.loads(kp)) for s, e, kp in sql(
-        "SELECT start_frame, end_frame, keypoints FROM court_shots s JOIN videos v ON v.id = s.video_id"
-        " WHERE v.filename = ? ORDER BY start_frame", filename)]
-    racket_weights = files.DATA / "models" / RACKET_WEIGHTS
+    weights = ball.fetch(DATA.models / "racketvision_balltrack.weights.pt")
+    with session() as s:
+        shots = s.court.shots_of(filename)
+        _, hand = s.videos.by_filename(filename)
+    racket_weights = DATA.models / RACKET_WEIGHTS
     share = 0.6 if racket_weights.is_file() else 1.0  # of the progress bar: the ball pass, then the racket pass
     dets, frames, fps, (width, height) = ball.detect(video, weights, cuts=[s for s, _, _ in shots],
                                                      progress=lambda x: progress(x * share))
     params = TrackParams()
     dets = pick(dets, fps, width, params)  # {frame: (x, y, conf)}
-    pose = json.loads(files.pose_path(filename).read_text())["smooth"]
+    pose = json.loads(DATA.pose_path(filename).read_text())["smooth"]
     court_of = {f: kp for s, e, kp in shots if kp for f in range(s, e)}
     track, filled, events, dropped = clean(
         {f: d[:2] for f, d in dets.items()}, frames, fps, width, cuts=[s for s, _, _ in shots], params=params, pose=pose,
@@ -189,8 +163,6 @@ def objects(filename, progress):
     fill = set(filled)  # a filled frame may hold a dropped detection: its conf is not the ball's
     rackets = None  # no racket model yet: the page says so
     if racket_weights.is_file():
-        [(hand,)] = sql("SELECT p.hand FROM videos v LEFT JOIN players p ON p.id = v.player_id WHERE v.filename = ?",
-                        filename)
         every = racket.detect(video, racket_weights, total=frames, progress=lambda x: progress(share + x * (1 - share)))
         rackets = [None if (r := racket.near(rs, pose[f] if f < len(pose) else None, hand)) is None
                    else {"box": r[0], "kp": r[1]}
@@ -204,9 +176,9 @@ def objects(filename, progress):
            "racket": rackets,
            "params": {"ball_model": ball.URL, "ball_sha256": ball.SHA256, **asdict(params),
                       "racket_model": racket_weights.name if rackets is not None else None, "commit": commit}}
-    out = files.objects_path(filename)
+    out = DATA.objects_path(filename)
     out.parent.mkdir(exist_ok=True)
-    files.write_atomic(out, json.dumps(doc), lambda: progress(1.0))  # last chance to cancel: the previous file stays
+    DATA.write_atomic(out, json.dumps(doc), lambda: progress(1.0))  # last chance to cancel: the previous file stays
     seen = sum(p is not None for p in track) - len(filled)
     near = "no racket model: make train-racket" if rackets is None else \
         f"racket in {sum(r is not None for r in rackets)}/{frames}"
@@ -219,8 +191,8 @@ STEPS = {"pose": pose, "strokes": strokes, "court": court, "objects": objects}  
 
 def finish(job_id, status, message):
     # cancelling too: a cancel that lands after the last progress write is too late, the result is in place
-    sql(f"UPDATE jobs SET status = ?, message = ?, progress = iif(? = 'done', 1, progress), finished_at = {NOW}"
-        " WHERE id = ? AND status IN ('running', 'cancelling')", status, message, status, job_id)
+    with session() as s:
+        s.jobs.finish(job_id, status, message)
 
 
 def run_job(job):
@@ -231,7 +203,8 @@ def run_job(job):
             raise ValueError(f"not a plain file name: {job['filename']}")
         message = STEPS[job["step"]](job["filename"], reporter(job["id"]))
     except Cancelled:
-        sql(f"UPDATE jobs SET status = 'cancelled', finished_at = {NOW} WHERE id = ? AND status = 'cancelling'", job["id"])
+        with session() as s:
+            s.jobs.cancelled(job["id"])
         print(f"job {job['id']}: cancelled after {time.monotonic() - t0:.1f} s", flush=True)
     except KeyboardInterrupt:
         finish(job["id"], "failed", "worker stopped")
@@ -256,18 +229,18 @@ def free_gpu():
 
 def heartbeat(stop):
     while not stop.is_set():  # a thread, so it keeps beating while a step holds the main thread for minutes
-        files.HEARTBEAT.touch()
+        DATA.heartbeat.touch()
         stop.wait(HEARTBEAT_EVERY_S)
 
 
 def lock():
     """One worker per data dir: recover() would fail another worker's running job. The kernel drops the lock on a crash."""
-    f = open(files.HEARTBEAT, "a")  # noqa: SIM115 - held open while the worker runs
+    f = open(DATA.heartbeat, "a")  # noqa: SIM115 - held open while the worker runs
     try:
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         f.close()
-        sys.exit(f"another worker is already running on {files.DATA}"
+        sys.exit(f"another worker is already running on {DATA.root}"
                  f" (the service? systemctl --user stop {SERVICE})")
     return f
 
@@ -288,7 +261,7 @@ def pose_once(args):
     from ricardovsky.engines.pose import pipeline, render
 
     doc, raw, sm, meta_frames = pipeline.run(a.video, params)
-    files.write_atomic(Path(a.out), json.dumps(doc))
+    DATA.write_atomic(Path(a.out), json.dumps(doc))
     if a.render:
         render.render(a.video, a.render, raw, sm, params.conf)
 
@@ -312,30 +285,24 @@ def eval_strokes(args):
     from ricardovsky.engines.strokes.detect import StrokeParams, detect
     from ricardovsky.engines.strokes.evaluate import evaluate
 
-    con = sqlite3.connect(f"file:{db.DB}?mode=ro", uri=True)  # read-only: labels never change here
-    con.row_factory = sqlite3.Row
     videos, missing = [], []
-    # truth: the best set if it is manual, else the newest manual set; a video with neither is not evaluated (TLD-0012)
-    for v in con.execute("""SELECT v.filename, v.fps, p.hand, (SELECT id FROM stroke_sets s WHERE s.video_id = v.id
-            AND s.source = 'manual' ORDER BY s.is_best DESC, s.id DESC LIMIT 1) AS truth
-            FROM videos v LEFT JOIN players p ON p.id = v.player_id ORDER BY v.filename"""):
-        labels = [dict(r) for r in con.execute("SELECT type, start_s, contact_s, end_s FROM strokes WHERE set_id = ?", (v["truth"],))]
-        if not labels:
-            continue
-        path = files.pose_path(v["filename"])
+    with CTX.db.session(read_only=True) as s:  # read-only: labels never change here
+        labelled = s.strokes.labelled()
+    for v in labelled:
+        labels = v["labels"]
+        path = DATA.pose_path(v["filename"])
         if not path.is_file():
             missing.append(v["filename"])
             continue
         pred = detect(json.loads(path.read_text()), v["hand"] or "right")
         videos.append({"name": v["filename"], "fps": v["fps"], "labels": labels, "pred": pred})
-    con.close()
     report = (f"# Stroke spotting, stage 1 (TLD-0010)\n\nParams: `{asdict(StrokeParams())}`\n\n"
               "The thresholds were set while looking at the videos labelled on 2026-12-18, so their numbers are optimistic; "
               "videos labelled later are the honest test.\n\n"
               + (f"No pose file, skipped: {', '.join(missing)}\n\n" if missing else "") + evaluate(videos))
     print(report)
     if a.out:
-        files.write_atomic(Path(a.out), report)
+        DATA.write_atomic(Path(a.out), report)
 
 
 SERVICE = "ricardovsky-worker"  # the systemd user unit make deploy installs (TLD-0013)
@@ -357,11 +324,11 @@ def unit(checkout, python, data, config=None):
 def service():
     """python -m ricardovsky.worker service: install the unit (if changed) and restart the worker, so new code and settings load."""
     try:
-        config.load()  # a bad setting stops the deploy here; [worker] host can only be "local" until phase 2
+        CTX.settings  # noqa: B018 - a bad setting stops the deploy here; [worker] host can only be "local" until phase 2
     except ValueError as e:
         sys.exit(f"worker: {e}")
     path = Path.home() / ".config/systemd/user" / f"{SERVICE}.service"
-    text = unit(Path(__file__).parents[3], sys.executable, files.DATA, os.environ.get("RICARDOVSKY_CONFIG"))
+    text = unit(Path(__file__).parents[3], sys.executable, DATA.root, os.environ.get("RICARDOVSKY_CONFIG"))
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.is_file() or path.read_text() != text:
         path.write_text(text)
@@ -370,7 +337,7 @@ def service():
             subprocess.run(["systemctl", "--user", *cmd], check=True)
         except (OSError, subprocess.CalledProcessError) as e:  # no systemd, or no user session (e.g. over plain SSH)
             sys.exit(f"worker: systemctl --user {' '.join(cmd)} failed ({e}); run make worker by hand instead")
-    print(f"worker: {SERVICE} restarted on {files.DATA.resolve()} (logs: make worker-logs)")
+    print(f"worker: {SERVICE} restarted on {DATA.root.resolve()} (logs: make worker-logs)")
     linger = subprocess.run(["loginctl", "show-user", os.environ.get("USER", ""), "-p", "Linger", "--value"],
                             check=False, capture_output=True, text=True).stdout.strip()  # no answer: print the hint
     if linger != "yes":
@@ -379,7 +346,7 @@ def service():
 
 def settings():
     try:
-        return config.pose_params(config.load(), PoseParams)
+        return CTX.settings.pose_params(PoseParams)
     except ValueError as e:
         sys.exit(f"worker: {e}")
 
@@ -390,7 +357,7 @@ RACKET_WEIGHTS = "racket-yolo26s-pose.pt"  # in data/models/, written by make tr
 def train_racket(args):
     """Fine-tune YOLO26-pose on RacketVision's tennis rackets, score it on the test split, keep it for the objects step."""
     p = argparse.ArgumentParser(prog="python -m ricardovsky.worker train-racket", description=train_racket.__doc__)
-    p.add_argument("--rv", default=str(files.DATA / "datasets" / "racketvision" / "tennis"),
+    p.add_argument("--rv", default=str(DATA.root / "datasets" / "racketvision" / "tennis"),
                    help="RacketVision's tennis/ dir: info/*_coco.json and videos/ (default: data/datasets/racketvision/tennis)")
     p.add_argument("--epochs", type=int, default=40)
     p.add_argument("--hours", type=float, default=8.0, help="stop after this long at most (default 8)")
@@ -399,14 +366,14 @@ def train_racket(args):
 
     from ricardovsky.engines.objects import train_racket as t
 
-    ds = files.DATA / "datasets" / "racket-yolo"
+    ds = DATA.root / "datasets" / "racket-yolo"
     if not (ds / "data.yaml").is_file():
         t.fetch(a.rv)
         print("frames:", t.prepare(a.rv, ds), flush=True)
-    best = t.train(ds / "data.yaml", epochs=a.epochs, hours=a.hours, project=str(files.DATA / "models" / "racket-runs"))
+    best = t.train(ds / "data.yaml", epochs=a.epochs, hours=a.hours, project=str(DATA.models / "racket-runs"))
     score, per, recall, n = t.pck(best, ds)
     print(f"test: PCK@0.1 {score:.3f} {per}, box recall {recall:.3f} over {n} rackets")
-    out = files.DATA / "models" / RACKET_WEIGHTS
+    out = DATA.models / RACKET_WEIGHTS
     shutil.copy(best, out)
     out.with_suffix(".json").write_text(json.dumps({"pck": score, "per_keypoint": per, "box_recall": recall,
                                                     "rackets": n, "epochs": a.epochs, "hours": a.hours}))
@@ -431,9 +398,9 @@ def main():
     if model:
         PARAMS = replace(PARAMS, model=model)
 
-    version = sql("PRAGMA user_version")[0][0]
+    version = CTX.db.version()
     if version < SCHEMA_VERSION:
-        sys.exit(f"{db.DB} is at schema version {version}, the worker needs {SCHEMA_VERSION}: "
+        sys.exit(f"{CTX.db.path} is at schema version {version}, the worker needs {SCHEMA_VERSION}: "
                  "start the app once (make deploy) so it migrates the DB")
     held = lock()
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # docker/systemd stop = Ctrl-C
@@ -441,7 +408,7 @@ def main():
     beat = threading.Thread(target=heartbeat, args=(stop,), daemon=True)
     beat.start()
     recover()
-    print(f"worker: waiting for jobs in {db.DB} (Ctrl-C stops)", flush=True)
+    print(f"worker: waiting for jobs in {CTX.db.path} (Ctrl-C stops)", flush=True)
     try:
         while True:
             try:
@@ -458,7 +425,7 @@ def main():
     finally:
         stop.set()
         beat.join()
-        os.utime(files.HEARTBEAT, (0, 0))  # offline at once; the file stays, so the lock is never on a deleted file
+        os.utime(DATA.heartbeat, (0, 0))  # offline at once; the file stays, so the lock is never on a deleted file
         held.close()
 
 

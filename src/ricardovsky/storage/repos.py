@@ -1,0 +1,253 @@
+"""The SQL, one repository per table group, all over one connection (one Database.session()). Rows come back as
+dicts with their JSON columns parsed; a missing row raises NotFound."""
+import json
+import sqlite3
+
+from ricardovsky.domain.errors import Conflict, NotFound
+
+NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
+
+
+class Repo:
+    def __init__(self, con):
+        self.con = con
+
+    def one(self, what, query, *args):
+        row = self.con.execute(query, args).fetchone()
+        if row is None:
+            raise NotFound(f"{what} not found")
+        return row
+
+
+class VideoRepo(Repo):
+    """videos and players (TLD-0002)."""
+
+    SQL = """SELECT v.id, v.filename, p.name AS player, p.hand, v.played_on, v.tournament,
+        v.fps, v.duration_s, v.width, v.height,
+        b.id AS best_set_id, (SELECT count(*) FROM strokes s WHERE s.set_id = b.id) AS stroke_count  -- the best set's (TLD-0012)
+        FROM videos v LEFT JOIN players p ON p.id = v.player_id
+        LEFT JOIN stroke_sets b ON b.video_id = v.id AND b.is_best"""
+
+    def get(self, vid):
+        return dict(self.one(f"video {vid}", self.SQL + " WHERE v.id = ?", vid))
+
+    def all(self):
+        return [dict(r) for r in self.con.execute(self.SQL + " ORDER BY v.filename")]
+
+    def filenames(self):
+        return {r[0] for r in self.con.execute("SELECT filename FROM videos")}
+
+    def add(self, filename, meta):
+        """The video's id; a filename already known keeps its row. meta: (fps, duration_s, width, height)."""
+        self.con.execute("INSERT INTO videos (filename, fps, duration_s, width, height) VALUES (?, ?, ?, ?, ?)"
+                         " ON CONFLICT (filename) DO NOTHING", (filename, *meta))
+        return self.con.execute("SELECT id FROM videos WHERE filename = ?", (filename,)).fetchone()[0]
+
+    def player_id(self, vid):
+        return self.one(f"video {vid}", "SELECT player_id FROM videos WHERE id = ?", vid)[0]
+
+    def player(self, name):
+        """The id of the player of that name, created if new."""
+        self.con.execute("INSERT INTO players (name) VALUES (?) ON CONFLICT (name) DO NOTHING", (name,))
+        return self.con.execute("SELECT id FROM players WHERE name = ?", (name,)).fetchone()[0]
+
+    def set_hand(self, pid, hand):
+        self.con.execute("UPDATE players SET hand = ? WHERE id = ?", (hand, pid))
+
+    COLUMNS = ("played_on", "tournament", "player_id")
+
+    def update(self, vid, cols):
+        assert set(cols) <= set(self.COLUMNS), cols  # column names come from the fixed tuple
+        self.con.execute(f"UPDATE videos SET {', '.join(f'{k} = ?' for k in cols)} WHERE id = ?", (*cols.values(), vid))
+
+    def by_filename(self, filename):
+        """(id, the player's hand or None) of the video with that file, for the worker."""
+        return tuple(self.one(filename, "SELECT v.id, p.hand FROM videos v LEFT JOIN players p ON p.id = v.player_id"
+                                        " WHERE v.filename = ?", filename))
+
+
+class StrokeRepo(Repo):
+    """stroke_sets and their strokes (TLD-0002, 0004, 0012)."""
+
+    STROKE_SQL = "SELECT id, type, start_s, end_s, contact_s, notes FROM strokes"
+    SET_SQL = """SELECT id, video_id, name, source, params, is_best, created_at,
+        (SELECT count(*) FROM strokes s WHERE s.set_id = stroke_sets.id) AS stroke_count FROM stroke_sets"""
+    NO_BEST = "NOT EXISTS (SELECT 1 FROM stroke_sets WHERE video_id = ? AND is_best)"  # a video's first manual set is its best
+    FIELDS = ("type", "start_s", "end_s", "contact_s", "notes")
+
+    @staticmethod
+    def as_set(row):
+        return {**dict(row), "is_best": bool(row["is_best"]), "params": row["params"] and json.loads(row["params"])}
+
+    def get_set(self, set_id):
+        return self.as_set(self.one(f"stroke set {set_id}", self.SET_SQL + " WHERE id = ?", set_id))
+
+    def sets(self, vid):
+        return [self.as_set(r) for r in self.con.execute(self.SET_SQL + " WHERE video_id = ? ORDER BY id DESC", (vid,))]
+
+    def add_manual_set(self, vid, name):
+        """A manual set, the video's best if it has none yet."""
+        return self.con.execute(f"INSERT INTO stroke_sets (video_id, name, source, is_best) VALUES (?, ?, 'manual', {self.NO_BEST})"
+                                " RETURNING id", (vid, name, vid)).fetchone()[0]
+
+    def add_auto_set(self, vid, name, params, strokes):
+        """An automatic run's set (never the best) and its strokes [{type, start_s, contact_s, end_s, score}]."""
+        set_id = self.con.execute("INSERT INTO stroke_sets (video_id, name, source, params) VALUES (?, ?, 'auto', ?) RETURNING id",
+                                  (vid, name, json.dumps(params))).fetchone()[0]
+        self.con.executemany("INSERT INTO strokes (set_id, type, start_s, contact_s, end_s, score) VALUES (?, ?, ?, ?, ?, ?)",
+                             [(set_id, s["type"], s["start_s"], s["contact_s"], s["end_s"], s["score"]) for s in strokes])
+        return set_id
+
+    def copy_strokes(self, to_set, from_set):
+        self.con.execute("INSERT INTO strokes (set_id, type, start_s, end_s, contact_s, notes)"
+                         " SELECT ?, type, start_s, end_s, contact_s, notes FROM strokes WHERE set_id = ?", (to_set, from_set))
+
+    def clear_best(self, vid):
+        self.con.execute("UPDATE stroke_sets SET is_best = 0 WHERE video_id = ? AND is_best", (vid,))
+
+    def update_set(self, set_id, fields):
+        assert set(fields) <= {"name", "is_best"}, fields
+        if fields:
+            self.con.execute(f"UPDATE stroke_sets SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?",
+                             (*fields.values(), set_id))
+
+    def delete_set(self, set_id):
+        self.con.execute("DELETE FROM stroke_sets WHERE id = ?", (set_id,))  # its strokes: ON DELETE CASCADE
+
+    def labelled(self):
+        """Each video with its truth, for scoring: the best set if it is manual, else the newest manual set; a video
+        with neither, or with an empty one, is left out (TLD-0012). [{filename, fps, hand, labels}]"""
+        out = []
+        for v in self.con.execute("""SELECT v.filename, v.fps, p.hand, (SELECT id FROM stroke_sets s WHERE s.video_id = v.id
+                AND s.source = 'manual' ORDER BY s.is_best DESC, s.id DESC LIMIT 1) AS truth
+                FROM videos v LEFT JOIN players p ON p.id = v.player_id ORDER BY v.filename""").fetchall():
+            labels = [dict(r) for r in self.con.execute("SELECT type, start_s, contact_s, end_s FROM strokes WHERE set_id = ?",
+                                                        (v["truth"],))]
+            if labels:
+                out.append({"filename": v["filename"], "fps": v["fps"], "hand": v["hand"], "labels": labels})
+        return out
+
+    def get(self, sid):
+        return dict(self.one(f"stroke {sid}", self.STROKE_SQL + " WHERE id = ?", sid))
+
+    def strokes(self, set_id):
+        return [dict(r) for r in self.con.execute(self.STROKE_SQL + " WHERE set_id = ? ORDER BY start_s", (set_id,))]
+
+    def add(self, set_id, fields):
+        return self.con.execute("INSERT INTO strokes (set_id, type, start_s, end_s, contact_s, notes) VALUES (?, ?, ?, ?, ?, ?)",
+                                (set_id, *(fields.get(k) for k in self.FIELDS))).lastrowid
+
+    def update(self, sid, fields):
+        assert set(fields) <= set(self.FIELDS), fields
+        if fields:
+            self.con.execute(f"UPDATE strokes SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?", (*fields.values(), sid))
+
+    def delete(self, sid):
+        self.con.execute("DELETE FROM strokes WHERE id = ?", (sid,))
+
+
+class CourtRepo(Repo):
+    """court_shots (TLD-0014): the court found in each camera shot, and the owner's edits."""
+
+    SQL = """SELECT s.id, s.start_frame, s.end_frame, s.auto, s.keypoints, s.pinned, s.score, s.edited, v.width, v.height
+        FROM court_shots s JOIN videos v ON v.id = s.video_id"""
+
+    @staticmethod
+    def as_shot(row):
+        return {**dict(row), **{k: row[k] and json.loads(row[k]) for k in ("auto", "keypoints", "pinned")},
+                "edited": bool(row["edited"])}
+
+    def get(self, sid):
+        return self.as_shot(self.one(f"court shot {sid}", self.SQL + " WHERE s.id = ?", sid))
+
+    def shots(self, vid):
+        return [self.as_shot(r) for r in self.con.execute(self.SQL + " WHERE s.video_id = ? ORDER BY s.start_frame", (vid,))]
+
+    def shots_of(self, filename):
+        """[(start_frame, end_frame, keypoints or None)] of the video with that file, in frame order."""
+        return [(s, e, kp and json.loads(kp)) for s, e, kp in self.con.execute(
+            "SELECT start_frame, end_frame, keypoints FROM court_shots s JOIN videos v ON v.id = s.video_id"
+            " WHERE v.filename = ? ORDER BY start_frame", (filename,))]
+
+    def edit(self, sid, keypoints, pinned):
+        self.con.execute("UPDATE court_shots SET keypoints = ?, pinned = ?, edited = 1 WHERE id = ?",
+                         (keypoints and json.dumps(keypoints), json.dumps(pinned), sid))
+
+    def reset(self, sid):
+        self.con.execute("UPDATE court_shots SET keypoints = auto, pinned = '[]', edited = 0 WHERE id = ?", (sid,))
+
+    def replace_auto(self, vid, shots):
+        """The court step's shots [{start, end, keypoints, score}] in place of the ones never edited; a new shot that
+        overlaps an edited one is dropped. The number of edited shots kept."""
+        self.con.execute("DELETE FROM court_shots WHERE video_id = ? AND NOT edited", (vid,))
+        kept = self.con.execute("SELECT start_frame, end_frame FROM court_shots WHERE video_id = ?", (vid,)).fetchall()
+        # same video, same settings: the same shots, so an edited shot stands where its new twin would.
+        # ponytail: after an engine change a new shot overlapping an edited one is dropped, leaving frames with no
+        # shot (no court, no Place court); split the new shot around the edited one if that ever matters
+        new = [s for s in shots if not any(s["start"] < e and b < s["end"] for b, e in kept)]
+        self.con.executemany("INSERT INTO court_shots (video_id, start_frame, end_frame, auto, keypoints, score)"
+                             " VALUES (?, ?, ?, ?, ?, ?)",
+                             [(vid, s["start"], s["end"], s["keypoints"] and json.dumps(s["keypoints"]),
+                               s["keypoints"] and json.dumps(s["keypoints"]), s["score"]) for s in new])
+        return len(kept)
+
+
+class JobRepo(Repo):
+    """jobs (TLD-0007): the API queues and cancels, the worker claims, reports and finishes."""
+
+    SQL = "SELECT id, video_id, step, status, progress, message, created_at, started_at, finished_at FROM jobs"
+
+    def get(self, jid):
+        return dict(self.one(f"job {jid}", self.SQL + " WHERE id = ?", jid))
+
+    def add(self, vid, step):
+        try:
+            return self.con.execute("INSERT INTO jobs (video_id, step) VALUES (?, ?)", (vid, step)).lastrowid
+        except sqlite3.IntegrityError as e:
+            if "UNIQUE" not in str(e):  # unknown_step -> 422 by the app's IntegrityError handler
+                raise
+            raise Conflict(f"one_active_job: {step} is already queued or running for this video") from None
+
+    def latest(self, vid):
+        """The latest job of each step: {step: job}."""
+        rows = self.con.execute(self.SQL + " WHERE id IN (SELECT max(id) FROM jobs WHERE video_id = ? GROUP BY step)", (vid,))
+        return {r["step"]: dict(r) for r in rows}
+
+    def cancel(self, jid):
+        """queued -> cancelled at once; running -> cancelling (the worker stops it). False if it had already ended."""
+        return bool(self.con.execute(
+            "UPDATE jobs SET status = iif(status = 'queued', 'cancelled', 'cancelling'),"
+            f" finished_at = iif(status = 'queued', {NOW}, NULL)"
+            " WHERE id = ? AND status IN ('queued', 'running', 'cancelling')", (jid,)).rowcount)
+
+    def recover(self):
+        """Jobs a dead worker left behind."""
+        self.con.execute(f"UPDATE jobs SET status = 'failed', message = 'worker restarted', finished_at = {NOW} WHERE status = 'running'")
+        self.con.execute(f"UPDATE jobs SET status = 'cancelled', finished_at = {NOW} WHERE status = 'cancelling'")
+
+    def claim(self):
+        """The oldest queued job, now running ({id, step, filename}); None when the queue is empty. One statement, so atomic."""
+        row = self.con.execute(f"""UPDATE jobs SET status = 'running', progress = 0, started_at = {NOW}
+            WHERE id = (SELECT id FROM jobs WHERE status = 'queued' ORDER BY id LIMIT 1)
+            RETURNING id, step, (SELECT filename FROM videos WHERE videos.id = jobs.video_id) AS filename""").fetchall()
+        return dict(row[0]) if row else None
+
+    def progress(self, jid, fraction):
+        """False when the job is no longer running (cancelled)."""
+        return bool(self.con.execute("UPDATE jobs SET progress = ? WHERE id = ? AND status = 'running' RETURNING id",
+                                     (fraction, jid)).fetchall())
+
+    def finish(self, jid, status, message):
+        # cancelling too: a cancel that lands after the last progress write is too late, the result is in place
+        self.con.execute(f"UPDATE jobs SET status = ?, message = ?, progress = iif(? = 'done', 1, progress), finished_at = {NOW}"
+                         " WHERE id = ? AND status IN ('running', 'cancelling')", (status, message, status, jid))
+
+    def cancelled(self, jid):
+        self.con.execute(f"UPDATE jobs SET status = 'cancelled', finished_at = {NOW} WHERE id = ? AND status = 'cancelling'", (jid,))
+
+
+class Repos:
+    """The repositories of one session, sharing its connection and its transaction."""
+
+    def __init__(self, con):
+        self.videos, self.strokes, self.court, self.jobs = VideoRepo(con), StrokeRepo(con), CourtRepo(con), JobRepo(con)

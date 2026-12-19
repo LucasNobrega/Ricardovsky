@@ -18,7 +18,9 @@ from fastapi.testclient import TestClient
 from ricardovsky import config
 from ricardovsky.api import jobs
 from ricardovsky.api.main import app
-from ricardovsky.storage import db, files
+from ricardovsky.app import App
+
+db, files = App.get().db, App.get().data
 
 
 def make_clip(path, fps=10, frames=20, size=(64, 48)):
@@ -32,7 +34,7 @@ def test_api():
     with TestClient(app) as c:
         # empty data dir: schema created, latest version, no videos
         assert DATA.is_dir()
-        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) == 6
+        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.migrations) == 6
         assert c.get("/api/videos").json() == []
 
         # the two pages (TLD-0005)
@@ -162,11 +164,11 @@ def check_court(c, vid):
     """TLD-0014: the shots the court step stored; an edit re-fits a whole court; reset, place, remove; bad bodies."""
     import json
 
-    from ricardovsky.api.court import default_court
     from ricardovsky.domain import court
+    from ricardovsky.domain.geometry import Court
     r = c.get(f"/api/videos/{vid}/court")
     assert r.status_code == 200 and r.json() == {"points": [n for n, _, _ in court.POINTS], "lines": [list(x) for x in court.LINES], "shots": []}
-    auto = default_court(64, 48)
+    auto = Court.default(64, 48).keypoints
     with db.connect() as con:
         con.execute("INSERT INTO court_shots (video_id, start_frame, end_frame, auto, keypoints, score) VALUES (?, 0, 12, ?, ?, 0.9)",
                     (vid, json.dumps(auto), json.dumps(auto)))
@@ -283,7 +285,7 @@ def check_jobs(c, vid):
     assert r.status_code == 409 and "Body pose" in r.json()["detail"], r.text
     pose.with_suffix(".hidden").rename(pose)
     assert c.get(f"/api/videos/{vid}/objects").status_code == 404
-    files.OBJECTS.mkdir(exist_ok=True)
+    files.objects.mkdir(exist_ok=True)
     files.objects_path(name).write_text('{"version": 1}')
     assert c.get(f"/api/videos/{vid}/objects").json() == {"version": 1}
     files.objects_path(name).unlink()
@@ -314,12 +316,12 @@ def check_jobs(c, vid):
     assert c.post("/api/jobs/999/cancel").status_code == 404
 
     # worker_online follows the heartbeat file's age
-    files.HEARTBEAT.touch()
+    files.heartbeat.touch()
     assert c.get(url).json()["worker_online"] is True
     old = time.time() - jobs.WORKER_TIMEOUT_S - 1
-    os.utime(files.HEARTBEAT, (old, old))
+    os.utime(files.heartbeat, (old, old))
     assert c.get(url).json()["worker_online"] is False
-    files.HEARTBEAT.unlink()
+    files.heartbeat.unlink()
 
 
 def check_upload(c):
@@ -390,14 +392,14 @@ def settings(**env):
 
 def test_migrate_from_v1():
     """A DB created before TLD-0007 (user_version 1) gains the jobs table and keeps its rows."""
-    full, path = db.MIGRATIONS, db.DB
-    db.DB = Path(tempfile.mkdtemp()) / "v1.db"
+    full, path = db.migrations, db.path
+    db.path = Path(tempfile.mkdtemp()) / "v1.db"
     try:
-        db.MIGRATIONS = full[:1]
+        db.migrations = full[:1]
         db.migrate()
         with db.connect() as con:
             con.execute("INSERT INTO videos (filename, fps, duration_s, width, height) VALUES ('old.mp4', 25, 3, 64, 48)")
-        db.MIGRATIONS = full
+        db.migrations = full
         db.migrate()
         con = db.connect()
         assert con.execute("PRAGMA user_version").fetchone()[0] == 6
@@ -407,22 +409,22 @@ def test_migrate_from_v1():
         assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         con.close()
     finally:
-        db.MIGRATIONS, db.DB = full, path
+        db.migrations, db.path = full, path
 
 
 def test_migrate_stroke_types():
     """Migration 3 (TLD-0010) rebuilds strokes: rows and ids kept, other -> unknown, the slices accepted."""
-    full, path = db.MIGRATIONS, db.DB
-    db.DB = Path(tempfile.mkdtemp()) / "v2.db"
+    full, path = db.migrations, db.path
+    db.path = Path(tempfile.mkdtemp()) / "v2.db"
     try:
-        db.MIGRATIONS = full[:2]
+        db.migrations = full[:2]
         db.migrate()
         with db.connect() as con:
             vid = con.execute("INSERT INTO videos (filename, fps, duration_s, width, height)"
                               " VALUES ('old.mp4', 25, 9, 64, 48) RETURNING id").fetchone()[0]
             con.executemany("INSERT INTO strokes (id, video_id, type, start_s, end_s, contact_s) VALUES (?, ?, ?, 1, 2, 1.5)",
                             [(7, vid, "forehand"), (9, vid, "other")])
-        db.MIGRATIONS = full[:3]  # strokes still hang off videos at v3
+        db.migrations = full[:3]  # strokes still hang off videos at v3
         db.migrate()
         con = db.connect()
         assert con.execute("PRAGMA user_version").fetchone()[0] == 3
@@ -443,15 +445,15 @@ def test_migrate_stroke_types():
         assert con.execute("SELECT name FROM sqlite_master WHERE name = 'strokes_video_start'").fetchone()
         con.close()
     finally:
-        db.MIGRATIONS, db.DB = full, path
+        db.migrations, db.path = full, path
 
 
 def test_migrate_stroke_sets():
     """Migration 4 (TLD-0012): every stroke moves, id and fields kept, into its video's Manual set, marked best; jobs kept."""
-    full, path = db.MIGRATIONS, db.DB
-    db.DB = Path(tempfile.mkdtemp()) / "v3.db"
+    full, path = db.migrations, db.path
+    db.path = Path(tempfile.mkdtemp()) / "v3.db"
     try:
-        db.MIGRATIONS = full[:3]
+        db.migrations = full[:3]
         db.migrate()
         with db.connect() as con:
             a, b, empty = (con.execute("INSERT INTO videos (filename, fps, duration_s, width, height) VALUES (?, 25, 9, 64, 48)"
@@ -462,7 +464,7 @@ def test_migrate_stroke_sets():
             before = [tuple(r) for r in con.execute("SELECT id, video_id, type, start_s, end_s, contact_s, notes, created_at"
                                                     " FROM strokes ORDER BY id")]
             jobs = [tuple(r) for r in con.execute("SELECT * FROM jobs")]
-        db.MIGRATIONS = full
+        db.migrations = full
         db.migrate()
         con = db.connect()
         assert con.execute("PRAGMA user_version").fetchone()[0] == 6
@@ -496,13 +498,13 @@ def test_migrate_stroke_sets():
         assert [r[0] for r in con.execute("SELECT id FROM strokes")] == [8]
         con.close()
     finally:
-        db.MIGRATIONS, db.DB = full, path
+        db.migrations, db.path = full, path
 
 
 def test_net_from_camera():
     """#24: a court seen by a known broadcast-like camera gives back that camera's net, posts up the image."""
-    from ricardovsky.api.court import net
     from ricardovsky.domain import court
+    from ricardovsky.domain.geometry import Court, Net
     w, h, f = 1280, 720, 1500.0
     centre = np.array([0.5, -30.0, 9.0])  # metres: behind the near baseline, 9 m up
     z = np.array([0, 2.0, 0]) - centre
@@ -515,7 +517,7 @@ def test_net_from_camera():
     def proj(pt):
         q = p @ [*pt, 1]
         return q[:2] / q[2]
-    got = net([proj((mx, my, 0)).tolist() for mx, my in court.METRES], w, h)
+    got = Net.drawing(Court([proj((mx, my, 0)).tolist() for mx, my in court.METRES]), w, h)
     px = court.NET_END_X
     sag = lambda sx: court.NET_CENTRE_H + (court.NET_POST_H - court.NET_CENTRE_H) * (sx / px) ** 2
     assert np.abs(np.array(got["tape"]) - [proj((sx, 0, sag(sx))) for sx in np.linspace(-px, px, 9)]).max() < 0.1

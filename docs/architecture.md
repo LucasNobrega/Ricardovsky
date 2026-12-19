@@ -31,9 +31,10 @@ The code is one package, `src/ricardovsky/` (src layout, `pyproject.toml`, insta
 web/                      the pages: HTML, CSS, native ES modules, no build step; served at /static/
 src/ricardovsky/
   api/                    FastAPI app (image env): main.py + one module per resource (videos, strokes, jobs, court)
-  config.py               settings, stdlib only
-  storage/                stdlib only: the DB (db.py, migrations/*.sql), the data/ layout (files.py)
-  domain/                 stdlib only: the court model (court.py)
+  app.py                  the composition root: App.get() builds the shared objects (DataDir, Database, Settings)
+  config.py               settings (typed Settings), stdlib only
+  storage/                stdlib only: Database (database.py, migrations/*.sql), the repositories (repos.py), DataDir (data_dir.py)
+  domain/                 the court model (court.py), Court, Camera and Net (geometry.py, numpy + OpenCV), errors
   worker/                 python -m ricardovsky.worker: the job loop, and ... pose VIDEO (one run, no DB)
   engines/                pure engines (host env): pose/ = video path + params in, contract v1 dict out; strokes/, court/, objects/
 tests/                    one file per part, run as python -m tests.<name> from the repo root
@@ -53,7 +54,8 @@ flowchart LR
 - `api/` imports `config`, `storage/` and `domain/`, never `engines/` or `worker/`. The image has no torch, so the rule is also physical.
 - `worker/` imports `config`, `storage/`, `domain/` and `engines/`; it is the only bridge between them.
 - `engines/` imports no other part of the package: no DB, no `data/` layout, no config. `tests/test_pose.py` checks this with `ast`.
-- `config`, `storage/` and `domain/` use the stdlib only, since both environments import them.
+- `config`, `app` and `storage/` use the stdlib only, `domain/` adds numpy and OpenCV (in both environments). None of them, nor `api/`, imports `engines/` or `worker/`: `tests/test_pose.py` checks it with `ast`.
+- Only `storage/` holds SQL and sees `sqlite3`: routers and the worker call the repositories of one `Database.session()`. A missing row raises `NotFound`, a refused constraint `Invalid`, and `api/main.py` maps `NotFound`/`Conflict`/`Invalid` to 404/409/422 in one handler.
 - Job statuses and stroke types are `CHECK` constraints in the schema, their single definition.
 
 | Environment | Installs | Runs | Imports |
@@ -75,16 +77,20 @@ The two environments exist because `ultralytics` pulls `opencv-python` and the a
 | `web/objects.js` | the Ball and Racket layers ([TLD-0011](tld/0011-ball-and-racket-tracking.md)) on their own canvas over the skeleton: the ball as a dot with a fading 0.3 s trail, filled points hollow, a ring for a moment at each bounce (solid) or hit (dashed); the near racket as its 5 keypoints, the head outline through top, right, bottom, left and the shaft to the handle, dark-outlined, low-confidence points faded |
 | `web/pipeline.js` | Pipeline panel: Run / Cancel / progress for Body pose, Court, Ball and Strokes, polls only while a job is active |
 | `web/common.js`, `style.css` | shared by both pages (`common.js` is imported by `home.js` and the Labelling modules): health check, `CONFIG` (`GET /api/config`, fetched once, top-level `await`), `api()` fetch helper, stroke types, date format; one stylesheet |
-| `api/main.py` | FastAPI app (`ricardovsky.api.main:app`): serves the two pages and health/info, includes the resource routers; maps `IntegrityError` to `422`; sends `Cache-Control: no-cache` on the pages and `/static/*`, so a deploy reaches the browser on the next load; `GET /api/config`; on startup checks the settings, migrates the DB and deletes `.upload-*.part` left by a restart mid-upload. No SQL here |
-| `api/videos.py` | `/api/videos*`: the `data/` scan + OpenCV probe, metadata, the file (Range), the pose file, the objects file, upload; their SQL and bodies |
-| `api/strokes.py` | `/api/videos/{id}/stroke-sets`, `/api/stroke-sets/{id}[/strokes]`, `/api/strokes/{id}`; their SQL and bodies |
-| `api/court.py` | `/api/videos/{id}/court`, `/api/court-shots/{id}[/reset]`: a video's court shots, and the owner's edits, each re-fitted to a whole court with OpenCV (`findHomography`); per shot, the net from the camera of its homography (`camera()`, `net()`) |
+| `api/main.py` | FastAPI app (`ricardovsky.api.main:app`): serves the two pages and health/info, includes the resource routers; maps the domain errors to 404/409/422; sends `Cache-Control: no-cache` on the pages and `/static/*`, so a deploy reaches the browser on the next load; `GET /api/config`; on startup checks the settings, migrates the DB and deletes `.upload-*.part` left by a restart mid-upload. No SQL here |
+| `api/videos.py` | `/api/videos*`: the `data/` scan + OpenCV probe, metadata, the file (Range), the pose file, the objects file, upload; their bodies (the SQL is in `VideoRepo`) |
+| `api/strokes.py` | `/api/videos/{id}/stroke-sets`, `/api/stroke-sets/{id}[/strokes]`, `/api/strokes/{id}`; their bodies (the SQL is in `StrokeRepo`) |
+| `api/court.py` | `/api/videos/{id}/court`, `/api/court-shots/{id}[/reset]`: a video's court shots, and the owner's edits, each re-fitted to a whole court (`Court.through`); per shot, the net (`Net.drawing`) |
 | `api/jobs.py` | `/api/videos/{id}/jobs`, `/api/jobs/{id}/cancel`, the worker's heartbeat age; refuses the `objects` step before a pose file exists |
-| `storage/db.py` | `connect()` (foreign keys on, WAL, 5 s busy timeout), per-request `session()`, forward-only `migrate()` keyed by `PRAGMA user_version`; stdlib only, so the worker imports it too |
-| `storage/files.py` | the `data/` root (`RICARDOVSKY_DATA`) and layout: `video_path()`, `pose_path()` (`poses/<filename>.json`), `objects_path()` (`objects/<filename>.json`), the heartbeat file; `write_atomic()` (`.part` + `os.replace`); stdlib only |
-| `config.py` | settings ([TLD-0008](tld/0008-application-configuration.md)): code defaults < `ricardovsky.toml` < `RICARDOVSKY_<SECTION>_<KEY>`, checked, read once per process (`load()`); `[pose]` passes through to the engine's `PoseParams`; stdlib only |
+| `app.py` | the composition root (TLD-0015): `App.get()`, once per process, builds the `DataDir` from `RICARDOVSKY_DATA`, the `Database` on its `ricardovsky.db`, and gives the `Settings`; the API and the worker take them from it |
+| `storage/database.py` | `Database(path)`: `connect()` (foreign keys on, WAL, 5 s busy timeout; or read-only), `session()` (one connection and transaction, yields the repositories; `IntegrityError` → `Invalid`), forward-only `migrate()` keyed by `PRAGMA user_version`; stdlib only |
+| `storage/repos.py` | all the SQL: `VideoRepo`, `StrokeRepo`, `CourtRepo`, `JobRepo` over one session's connection, rows as dicts with their JSON parsed, `NotFound` for a missing row |
+| `storage/data_dir.py` | `DataDir(root)`: the `data/` layout: `video_path()`, `pose_path()` (`poses/<filename>.json`), `objects_path()` (`objects/<filename>.json`), `models`, the heartbeat file, `inside()` (a DB name never leaves its folder), upload and half-written files; `write_atomic()` (`.part` + `os.replace`); stdlib only |
+| `config.py` | settings ([TLD-0008](tld/0008-application-configuration.md)): code defaults < `ricardovsky.toml` < `RICARDOVSKY_<SECTION>_<KEY>`, checked, read once per process (`load()` → typed `Settings`: `upload`, `ui`, `worker`, `pose`); `[pose]` passes through to the engine's `PoseParams`; stdlib only |
 | `storage/migrations/schema.sql`, `schema-2-jobs.sql` … `schema-6-objects.sql` | migration steps 1 (players, videos, strokes), 2 (jobs), 3 (stroke types for TLD-0010: the slices and `unknown`, a table rebuild), 4 (stroke sets for TLD-0012: each video's strokes move into a `Manual` set, `strokes` and `jobs` rebuilt) 5 (`court_shots` for TLD-0014, `jobs` rebuilt for the `court` step) and 6 (`jobs` rebuilt for the `objects` step, TLD-0011): tables, `CHECK` constraints, indexes |
 | `domain/court.py` | the court model: ITF dimensions in metres (origin at the centre of the net, y towards the far baseline), the 14 keypoints in their stored order, the 9 painted lines; stdlib only |
+| `domain/geometry.py` | `Court` (the 14 keypoints in pixels: `homography()`, `through(pinned)` re-fits around the owner's points, `default()`), `Camera.from_homography()` (focal length by Zhang's constraints), `Net.drawing()` (ground line, posts, tape) |
+| `domain/errors.py` | `NotFound`, `Conflict`, `Invalid`: what can go wrong in a request, without HTTP |
 | `worker/__main__.py` | pipeline worker (`python -m ricardovsky.worker`; `python -m ricardovsky.worker pose VIDEO` runs the engine once on a file, no DB; `python -m ricardovsky.worker service` installs and restarts it as the systemd user service, TLD-0013): claims queued jobs, runs the step (`pose`; `court`: the court per shot, keeping the shots the owner edited; `objects`: the ball track and its bounces, and the near racket when its weights exist; or `strokes`: stage 1 spotting saved as a new auto stroke set), writes progress and the result, honours Cancel, recovers after a crash |
 | `engines/pose/params.py` | `PoseParams`: the pose run's settings, defaults and range checks (stdlib only) |
 | `engines/pose/pipeline.py` | `run(video, params, progress)`: detect → stitch → smooth → contract, and the `params` record; the one pose run, called by the worker's job loop and its one-shot CLI (`make pose`). No DB, no `data/` layout |

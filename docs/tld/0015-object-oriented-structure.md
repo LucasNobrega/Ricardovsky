@@ -1,6 +1,6 @@
 # TLD-0015: Object-oriented structure, pluggable algorithms
 
-**Status:** Approved · **Date:** 2026-12-19 · **PR:** #31 (layout)
+**Status:** Approved · **Date:** 2026-12-19 · **PR:** #31 (layout), #32 (core)
 
 ## Goal
 
@@ -174,7 +174,7 @@ Five PRs in order, each behaviour-preserving and green on its own. Rollback is a
 ## Tasks
 
 - [x] **PR 1, layout:** `pyproject.toml`, `src/ricardovsky/` and `web/`; move the code without changing it; update the Dockerfile, the compose files, the Makefile, CI and the systemd unit; remove `app/` and the stray weights.
-- [ ] **PR 2, core:** `config.py` (typed Settings), `registry.py`, `app.py`, `domain/` (Court, Net, Camera…), `storage/` (Database, DataDir, repositories).
+- [x] **PR 2, core:** `config.py` (typed Settings), `app.py`, `domain/` (Court, Net, Camera, errors), `storage/` (Database, DataDir, repositories). As built: `registry.py` moves to PR 4 with the first strategies it registers; rows stay dicts (no row dataclasses until a rule needs a type).
 - [ ] **PR 3, backend:** services and thin routers on top of PR 2.
 - [ ] **PR 4, engines and worker:** base classes, today's algorithms as implementations split into stages, config sections choosing them, `Step` classes, `Worker`, `cli.py`.
 - [ ] **PR 5, frontend:** `ApiClient`, `Player`, `Overlay` + `Layer` classes, panels, thin entry points.

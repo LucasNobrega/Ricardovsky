@@ -152,6 +152,20 @@ def test_engines_import_no_project_package():
                     f"{path} imports {name}"
 
 
+
+def test_app_side_never_imports_engines():
+    """TLD-0015: the API and what it stands on (config, app, storage/, domain/) never load engines/ or the worker, so
+    the image needs no torch."""
+    root = Path(__file__).parent.parent / "src" / "ricardovsky"
+    for path in [root / "config.py", root / "app.py", *(root / "api").rglob("*.py"), *(root / "storage").rglob("*.py"),
+                 *(root / "domain").rglob("*.py")]:
+        for node in ast.walk(ast.parse(path.read_text())):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                [node.module] if isinstance(node, ast.ImportFrom) and node.module else []
+            for name in names:
+                assert not name.startswith(("ricardovsky.engines", "ricardovsky.worker")), f"{path} imports {name}"
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

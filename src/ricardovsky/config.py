@@ -1,9 +1,11 @@
 """Settings (TLD-0008): code defaults < ricardovsky.toml < env RICARDOVSKY_<SECTION>_<KEY>. Read once per process,
 so a change needs a restart. [pose] is passed through as a dict: the engine's PoseParams owns its defaults and checks."""
 import copy
+import dataclasses
 import functools
 import os
 import tomllib
+from dataclasses import dataclass
 
 DEFAULTS = {
     "upload": {"max_mb": 1024, "extensions": [".mp4", ".webm", ".mov"]},
@@ -88,9 +90,51 @@ def read(path=None, env=None):
     return cfg
 
 
+@dataclass(frozen=True)
+class Upload:
+    max_mb: int
+    extensions: list
+
+
+@dataclass(frozen=True)
+class Ui:
+    contact_show_s: float
+    playback_rates: list
+    layers: dict
+    skeleton_scale: float
+
+
+@dataclass(frozen=True)
+class Worker:
+    host: str
+
+
+@dataclass(frozen=True)
+class Settings:
+    """The checked settings, one typed section each. [pose] stays a dict: the engine's PoseParams checks it."""
+    upload: Upload
+    ui: Ui
+    worker: Worker
+    pose: dict
+    sources: dict  # "section.key" -> the file or env var that set it
+
+    @classmethod
+    def read(cls, path=None, env=None):
+        cfg = read(path, env)
+        return cls(Upload(**cfg["upload"]), Ui(**cfg["ui"]), Worker(**cfg["worker"]), cfg["pose"], cfg["sources"])
+
+    def page(self):
+        """What the pages need: an allowlist, never paths or pose internals."""
+        return {"ui": dataclasses.asdict(self.ui), "upload": dataclasses.asdict(self.upload)}
+
+    def pose_params(self, PoseParams):
+        return pose_params({"pose": self.pose, "sources": self.sources}, PoseParams)
+
+
 @functools.cache
 def load():
-    return read()
+    """The settings of this process, read once (a change needs a restart)."""
+    return Settings.read()
 
 
 def pose_params(cfg, PoseParams):
