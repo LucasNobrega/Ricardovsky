@@ -153,7 +153,7 @@ class ObjectsStep(Step):
         detector = self.ball["detector"]
         dets, frames, fps, (width, height) = detector.detect(video, detector.weights(self.data.models), cuts=cuts,
                                                              progress=progress)
-        dets = self.ball["picker"].pick(dets, fps, width)  # {frame: (x, y, conf)}
+        dets = self.ball["picker"].pick(dets, fps, width, on_court(shots))  # {frame: (x, y, conf)}
         court_of = courts(shots)
         track, filled, events, dropped = self.track.clean(
             {f: d[:2] for f, d in dets.items()}, frames, fps, width, cuts=cuts, pose=pose,

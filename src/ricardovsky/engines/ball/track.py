@@ -23,6 +23,9 @@ class TrackParams:
     reach: float = 3.5  # forearms (elbow to wrist) from a wrist: a ball this close is at the racket (it adds ~2.5)
     margin_m: float = 1.0  # a bounce lands on the court or this close to its lines
     static_s: float = 1.0  # a candidate in the same place (within tol) for most of this long is a fixed spot, not the ball
+    still_m: float = 0.5  # metres: where the frame has a court, "the same place" is this close on the court
+    static_share: float = 0.5  # a fixed spot: in the same place in this share of the frames static_s around it (a ball
+    # lying still is part of the detector's background, so it is seen only now and then: 60-80 % of the frames on IW)
 
 
 class Quadratic:
@@ -42,17 +45,19 @@ class Quadratic:
 
 @register("ball.picker", "nearest")
 class NearestPicker(CandidatePicker):
-    """Drop the fixed spots (a candidate with one within tol in 80 % of the frames static_s around it: a ball in play
-    moves), then follow the candidate nearest the last pick if a ball could get there, else take the biggest."""
+    """Drop the fixed spots (a candidate with one in the same place in static_share of the frames static_s around it: a ball in
+    play moves), then follow the candidate nearest the last pick if a ball could get there, else take the biggest.
+    The same place is on the court where the frame has one: a camera pan moves a ball lying on the court, or a mark on
+    it, across the picture, not across the court. Elsewhere it is in the picture."""
 
     Params = TrackParams
 
-    def pick(self, cands, fps, width):
+    def pick(self, cands, fps, width, ground=None):
         p = self.params
-        pts = {f: np.array([c[:2] for c in cs], float) for f, cs in cands.items()}
-        out, last = {}, None
+        pts = self.places(cands, width, ground)
+        out, last, ends = {}, None, (min(cands, default=0), max(cands, default=0))
         for f in sorted(cands):
-            moving = [c for c in cands[f] if not self.fixed(pts, f, np.array(c[:2]), fps, width)]
+            moving = [c for c, xy in zip(cands[f], pts[f]) if not self.fixed(pts, f, xy, fps, ends)]
             if not moving:
                 continue
             if last is not None and 0 < f - last[0] <= p.max_gap_s * fps + 1:
@@ -63,10 +68,28 @@ class NearestPicker(CandidatePicker):
             last = (f, out[f][:2])
         return out
 
-    def fixed(self, pts, f, xy, fps, width):
-        n, tol = max(1, round(self.params.static_s * fps / 2)), self.params.tol * width
-        near = sum(1 for g in range(f - n, f + n + 1) if g != f and g in pts and np.min(np.hypot(*(pts[g] - xy).T)) <= tol)
-        return near >= 0.8 * 2 * n
+    def places(self, cands, width, ground):
+        """{frame: (n, 3)}: each candidate's place in units of "the same place": court metres / still_m where the frame
+        has a court, else pixels / (tol * width); the third column keeps the two apart (a metre and a pixel never
+        match)."""
+        frames = [f for f, cs in cands.items() for _ in cs]
+        xy = np.array([c[:2] for cs in cands.values() for c in cs], float).reshape(-1, 2)
+        m = ground(frames, xy) if ground and frames else np.full_like(xy, np.nan)
+        on = ~np.isnan(m[:, 0])
+        flat = np.c_[np.where(on[:, None], m / self.params.still_m, xy / (self.params.tol * width)), on * 1e9]
+        out, i = {}, 0
+        for f, cs in cands.items():
+            out[f], i = flat[i:i + len(cs)], i + len(cs)
+        return out
+
+    def fixed(self, pts, f, xy, fps, ends):
+        """In the same place in static_share of the other frames static_s around f, the window clipped to ends (the first and
+        last frame with candidates), so a spot is fixed at the start and end of the video too."""
+        n = max(1, round(self.params.static_s * fps / 2))
+        lo, hi = max(f - n, ends[0]), min(f + n, ends[1])
+        near = sum(1 for g in range(lo, hi + 1)
+                   if g != f and g in pts and len(pts[g]) and np.min(np.linalg.norm(pts[g] - xy, axis=1)) <= 1)
+        return near >= self.params.static_share * max(1, hi - lo)
 
 
 @register("ball.tracker", "quadratic")

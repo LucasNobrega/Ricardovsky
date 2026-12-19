@@ -24,8 +24,9 @@ class BallDetector(Strategy, ABC):
 
 class CandidatePicker(Strategy, ABC):
     @abstractmethod
-    def pick(self, cands, fps, width):
-        """One detection per frame, {frame: (x, y, conf)}, from {frame: [(x, y, conf), ...]}."""
+    def pick(self, cands, fps, width, ground=None):
+        """One detection per frame, {frame: (x, y, conf)}, from {frame: [(x, y, conf), ...]}. ground(frames, points) ->
+        (n, 2) court metres of image points on the ground, NaN where the frame has no court; or None."""
 
 
 class FlightTracker(Strategy, ABC):
