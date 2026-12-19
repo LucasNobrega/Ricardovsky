@@ -1,0 +1,302 @@
+"""The API's rules, one service per resource, without HTTP: the routers parse the request, call one method and send
+its result back; a broken rule raises a domain error (domain/errors.py) that the app maps to its status code."""
+import errno
+import logging
+import os
+import time
+from pathlib import Path
+
+import anyio
+import cv2
+
+from ricardovsky.domain import court as model
+from ricardovsky.domain.errors import Conflict, Invalid, NoSpace, NotFound, TooLarge
+from ricardovsky.domain.geometry import Court, Net
+
+log = logging.getLogger("uvicorn.error")
+WORKER_TIMEOUT_S = 10  # the worker touches its heartbeat file every 2 s
+
+
+class Service:
+    def __init__(self, app):
+        self.app = app  # the composition root: its db, data dir and settings
+
+    def session(self):
+        return self.app.db.session()
+
+
+class VideoService(Service):
+    """The library (TLD-0002): the videos in data/, their metadata and their files."""
+
+    def view(self, video):
+        """A video as the pages get it. has_pose: a pose file exists, from a pipeline run or from make pose."""
+        data = self.app.data
+        return {**video, "exists": data.video_path(video["filename"]).is_file(),
+                "has_pose": data.pose_path(video["filename"]).is_file()}
+
+    def suffixes(self):
+        return {e.lower() for e in self.app.settings.upload.extensions}  # [upload] extensions (TLD-0008)
+
+    @staticmethod
+    def probe(path):
+        """(fps, duration_s, width, height), or None if OpenCV can't read the file."""
+        cap = cv2.VideoCapture(str(path))
+        try:
+            fps, frames = cap.get(cv2.CAP_PROP_FPS), cap.get(cv2.CAP_PROP_FRAME_COUNT)
+            w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        finally:
+            cap.release()
+        return (fps, frames / fps, w, h) if fps > 0 and frames > 0 and w > 0 and h > 0 else None
+
+    def library(self):
+        """Every video, the ones dropped into data/ since the last call added first."""
+        with self.session() as s:
+            known, exts = s.videos.filenames(), self.suffixes()
+            for f in sorted(self.app.data.root.iterdir()):
+                if f.suffix.lower() in exts and f.name not in known and f.is_file():
+                    self.add_new(s, f)
+            return [self.view(v) for v in s.videos.all()]
+
+    def add_new(self, s, f):
+        meta = self.probe(f)
+        if meta is None:  # ponytail: re-probed on every list call; store a status if files pile up
+            log.warning("skipping %s: OpenCV can't read fps/duration/size", f.name)
+        else:
+            s.videos.add(f.name, meta)
+
+    def update(self, vid, f):
+        """Metadata: the player by name (created if new), the hand on the player, the date and tournament."""
+        with self.session() as s:
+            pid = s.videos.player_id(vid)
+            if "player" in f:
+                pid = f["player"] and s.videos.player(f["player"])
+            if f.get("hand") and pid is None:
+                raise Invalid("hand belongs to the player: set a player first")
+            if "hand" in f and pid is not None:
+                s.videos.set_hand(pid, f["hand"])
+            s.videos.update(vid, {k: f[k] for k in ("played_on", "tournament") if k in f} | {"player_id": pid})
+            return self.view(s.videos.get(vid))
+
+    def filename(self, vid):
+        with self.session() as s:
+            return s.videos.get(vid)["filename"]
+
+    def file(self, vid):
+        path = self.app.data.video_path(self.filename(vid))
+        if not path.is_file():
+            raise NotFound(f"{path.name} is no longer in data/")
+        return path
+
+    def pose_file(self, vid):
+        """The pose file the pose engine wrote (TLD-0006, contract v1); its presence is the state."""
+        name, data = self.filename(vid), self.app.data
+        path = data.inside(data.pose_path(name), data.poses)  # the filename comes from the DB: never leave poses/
+        if path is None or not path.is_file():
+            raise NotFound(f"no pose yet: make pose VIDEO=data/{name}")
+        return path
+
+    def objects_file(self, vid):
+        """The ball and racket file the objects step wrote (TLD-0011)."""
+        name, data = self.filename(vid), self.app.data
+        path = data.inside(data.objects_path(name), data.objects)  # never leave objects/
+        if path is None or not path.is_file():
+            raise NotFound("no ball track yet: run Ball and racket in the Pipeline panel")
+        return path
+
+
+class UploadService(Service):
+    """An upload (TLD-0005): streamed to a hidden .part file, then linked to data/<filename> and probed."""
+
+    def destination(self, filename, length):
+        """data/<filename>, once the name, the size announced and the library allow it."""
+        upload, videos = self.app.settings.upload, self.app.api.videos
+        if (os.path.basename(filename) != filename or filename.startswith(".") or "\x00" in filename
+                or len(filename.encode()) > 255 or Path(filename).suffix.lower() not in videos.suffixes()):
+            raise Invalid("the name must be a plain file name (at most 255 bytes) ending in " + ", ".join(upload.extensions))
+        dest = self.app.data.video_path(filename)
+        # a row whose file is gone ("Missing" on Home) may be uploaded again: that restores the file
+        if dest.exists():
+            raise Conflict(f"{filename} is already in data/")
+        if length > self.max_bytes():
+            raise self.too_big()
+        return dest
+
+    def max_bytes(self):
+        return self.app.settings.upload.max_mb << 20  # [upload] max_mb
+
+    def too_big(self):
+        return TooLarge(f"the upload limit is {self.app.settings.upload.max_mb} MB")
+
+    async def store(self, filename, length, chunks):
+        """The new video, from the body's chunks (an async iterator of bytes)."""
+        dest = self.destination(filename, length)
+        await self.write(dest, chunks)
+        meta = await anyio.to_thread.run_sync(self.app.api.videos.probe, dest)
+        if meta is None:
+            dest.unlink()
+            raise Invalid(f"OpenCV can't read {filename}: not a video, or a codec it doesn't know")
+        with self.session() as s:
+            return self.app.api.videos.view(s.videos.get(s.videos.add(filename, meta)))
+
+    async def write(self, dest, chunks):
+        part = self.app.data.new_upload()
+        try:
+            await self.stream(part, chunks)
+            os.link(part, dest)  # unlike os.replace, never overwrites a file that appeared meanwhile
+        except FileExistsError:
+            raise Conflict(f"{dest.name} is already in data/") from None
+        except OSError as e:
+            if e.errno == errno.ENOSPC:  # the disk is 90 % full and uploads go up to 1 GB
+                raise NoSpace("the disk is full: free space in data/ and upload again") from None
+            raise
+        finally:
+            part.unlink(missing_ok=True)  # also on 413 and on a dropped connection
+
+    async def stream(self, part, chunks):
+        size, limit = 0, self.max_bytes()
+        async with await anyio.open_file(part, "wb") as f:  # writes in a thread: the event loop keeps serving
+            async for chunk in chunks:
+                size += len(chunk)
+                if size > limit:  # a chunked body has no Content-Length: count while streaming
+                    raise self.too_big()
+                await f.write(chunk)
+
+
+class StrokeService(Service):
+    """A video's stroke sets, each a whole set of strokes by hand or from an automatic run (TLD-0002, 0004, 0012)."""
+
+    def sets(self, vid):
+        with self.session() as s:
+            s.videos.get(vid)
+            return s.strokes.sets(vid)
+
+    def create_set(self, vid, name, copy_from=None):
+        """A manual set (the video's best if it has none), with a copy of another set's strokes."""
+        with self.session() as s:
+            s.videos.get(vid)
+            if copy_from is not None and s.strokes.get_set(copy_from)["video_id"] != vid:
+                raise Invalid(f"stroke set {copy_from} belongs to another video")
+            set_id = s.strokes.add_manual_set(vid, name.strip())
+            if copy_from is not None:
+                s.strokes.copy_strokes(set_id, copy_from)
+            return s.strokes.get_set(set_id)
+
+    def update_set(self, set_id, f):
+        """Rename, or make it the best: one transaction clears the old best and sets the new one."""
+        with self.session() as s:
+            vid = s.strokes.get_set(set_id)["video_id"]
+            if "name" in f:
+                f["name"] = f["name"].strip()
+            if f.get("is_best"):
+                s.strokes.clear_best(vid)
+            s.strokes.update_set(set_id, f)
+            return s.strokes.get_set(set_id)
+
+    def delete_set(self, set_id):
+        with self.session() as s:
+            s.strokes.get_set(set_id)
+            s.strokes.delete_set(set_id)
+
+    def strokes(self, set_id):
+        with self.session() as s:
+            s.strokes.get_set(set_id)
+            return s.strokes.strokes(set_id)
+
+    def add_stroke(self, set_id, f):
+        with self.session() as s:
+            s.strokes.get_set(set_id)
+            return s.strokes.get(s.strokes.add(set_id, f))
+
+    def update_stroke(self, sid, f):
+        with self.session() as s:
+            s.strokes.get(sid)
+            s.strokes.update(sid, f)
+            return s.strokes.get(sid)
+
+    def delete_stroke(self, sid):
+        with self.session() as s:
+            s.strokes.get(sid)
+            s.strokes.delete(sid)
+
+
+class CourtService(Service):
+    """The court found in each camera shot, and the owner's corrections (TLD-0014). Every edit re-fits a homography
+    from the court model, so what is stored is always a whole court."""
+
+    N = len(model.POINTS)
+
+    @staticmethod
+    def view(shot):
+        """A stored shot as the page gets it: with the net drawn through its court, without the video's size."""
+        width, height = shot.pop("width"), shot.pop("height")
+        return {**shot, "net": Net.drawing(shot["keypoints"] and Court(shot["keypoints"]), width, height)}
+
+    def court(self, vid):
+        """The court model (point names, lines) and the video's shots in frame order; none until the court step ran."""
+        with self.session() as s:
+            s.videos.get(vid)
+            shots = [self.view(shot) for shot in s.court.shots(vid)]
+        return {"points": [name for name, _, _ in model.POINTS], "lines": model.LINES, "shots": shots}
+
+    def edit(self, sid, keypoints, pinned):
+        """The court through the points the owner placed (pinned), or no court (keypoints None)."""
+        if any(not 0 <= i < self.N for i in pinned):
+            raise Invalid(f"pinned: keypoint indices are 0 to {self.N - 1}")
+        pinned = sorted(set(pinned))
+        keypoints = None if keypoints is None else Court.through(keypoints, pinned).keypoints
+        with self.session() as s:
+            s.court.get(sid)
+            s.court.edit(sid, keypoints, pinned if keypoints else [])
+            return self.view(s.court.get(sid))
+
+    def reset(self, sid):
+        """Back to the court step's fit; where it found none, a default court to drag into place (an edit, then)."""
+        with self.session() as s:
+            shot = s.court.get(sid)
+            if shot["auto"] is None:
+                s.court.edit(sid, Court.default(shot["width"], shot["height"]).keypoints, [])
+            else:
+                s.court.reset(sid)
+            return self.view(s.court.get(sid))
+
+
+class JobService(Service):
+    """Pipeline runs (TLD-0007): the API queues and cancels, the worker claims, runs and finishes."""
+
+    NEEDS_POSE = frozenset({"objects"})  # steps that read the pose file (the strokes step fails in the worker instead, TLD-0012)
+
+    def queue(self, vid, step):
+        with self.session() as s:
+            video = s.videos.get(vid)
+            if step in self.NEEDS_POSE and not self.app.data.pose_path(video["filename"]).is_file():
+                raise Conflict(f"{step} needs the body pose: run Body pose first")
+            return s.jobs.get(s.jobs.add(vid, step))
+
+    def status(self, vid):
+        """The latest job of each step ({step: job}), and whether the worker's heartbeat is fresh."""
+        with self.session() as s:
+            s.videos.get(vid)
+            jobs = s.jobs.latest(vid)
+        try:
+            online = time.time() - self.app.data.heartbeat.stat().st_mtime < WORKER_TIMEOUT_S
+        except FileNotFoundError:
+            online = False
+        return {"worker_online": online, "jobs": jobs}
+
+    def cancel(self, jid):
+        """queued -> cancelled at once; running -> cancelling, and the worker stops it at its next progress write."""
+        with self.session() as s:
+            s.jobs.get(jid)
+            done = s.jobs.cancel(jid)
+            job = s.jobs.get(jid)
+        if not done:
+            raise Conflict(f"job {jid} is already {job['status']}")
+        return job
+
+
+class Services:
+    """The API's services over one App."""
+
+    def __init__(self, app):
+        self.videos, self.uploads, self.strokes = VideoService(app), UploadService(app), StrokeService(app)
+        self.court, self.jobs = CourtService(app), JobService(app)
