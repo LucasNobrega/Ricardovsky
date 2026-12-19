@@ -8,9 +8,12 @@ DATA = Path(tempfile.mkdtemp())
 os.environ["RICARDOVSKY_DATA"] = str(DATA)
 os.environ["RICARDOVSKY_CONFIG"] = str(DATA / "none.toml")  # defaults, never the checkout's file
 
-import ricardovsky.worker.__main__ as worker
 from ricardovsky import config
 from ricardovsky.app import App
+from ricardovsky.engines.pose.params import PoseParams
+from ricardovsky.worker import cli
+from ricardovsky.worker.steps import Step
+from ricardovsky.worker.worker import Worker
 
 db, files = App.get().db, App.get().data
 
@@ -22,7 +25,20 @@ VIDEO = {r["filename"]: r["id"] for r in db.connect().execute("SELECT id, filena
 (DATA / "a.mp4").write_bytes(b"fake video")
 POSES = DATA / "poses"
 POSES.mkdir()
-worker.PROGRESS_EVERY_S = 0  # every progress call writes: the tests decide when a cancel lands
+STEPS = App.get().steps()  # the real steps, with the default algorithms
+worker = Worker(App.get(), dict(STEPS))
+worker.progress_every_s = 0  # every progress call writes: the tests decide when a cancel lands
+
+
+class Fn(Step):
+    """A fake step from fn(filename, progress)."""
+
+    def __init__(self, fn):
+        super().__init__(App.get())
+        self.fn = fn
+
+    def run(self, filename, progress):
+        return self.fn(filename, progress)
 
 
 def queue(filename, step="pose"):
@@ -41,13 +57,13 @@ def api_cancel(jid):
 
 
 def run_with(step, jid, name="pose"):
-    worker.STEPS[name] = step
+    worker.steps[name] = step if isinstance(step, Step) else Fn(step)
     try:
         claimed = worker.claim()
         assert claimed["id"] == jid, (dict(claimed), jid)
         worker.run_job(claimed)
     finally:
-        worker.STEPS[name] = getattr(worker, name)
+        worker.steps[name] = STEPS[name]
     return job(jid)
 
 
@@ -130,18 +146,18 @@ def test_failure_keeps_previous_file():
 
 def test_strokes_step_adds_an_auto_set():
     """TLD-0012: each run of the strokes step is a new auto stroke set, with its params; nothing is overwritten."""
-    from ricardovsky.engines.strokes.detect import StrokeParams
+    from ricardovsky.engines.strokes.rules import StrokeParams
     from tests.test_strokes import body, move, pose
 
     p = body()
     p[:, 10, 0] = move(560, 960)  # one forehand, contact at frame 50
     p[:, 10, 1] = move(470, 330)
     (POSES / "b.mp4.json").write_text(json.dumps(pose(p)))
-    j1 = run_with(worker.strokes, queue("b.mp4", "strokes"), "strokes")
+    j1 = run_with(STEPS["strokes"], queue("b.mp4", "strokes"), "strokes")
     assert (j1["status"], j1["message"].split(" in ")[0]) == ("done", "1 stroke"), j1
     with db.connect() as con:  # a second run, a second set (renamed: both runs land in the same second)
         con.execute("UPDATE stroke_sets SET name = 'older' WHERE video_id = ?", (VIDEO["b.mp4"],))
-    assert run_with(worker.strokes, queue("b.mp4", "strokes"), "strokes")["status"] == "done"
+    assert run_with(STEPS["strokes"], queue("b.mp4", "strokes"), "strokes")["status"] == "done"
     sets = db.connect().execute("SELECT id, source, params, is_best FROM stroke_sets WHERE video_id = ? ORDER BY id",
                                 (VIDEO["b.mp4"],)).fetchall()
     assert [(r["source"], r["is_best"]) for r in sets] == [("auto", 0), ("auto", 0)]  # a run is never made best on its own
@@ -151,7 +167,7 @@ def test_strokes_step_adds_an_auto_set():
 
     jid = queue("a.mp4", "strokes")  # no pose file: failed, no set
     (POSES / "a.mp4.json").unlink(missing_ok=True)
-    assert run_with(worker.strokes, jid, "strokes")["message"].startswith("FileNotFoundError: no pose file yet")
+    assert run_with(STEPS["strokes"], jid, "strokes")["message"].startswith("FileNotFoundError: no pose file yet")
     assert not db.connect().execute("SELECT 1 FROM stroke_sets WHERE video_id = ?", (VIDEO["a.mp4"],)).fetchone()
 
 
@@ -167,7 +183,7 @@ def test_court_step_keeps_edited_shots():
     for _ in range(5):
         out.write(np.full((H, W, 3), (60, 120, 200), np.uint8))  # a close-up: no court
     out.release()
-    j = run_with(worker.court, queue("b.mp4", "court"), "court")
+    j = run_with(STEPS["court"], queue("b.mp4", "court"), "court")
     assert (j["status"], j["message"]) == ("done", "court in 1/2 shots"), j
 
     def shots():
@@ -176,7 +192,7 @@ def test_court_step_keeps_edited_shots():
     assert shots() == [(0, 10, 1, 0), (10, 15, 0, 0)]
     with db.connect() as con:  # the owner removes the court of the first shot
         con.execute("UPDATE court_shots SET keypoints = NULL, edited = 1 WHERE video_id = ? AND start_frame = 0", (VIDEO["b.mp4"],))
-    j = run_with(worker.court, queue("b.mp4", "court"), "court")
+    j = run_with(STEPS["court"], queue("b.mp4", "court"), "court")
     assert j["message"] == "court in 1/2 shots, 1 edited kept" and shots() == [(0, 10, 0, 1), (10, 15, 0, 0)], (j, shots())
     (DATA / "b.mp4").unlink()
 
@@ -195,7 +211,7 @@ def test_ctrl_c_fails_the_job():
 def test_progress_is_throttled():
     jid = queue("a.mp4")
     worker.claim()
-    worker.PROGRESS_EVERY_S = 60
+    worker.progress_every_s = 60
     try:
         progress = worker.reporter(jid)
         progress(0.1)  # first call writes
@@ -204,7 +220,7 @@ def test_progress_is_throttled():
         progress(1.0)  # completion always writes
         assert job(jid)["progress"] == 1
     finally:
-        worker.PROGRESS_EVERY_S = 0
+        worker.progress_every_s = 0
     worker.finish(jid, "done", "ok")
 
 
@@ -212,26 +228,26 @@ def test_bad_pose_setting_stops_the_worker():
     os.environ["RICARDOVSKY_POSE_CONF"] = "1.5"
     config.load.cache_clear()
     try:
-        worker.settings()
+        cli.settings()
         raise AssertionError("started with pose.conf = 1.5")
     except SystemExit as e:
         assert str(e) == "worker: RICARDOVSKY_POSE_CONF: pose.conf = 1.5: expected 0 < conf <= 1", e
     finally:
         del os.environ["RICARDOVSKY_POSE_CONF"]
         config.load.cache_clear()
-    assert worker.settings() == worker.PoseParams()
+    assert cli.settings() == PoseParams()
 
 
 def test_service_unit():
     """TLD-0013: the systemd unit make deploy installs: absolute paths, quoted where systemd parses quotes, % escaped."""
-    text = worker.unit("/home/u/my repo", "/home/u/my repo/.venv/bin/python", "/srv/da%ta", "/home/u/cfg.toml")
+    text = cli.unit("/home/u/my repo", "/home/u/my repo/.venv/bin/python", "/srv/da%ta", "/home/u/cfg.toml")
     lines = text.splitlines()
     for line in ["WorkingDirectory=/home/u/my repo", 'Environment="RICARDOVSKY_DATA=/srv/da%%ta"',
                  'Environment="RICARDOVSKY_CONFIG=/home/u/cfg.toml"', 'ExecStart="/home/u/my repo/.venv/bin/python" -m ricardovsky.worker',
                  'Environment="PYTHONUNBUFFERED=1"', "Restart=on-failure", "WantedBy=default.target"]:
         assert line in lines, (line, text)
-    assert f"RICARDOVSKY_DATA={Path('data').resolve()}" in worker.unit("/c", "/c/py", "data")  # relative data dir made absolute
-    assert "RICARDOVSKY_CONFIG" not in worker.unit("/c", "/c/py", "data")
+    assert f"RICARDOVSKY_DATA={Path('data').resolve()}" in cli.unit("/c", "/c/py", "data")  # relative data dir made absolute
+    assert "RICARDOVSKY_CONFIG" not in cli.unit("/c", "/c/py", "data")
 
 
 def test_single_worker():
@@ -244,6 +260,42 @@ def test_single_worker():
     held.close()  # the first worker exits (or dies): the next one starts
     worker.lock().close()
     files.heartbeat.unlink()
+
+
+
+def test_engines_from_settings():
+    """TLD-0015: each engine section builds the implementations it names, with its parameters; a wrong name or
+    parameter stops the start naming its key."""
+    import dataclasses
+    import tomllib
+
+    from ricardovsky import registry
+
+    example = tomllib.loads((Path(__file__).parent.parent / "ricardovsky.example.toml").read_text())
+    for section, keys in config.ENGINES.items():
+        built = App.get().engines(section)
+        for key, (kind, default) in keys.items():
+            assert type(built[key]) is registry.lookup(kind, default), (section, key)
+        defaults = {f.name: f.default for e in built.values() for f in dataclasses.fields(e.Params)}
+        assert {k: v for k, v in example[section].items() if k not in keys} == defaults, section  # the example lists them all
+    cases = [("court", {"RICARDOVSKY_COURT_MIN_SCORE": "0.8"}, None),
+             ("court", {"RICARDOVSKY_COURT_DETECTOR": "hough"},
+              "RICARDOVSKY_COURT_DETECTOR: court.detector = 'hough': expected one of 'line_fit'"),
+             ("ball", {"RICARDOVSKY_BALL_THR": "high"}, "RICARDOVSKY_BALL_THR: ball.thr = 'high': expected float"),
+             ("strokes", {"RICARDOVSKY_STROKES_SPEED": "9"}, "RICARDOVSKY_STROKES_SPEED: unknown setting strokes.speed")]
+    for section, env, msg in cases:
+        os.environ.update(env)
+        config.load.cache_clear()
+        try:
+            built = App.get().engines(section)
+            assert msg is None, f"built with {env}"
+            assert built["detector"].params.min_score == 0.8
+        except config.ConfigError as e:
+            assert str(e) == msg, e
+        finally:
+            for k in env:
+                del os.environ[k]
+            config.load.cache_clear()
 
 
 if __name__ == "__main__":

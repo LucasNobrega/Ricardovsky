@@ -70,7 +70,9 @@ def test_example_names_every_setting():
     assert example["upload"] == config.DEFAULTS["upload"] and example["ui"] == config.DEFAULTS["ui"]
     assert example["worker"] == config.DEFAULTS["worker"]
     assert config.pose_params(cfg, PoseParams) == PoseParams()
-    assert set(example["pose"]) == {f.name for f in fields(PoseParams)}
+    assert set(example["pose"]) == {f.name for f in fields(PoseParams)} | set(config.ENGINES["pose"])
+    for section, keys in config.ENGINES.items():  # every engine section names its default implementations
+        assert {k: example[section][k] for k in keys} == {k: default for k, (_, default) in keys.items()}, section
 
 
 if __name__ == "__main__":

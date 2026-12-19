@@ -2,15 +2,35 @@
 import numpy as np
 
 from ricardovsky.domain.court import METRES
-from ricardovsky.engines.objects.racket import near
-from ricardovsky.engines.objects.track import (
+from ricardovsky.domain.geometry import Court
+from ricardovsky.engines.ball.track import (
+    BallTrack,
+    CourtEventClassifier,
+    NearestPicker,
+    QuadraticFlightTracker,
     TrackParams,
-    clean,
-    in_reach,
-    pick,
-    to_court,
 )
-from ricardovsky.engines.objects.train_racket import label
+from ricardovsky.engines.racket.train import RacketTrainer
+from ricardovsky.engines.racket.yolo import WristSelector
+
+in_reach, label = CourtEventClassifier.in_reach, RacketTrainer.label
+
+
+def clean(dets, n_frames, fps, width, cuts=(), pose=None, ground=None):
+    return BallTrack(QuadraticFlightTracker(), CourtEventClassifier()).clean(dets, n_frames, fps, width, cuts, pose, ground)
+
+
+def pick(cands, fps, width, params):
+    return NearestPicker(params).pick(cands, fps, width)
+
+
+def to_court(point, keypoints, metres):
+    assert metres == METRES
+    return Court(keypoints).to_metres(point)
+
+
+def near(rackets, joints, hand=None):
+    return WristSelector().near(rackets, joints, hand)
 
 FPS, W = 50, 1280
 

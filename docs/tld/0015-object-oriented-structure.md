@@ -176,7 +176,7 @@ Five PRs in order, each behaviour-preserving and green on its own. Rollback is a
 - [x] **PR 1, layout:** `pyproject.toml`, `src/ricardovsky/` and `web/`; move the code without changing it; update the Dockerfile, the compose files, the Makefile, CI and the systemd unit; remove `app/` and the stray weights.
 - [x] **PR 2, core:** `config.py` (typed Settings), `app.py`, `domain/` (Court, Net, Camera, errors), `storage/` (Database, DataDir, repositories). As built: `registry.py` moves to PR 4 with the first strategies it registers; rows stay dicts (no row dataclasses until a rule needs a type).
 - [x] **PR 3, backend:** services and thin routers on top of PR 2.
-- [ ] **PR 4, engines and worker:** base classes, today's algorithms as implementations split into stages, config sections choosing them, `Step` classes, `Worker`, `cli.py`.
+- [x] **PR 4, engines and worker:** base classes, today's algorithms as implementations split into stages, config sections choosing them, `Step` classes, `Worker`, `cli.py`. As built: `registry.py` lands here; the engine sections stay flat (`[court] detector = "line_fit"` beside its parameters, not `[court.line_fit]`), so an existing `ricardovsky.toml` keeps working; `objects/` became `ball/` and `racket/`; the camera stays `domain/geometry.Camera` (the API draws the net with it) rather than an engine strategy; ruff C901 (max 10) is on in `pyproject.toml`.
 - [ ] **PR 5, frontend:** `ApiClient`, `Player`, `Overlay` + `Layer` classes, panels, thin entry points.
 
 ## Skills
