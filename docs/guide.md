@@ -32,7 +32,7 @@ Only for GTX 10xx (Pascal) hardware
 
 **Check for active jobs before deploying.** Both `make deploy` and `make dev` restart the worker. Interrupted jobs need a retry.
 
-**Keep experiments separate.** Replace VIDEO with a labelled filename. The examples write to separate paths because a holdout run otherwise replaces the default stroke weights. Use a fresh filename for each run.
+**Stroke training now saves a candidate.** See [stroke experiments](#stroke-experiments) for comparison, promotion and rollback.
 
 ```bash
 make deploy                                      # the web app, then the worker as a systemd user service on this PC
@@ -40,9 +40,6 @@ make worker-logs                                 # follow the worker's log
 make worker                                      # the worker in the foreground, for debugging (stop the service first)
 make pose VIDEO=data/match.mp4                   # -> data/poses/match.mp4.json (near player's keypoints; no DB, so no court: the far player comes from the Body pose job)
 make eval-strokes                                # stroke spotting vs your labels: a markdown report (ARGS="--spotter rules": v1)
-make train-strokes ARGS="--test VIDEO --out data/experiments/by-video.pt"           # the learned stroke spotter (TLD-0031) on your labels, VIDEO held out (minutes, CPU is fine)
-make train-strokes ARGS="--test-camera side --out data/experiments/by-camera.pt"     # ... every video with that Camera (Details) held out: a view it never trained on
-make train-strokes ARGS="--cues --test VIDEO --out data/experiments/cues.pt"       # ... with the rules' contact peaks and wrist speed as inputs too (TLD-0033 step 2; no better so far)
 make eval-racket                                 # racket tracking vs RacketVision's test labels (ARGS="--tracker interp"; GPU once)
 make dataset-racket                              # the Racket page's labels as a dataset, split by video (TLD-0027)
 make train-racket                                # racket keypoints (TLD-0011): fine-tune on RacketVision tennis + ours (GPU, up to 8 h); kept only if better on our test
@@ -56,6 +53,40 @@ make train-racket ARGS="--weights racket-best.pt"  # score Kaggle's weights agai
 The worker runs the jobs queued from the Pipeline panel (body pose, court, ball, strokes). It runs in the host `.venv` (the app container has no torch and Docker here has no GPU) and shares `data/ricardovsky.db` with the app. `make deploy` starts the app, which migrates the DB, then installs and restarts the worker as the systemd user service `ricardovsky-worker`: it restarts after a crash, and `make down` stops it. A deploy restarts it, so a job running at that moment fails and needs a Retry. Where it runs is `[worker] host` in `ricardovsky.toml`; only `"local"` (this PC) for now ([TLD-0013](tld/0013-managed-worker.md)). A user service starts at login; to start it at boot like the app, run once `sudo loginctl enable-linger $USER`. Only one worker runs per `data/`, so stop the service (`systemctl --user stop ricardovsky-worker`) before `make worker` ([TLD-0007](tld/0007-video-pipeline-runs.md)).
 
 The JSON format and the near-player rule are described in [docs/architecture.md](architecture.md#pipeline). In the rendered video, blue is the player's left side, orange the right side, and the green dots are the raw detections before smoothing.
+
+## Stroke experiments
+
+Both training commands write a unique run under `<data>/experiments/strokes/`. Even a full-data run leaves the default model alone. Replace VIDEO with a labelled filename and A and B with printed run IDs.
+
+```bash
+make experiment-strokes ARGS="--test VIDEO --seed 7"
+make experiment-strokes ARGS="--test VIDEO --seed 7 --cues"
+make train-strokes ARGS="--test-camera side"   # hold out all usable side-view clips
+make train-strokes                             # fit on all eligible videos
+```
+
+These commands read existing poses and manual labels. Training runs directly in the foreground. A missing requested video, empty requested camera split or empty training split fails before fitting. To export an extra copy, add `--out data/exports/candidate.pt` to ARGS. Choose a new filename outside the managed models and experiments directories. Both the checkpoint and JSON sidecar must be absent.
+
+### Inspect without training
+
+```bash
+make experiments
+make experiments ARGS="A"
+make compare-experiments ARGS="A B"
+```
+
+Read per-frame accuracy and class F1 in `manifest.json`. Compare in argument order. A dash means unavailable. The command only computes test accuracy differences for matching holdout fingerprints and protocols. For contact and live-interval scores, read `report.md` in each held-out run. Keep these files private because they include filenames.
+
+### Switch default stroke weights
+
+```bash
+make promote-model ARGS="A"
+make rollback-model
+```
+
+Promotion verifies the saved checkpoint and installs it as `<data>/models/strokes-tcn.pt`. This is an operator decision, including for holdout candidates. Review the split and scores first. Rollback swaps the last two states, including legacy files or an initially absent model. Keep the hidden `.history` folder and the release metadata alongside the weights.
+
+The commands leave queue state, running services, the selected spotter and custom weights paths alone. An engine with a cached network keeps it until recreated. Plan the switch between sessions. See [TLD-0036](tld/0036-experiment-management.md) for recovery details.
 
 ## Web application
 

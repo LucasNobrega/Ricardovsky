@@ -13,7 +13,7 @@ COMPOSE := RICARDOVSKY_HOST_PORT=$(PORT) RICARDOVSKY_HOST_DATA=$(DATA) RICARDOVS
 PY ?= .venv/bin/python
 APP_PY ?= .venv-app/bin/python
 
-.PHONY: deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket kaggle-racket train-racket eval-racket train-strokes
+.PHONY: deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket kaggle-racket train-racket eval-racket train-strokes experiment-strokes experiments compare-experiments promote-model rollback-model
 
 deploy: ## build and start the web app, wait until healthy, then (re)start the worker service
 	mkdir -p $(DATA) $(VIDEOS)  # else docker creates them as root and the app can't write the DB or uploads
@@ -58,6 +58,7 @@ test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 	$(PY) -m tests.test_objects
 	$(PY) -m tests.test_racket_dataset
 	$(PY) -m tests.test_learned
+	$(PY) -m tests.test_experiments
 
 pose: ## pose of the near player: make pose VIDEO=data/clip.mp4 -> data/poses/clip.mp4.json (host .venv, GPU)
 	@test -n "$(VIDEO)" || { echo "usage: make pose VIDEO=data/<clip>"; exit 1; }
@@ -75,7 +76,10 @@ kaggle-racket: dataset-racket ## the racket training set as data/kaggle/racket-d
 train-racket: ## racket keypoints (TLD-0011, 0027): fine-tune on RacketVision + racket-own, promote only if better on our test (host .venv, GPU, hours)
 	$(PY) -m ricardovsky.worker train-racket
 
-train-strokes: ## the learned stroke spotter (TLD-0031) on the labelled videos; ARGS="--test VIDEO" holds one out and scores it (host .venv, minutes)
+experiments compare-experiments promote-model rollback-model: ## inspect or switch stroke runs (ARGS="RUN_ID ...")
+	$(PY) -m ricardovsky.worker $@ $(ARGS)
+
+experiment-strokes train-strokes: ## isolated training, ARGS="--test VIDEO" holds one out, promote explicitly
 	$(PY) -m ricardovsky.worker train-strokes $(ARGS)
 
 eval-racket: ## racket tracking (TLD-0028) on RacketVision's test clips vs their labels (host .venv; GPU once, to cache); ARGS="--tracker interp"
