@@ -82,7 +82,30 @@ It's kept on: it helps the net on both speeds and costs nothing at normal speed.
 ## Acceptance criteria
 - [x] The held-out runs (Ferrer, Indian Wells): hybrid's stroke F1 equals fusion's, since the strokes are the same, and its right-type share is at least fusion's. The numbers are written here.
 - [x] A unit test: fusion's strokes with a fake net. The class is the net's; with no weights, it's fusion's.
-- [ ] Step 2: the rules' *when* as input, scored against step 1.
+- [x] Step 2: the rules' *when* as input, scored against step 1. **Not kept**: no better (below).
+
+## Results (step 2, 2026-12-20)
+`make train-strokes ARGS="--cues"` adds three inputs per frame: a 0.1 s Gaussian peak at each of fusion's contacts, the same peak where the ball turned there, and the wrist speed. A model trained with them reads them when it detects; one without them is unchanged. Training now also has the poses of four slow-motion compilations. Held out:
+- A: Indian Wells and the slow-motion serve compilation (40 live labels);
+- B: Ferrer, now labelled live (no contact times), and the ATP backhand compilation.
+
+| Held out | Spotter | Without cues | With cues |
+|---|---|---|---|
+| A: Indian Wells contacts (F1) | learned | **0.86** | 0.79 |
+| | hybrid, fusion | 0.91 | 0.91 |
+| A: finds the stroke (span F1) / right type | learned | 0.61 / 40 of 40 | 0.63 / 40 of 41 |
+| | hybrid | 0.52 / 36 of 37 | 0.52 / 37 of 37 |
+| B: finds the stroke (span F1) / right type | learned | **0.79** / 172 of 181 | 0.77 / 172 of 180 |
+| | hybrid | 0.81 / 154 of 159 | 0.81 / 155 of 159 |
+| | fusion | 0.81 / 89 of 159 | |
+
+The cues don't help, so they stay off. `--cues` stays as an option ("keep every algorithm"), to try again with far more labels. What did help was more data. With the slow-motion poses, the net alone found Indian Wells' contacts at 0.86 (0.74 before), close to fusion's 0.91. On slow motion it finds strokes better than fusion's timing does (0.61 vs 0.52), since the rules' wrist-speed thresholds expect real speed.
+
+Speed training (#69) with this data, `--speed 8` vs `--speed 1`:
+- pair A (with the backhand slow-motion compilation held out): Indian Wells contacts 0.86 vs 0.67, spans 0.64 vs 0.57, types 58 of 58 vs 49 of 50;
+- pair B: 0.79 vs 0.81, types 172 of 181 vs 179 of 192.
+
+It stays on.
 
 ## Rollout and rollback
 Opt-in through `[strokes] spotter`; `"fusion"` goes back.
