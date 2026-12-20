@@ -49,10 +49,16 @@ class StrokeEvaluator:
                  f"{sum(p.get('contact_from') == 'ball' for p in pred)} of them from the ball (TLD-0016)."), "",
                 "| Class | Labels |", "|---|---|", *[f"| {t} | {n} |" for t, n in counts.items()], ""]
 
+    def timed(self):
+        """The videos with labelled contacts: only they are scored on contacts. A video labelled live only (no contact)
+        is scored in spans(); its predictions would count as false contacts here."""
+        return [v for v in self.videos if v["labels"]]
+
     def contacts(self):
         lines = ["## Contact detection", "", "| Video | Tolerance | P | R | F1 | Mean timing error | Pairs |",
                  "|---|---|---|---|---|---|---|"]
-        for name, rows in [*((v["name"], [v]) for v in self.videos), ("**all**", self.videos)]:
+        timed = self.timed()
+        for name, rows in [*((v["name"], [v]) for v in timed), ("**all**", timed)]:
             for tol_name, tol in TOLERANCES:
                 lines.append(self.contact_row(name, rows, tol_name, tol))
         return [*lines, ""]
@@ -82,8 +88,8 @@ class StrokeEvaluator:
                 f1s.append(f)
             lines.append(f"| {t} | {p:.2f} | {r:.2f} | {f:.2f} | {n_true} |")
         macro = sum(f1s) / len(f1s) if f1s else 0.0
-        e2e = prf(sum(conf[t, t] for t in TYPES), sum(len(v["pred"]) for v in self.videos),
-                  sum(len(v["labels"]) for v in self.videos))[2]
+        e2e = prf(sum(conf[t, t] for t in TYPES), sum(len(v["pred"]) for v in self.timed()),
+                  sum(len(v["labels"]) for v in self.timed()))[2]
         return [*lines, "", (f"Macro-F1 over the {len(f1s)} classes with labels: {macro:.2f}. "
                              f"End to end (right time and right class): F1 {e2e:.2f}."), "",
                 "Confusion matrix (rows: label, columns: predicted):", "",
