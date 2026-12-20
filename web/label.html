@@ -108,28 +108,20 @@
           <button type="button" id="pick-clear" hidden>Clear picks</button>
           <p id="pick-msg" class="hint" role="status" aria-live="polite"></p>
         </div>
-        <details class="help">
-          <summary>Keyboard shortcuts</summary>
-          <dl>
-            <dt>/</dt><dd>Search for a video</dd>
-            <dt>Space</dt><dd>Play / pause</dd>
-            <dt>, and .</dt><dd>Previous / next frame</dd>
-            <dt>P and N</dt><dd>Previous / next stroke in the filtered list</dd>
-            <dt>← and →</dt><dd>Back / forward 1 s</dd>
-            <dt>[ and ]</dt><dd>Slower / faster</dd>
-            <dt>Q, W, E</dt><dd>Mark stroke start, contact, end</dd>
-            <dt>1 to 9</dt><dd>Stroke type</dd>
-            <dt>Enter / Esc</dt><dd>Save / cancel the stroke</dd>
-            <dt>Backspace</dt><dd>Delete the last stroke added (live or by hand)</dd>
-            <dt>L</dt><dd>Live labelling on / off</dd>
-          </dl>
-          <p><strong>Live</strong>: hold a key from the start of the backswing (the unit turn; for a serve, the toss) to the
-            end of the follow-through, while the video plays. Q backhand, W serve, E forehand, A BH slice, D FH slice,
-            S anything else (retype it later). Backspace deletes the last stroke added. The strokes go to the set shown if
-            it's by hand, else to a new set, Live dd/mm. Half speed (<kbd>[</kbd>) makes the edges tighter; 2× or 4× (<kbd>]</kbd>) gets through a slow-motion video at real speed.</p>
-          <p class="hint">Shortcuts are ignored while typing in a text field.</p>
-        </details>
       </div>
+      <details class="help">
+        <summary>Keyboard shortcuts · Edit</summary>
+        <p>Choose a key for each action. Live holds can share mark keys and take priority in live mode.
+          Shortcuts pause while typing or choosing a key.</p>
+        <div id="key-groups"></div>
+        <div class="actions">
+          <button type="button" id="key-save">Save shortcuts</button>
+          <button type="button" id="key-reset">Restore defaults</button>
+        </div>
+        <p id="key-status" role="status" class="hint"></p>
+        <p>In live mode, hold a key from the backswing or toss through the follow-through while the video plays.
+          Strokes go into the current manual set or a new Live set.</p>
+      </details>
     </section>
 
 
@@ -162,26 +154,27 @@
             </div>
             <fieldset id="stroke-form">
               <legend id="stroke-legend">New stroke</legend>
-              <label class="inline"><input type="checkbox" id="live-on" aria-keyshortcuts="L"> Live (L): hold Q W E A S D through a stroke</label>
+              <label class="inline"><input type="checkbox" id="live-on" aria-keyshortcuts="L"> Live (<span id="live-key">L</span>)</label>
+              <p class="hint" id="hold-keys" hidden></p>
               <fieldset class="types">
                 <legend>Type</legend>
                 <div id="types"></div>
               </fieldset>
               <div class="marks">
-                <button type="button" id="mark-start" aria-keyshortcuts="Q">Start (Q)</button>
+                <button type="button" id="mark-start" aria-keyshortcuts="Q">Start (<span class="key-hint">Q</span>)</button>
                 <button type="button" class="jump" data-mark="start" disabled>—</button>
                 <span></span>
-                <button type="button" id="mark-contact" aria-keyshortcuts="W">Contact (W)</button>
+                <button type="button" id="mark-contact" aria-keyshortcuts="W">Contact (<span class="key-hint">W</span>)</button>
                 <button type="button" class="jump" data-mark="contact" disabled>—</button>
                 <button type="button" id="clear-contact" aria-label="Clear contact">Clear</button>
-                <button type="button" id="mark-end" aria-keyshortcuts="E">End (E)</button>
+                <button type="button" id="mark-end" aria-keyshortcuts="E">End (<span class="key-hint">E</span>)</button>
                 <button type="button" class="jump" data-mark="end" disabled>—</button>
                 <span></span>
               </div>
               <div class="actions">
-                <button type="button" id="save" aria-keyshortcuts="Enter">Save (Enter)</button>
-                <button type="button" id="cancel" aria-keyshortcuts="Escape">Cancel (Esc)</button>
-                <button type="button" id="undo-stroke" aria-keyshortcuts="Backspace" disabled>Delete last (⌫)</button>
+                <button type="button" id="save" aria-keyshortcuts="Enter"><span id="save-label">Save</span> (<span class="key-hint">Enter</span>)</button>
+                <button type="button" id="cancel" aria-keyshortcuts="Escape">Cancel (<span class="key-hint">Esc</span>)</button>
+                <button type="button" id="undo-stroke" aria-keyshortcuts="Backspace" disabled>Delete last (<span class="key-hint">⌫</span>)</button>
               </div>
             </fieldset>
           </div>
@@ -192,9 +185,9 @@
           <label class="row">Show <select id="stroke-filter" aria-controls="stroke-list"></select></label>
           <label class="inline"><input type="checkbox" id="stroke-chronological"> In video order</label>
           <div id="stroke-nav" class="actions" role="group" aria-label="Review strokes" hidden>
-            <button type="button" id="stroke-prev" aria-keyshortcuts="P" aria-controls="stroke-list" disabled>Previous (P)</button>
+            <button type="button" id="stroke-prev" aria-keyshortcuts="P" aria-controls="stroke-list" disabled>Previous (<span class="key-hint">P</span>)</button>
             <span id="stroke-position" role="status"></span>
-            <button type="button" id="stroke-next" aria-keyshortcuts="N" aria-controls="stroke-list" disabled>Next (N)</button>
+            <button type="button" id="stroke-next" aria-keyshortcuts="N" aria-controls="stroke-list" disabled>Next (<span class="key-hint">N</span>)</button>
           </div>
           <ol id="stroke-list" class="stroke-list pane-body" aria-label="Strokes in this set" tabindex="-1"></ol>
           <p id="stroke-none" class="hint">No strokes labelled yet.</p>

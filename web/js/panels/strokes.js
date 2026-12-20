@@ -85,6 +85,7 @@ export class StrokeEditor {
       l.className = "type";
       l.style.setProperty("--c", `var(--stroke-${type})`);
       l.innerHTML = `<input type="radio" name="type"> <kbd>${n + 1}</kbd> <span></span>`;
+      l.querySelector("input").id = "type-" + type;
       l.querySelector("input").value = type;
       l.querySelector("span").textContent = label;
       return l;
@@ -118,7 +119,7 @@ export class StrokeEditor {
       b.setAttribute("aria-label", t === null ? `${b.dataset.mark} not marked` : `Jump to ${b.dataset.mark}, ${fmt(t)}`);
     }
     $("stroke-legend").textContent = this.editingId ? "Edit stroke" : "New stroke";
-    $("save").textContent = this.editingId ? "Update (Enter)" : "Save (Enter)";
+    $("save-label").textContent = this.editingId ? "Update" : "Save";
   }
 
   reset() {
@@ -133,7 +134,7 @@ export class StrokeEditor {
     Object.assign(this.marks, { start: s.start_s, contact: s.contact_s, end: s.end_s });
     this.editingId = s.id;
     this.setType(s.type);
-    this.say(`Editing ${typeInfo(s.type)[1]}. Re-mark with Q, W, E, then press Enter.`);
+    this.say(`Editing ${typeInfo(s.type)[1]}. Adjust the marks, then save.`);
     this.render();
   }
 
@@ -432,7 +433,8 @@ export class LiveView {
     box.onchange = () => {
       live.blur(); // a stroke held while the switch flips is dropped
       live.on = box.checked;
-      editor.say(live.on ? "Live: hold Q W E A S D through each stroke while the video plays; Backspace undoes." : "");
+      $("hold-keys").hidden = !live.on;
+      editor.say(live.on ? "Hold a stroke key while the video plays." : "");
       box.blur(); // a focused checkbox would take Space
     };
     const draw = () => {

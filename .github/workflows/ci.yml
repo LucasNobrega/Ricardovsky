@@ -71,11 +71,12 @@ jobs:
         run: |
           test "$(curl -fsS localhost:8000/api/health)" = '{"status":"ok"}'
           curl -fsS -o /dev/null localhost:8000/
-      - name: Check analytics on desktop and mobile
+      - name: Check analytics and labelling in Chrome
         run: |
           python3 -m venv "$RUNNER_TEMP/browser"
           "$RUNNER_TEMP/browser/bin/pip" install playwright==1.52.0
           "$RUNNER_TEMP/browser/bin/python" tests/analytics_browser.py
+          "$RUNNER_TEMP/browser/bin/python" tests/labelling_browser.py
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'pull_request'
         with:

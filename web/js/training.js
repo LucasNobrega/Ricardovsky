@@ -36,20 +36,22 @@ class FrameEditor {
     $("task").onchange = (e) => { this.task = e.target.value; reload(e); };
     $("video").onchange = $("mode").onchange = reload;
     $("save").onclick = () => this.save("done");
-    $("none").onclick = () => { this.objects = []; this.save("done"); };
+    $("none").onclick = () => this.saveEmpty();
+    $("undo").onclick = () => this.undoOne();
+    $("reset-zoom").onclick = () => this.resetZoom();
     $("skip").onclick = () => this.save("skipped");
     document.addEventListener("keydown", (e) => this.key(e));
   }
 
   key(e) {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("select, input, textarea")) return;
+    if (this.drag || e.ctrlKey || e.metaKey || e.altKey || e.target.matches("select, input, textarea")) return;
     if ((e.key === " " || e.key === "Enter") && e.target.matches("button, summary")) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, n = Number(k);
     const keys = {
-      n: () => this.save("done"), " ": () => this.save("done"), 0: () => { this.edit(() => (this.objects = [])); this.save("done"); },
-      s: () => this.save("skipped"), z: () => this.undoOne(), h: () => { this.hidden = true; this.hint(); },
+      n: () => this.save("done"), " ": () => this.save("done"), 0: () => this.saveEmpty(), r: () => this.resetZoom(),
+      s: () => this.save("skipped"), z: () => this.undoOne(), h: () => { this.hidden = !this.hidden; this.hint(); },
       Delete: () => this.sel >= 0 && this.edit(() => { this.objects.splice(this.sel, 1); this.sel = -1; this.placing = null; }),
-      Backspace: () => keys.Delete(), Escape: () => { this.placing = null; this.hint(); this.draw(); },
+      Backspace: () => keys.Delete(), Escape: () => { this.hidden = false; this.placing = null; this.hint(); this.draw(); },
     };
     if (n >= 1 && n <= this.points.length && this.sel >= 0) keys[k] = () => { this.placing = n - 1; this.hint(); };
     if (!keys[k] || !this.cur) return;
@@ -89,6 +91,10 @@ class FrameEditor {
   }
 
   show(f, img, msg) {
+    this.drag = null;
+    this.asked = false;
+    $("point-tools").replaceChildren();
+    $("place-hint").textContent = "";
     this.cur = f;
     this.img = img;
     this.pre = null;
@@ -108,9 +114,19 @@ class FrameEditor {
     this.pre.catch(() => {}); // a failure shows when it's used
   }
 
+  saveEmpty() {
+    if (!this.cur || this.drag) return;
+    this.edit(() => {
+      this.objects = [];
+      this.sel = -1;
+      this.placing = null;
+    });
+    this.save("done");
+  }
+
   async save(status) {
     const f = this.cur;
-    if (!f) return;
+    if (!f || this.drag) return;
     if (status === "done" && this.source === "guess" && this.objects.length && !this.asked) {
       this.asked = true;
       return say($("msg"), "The guess unchanged: is every racket in the frame boxed? N again to save it.");
@@ -128,10 +144,11 @@ class FrameEditor {
   }
 
   async undoOne() {
-    if (this.undo.length) {
-      this.objects = this.undo.pop();
-      this.sel = -1;
-      this.placing = null;
+    if (this.drag) return;
+    if (this.cur && this.undo.length) {
+      Object.assign(this, this.undo.pop());
+      this.asked = false;
+      say($("msg"), "Edit undone.");
       this.hint();
       return this.draw();
     }
@@ -148,8 +165,13 @@ class FrameEditor {
     }
   }
 
+  remember() {
+    const { objects, source, sel, placing, hidden } = this;
+    this.undo.push(structuredClone({ objects, source, sel, placing, hidden }));
+  }
+
   edit(fn) { // every change: undoable, and the guess is no longer the model's
-    this.undo.push(structuredClone(this.objects));
+    this.remember();
     fn();
     this.source = "manual";
     this.hint();
@@ -163,6 +185,28 @@ class FrameEditor {
       text = `Click the ${tasks[this.task].point_labels[this.placing]} (${this.placing + 1})${this.hidden ? ", hidden" : ""}. Esc stops.`;
     } else if (o) text = "Selected: drag it, Delete removes it, 1 to 5 places a point again.";
     $("place-hint").textContent = text;
+    const tools = $("point-tools");
+    tools.replaceChildren();
+    if (!o) return;
+    tasks[this.task].point_labels.forEach((label, k) => {
+      const row = document.createElement("div"), point = o.points[k];
+      const button = (title, action) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = title;
+        b.setAttribute("aria-label", title + " " + label);
+        b.onclick = action;
+        row.append(b);
+      };
+      row.append(`${k + 1}. ${label}`);
+      if (point) {
+        button(point[2] === 2 ? "Hide" : "Show", () => this.changePoint(this.sel, k, true));
+        button("Remove", () => this.changePoint(this.sel, k));
+      } else {
+        button("Place", () => { this.placing = k; this.hint(); });
+      }
+      tools.append(row);
+    });
   }
 
   // --- view: canvas pixels <-> source pixels ---
@@ -192,16 +236,51 @@ class FrameEditor {
     c.addEventListener("pointerdown", (e) => this.down(e));
     c.addEventListener("pointermove", (e) => this.move(e));
     c.addEventListener("pointerup", (e) => this.up(e));
+    c.addEventListener("contextmenu", e => {
+      e.preventDefault();
+      if (!this.cur || this.drag) return;
+      const hit = this.nearestPoint(this.toSrc(e));
+      if (hit) this.changePoint(hit.i, hit.k);
+    });
     c.addEventListener("wheel", (e) => this.zoom(e), { passive: false });
   }
 
+  changePoint(i, k, toggle = false) {
+    if (this.drag) return;
+    const points = this.objects[i].points;
+    this.edit(() => {
+      if (toggle) points[k][2] = points[k][2] === 2 ? 1 : 2;
+      else points[k] = null; // keep the task's fixed point order
+      if (this.sel !== i) {
+        this.sel = i;
+        this.placing = null;
+        this.hidden = false;
+      }
+    });
+    const label = tasks[this.task].point_labels[k];
+    say($("msg"), `${label} ${!points[k] ? "removed" : points[k][2] === 1 ? "hidden" : "visible"}. Z to undo.`);
+  }
+
+  nearestPoint(p) {
+    let distance = HIT * devicePixelRatio / this.scale(), hit = null;
+    this.objects.forEach((o, i) => o.points.forEach((q, k) => {
+      if (!q) return;
+      const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (d < distance || (hit && d === distance && i === this.sel)) {
+        distance = d;
+        hit = { i, kind: "point", k };
+      }
+    }));
+    return hit;
+  }
+
   hit(p) { // what is under the pointer: a point, a corner, a box (the selected one first)
+    const point = this.nearestPoint(p);
+    if (point) return point;
     const near = HIT * devicePixelRatio / this.scale(), d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
     const order = [...this.objects.keys()].sort((a, b) => (b === this.sel) - (a === this.sel));
     for (const i of order) {
       const o = this.objects[i], [x0, y0, x1, y1] = o.box;
-      const k = o.points.findIndex((q) => q && d(q, p) < near);
-      if (k >= 0) return { i, kind: "point", k };
       const corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]], c = corners.findIndex((q) => d(q, p) < near);
       if (c >= 0) return { i, kind: "corner", c };
     }
@@ -218,7 +297,7 @@ class FrameEditor {
     const p = this.clamp(this.toSrc(e));
     if (this.placing !== null && this.sel >= 0) return this.place(p);
     const h = this.hit(p);
-    this.undo.push(structuredClone(this.objects)); // a drag is one edit; a click that moves nothing is popped on up
+    this.remember(); // a drag is one edit; a click that moves nothing is popped on up
     if (!h) return (this.drag = { kind: "new", from: p, to: p });
     this.sel = h.i;
     this.drag = { ...h, from: p, orig: structuredClone(this.objects[h.i]), moved: false };
@@ -281,6 +360,11 @@ class FrameEditor {
       this.source = "manual";
     }
     this.hint();
+    this.draw();
+  }
+
+  resetZoom() {
+    this.view = { z: 1, ox: 0, oy: 0 };
     this.draw();
   }
 

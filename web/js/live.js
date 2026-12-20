@@ -31,9 +31,9 @@ export class Live {
     return Math.max(0, v.currentTime - this.lag * v.playbackRate);
   }
 
-  down(key) { // only one stroke key counts at a time: a second one held with it is ignored
-    if (this.held || !LIVE_KEYS[key]) return;
-    this.held = { key, type: LIVE_KEYS[key], start_s: this.now() };
+  down(key, type = LIVE_KEYS[key]) { // only one stroke key counts at a time: a second one held with it is ignored
+    if (this.held || !type) return;
+    this.held = { key, type, start_s: this.now() };
     this.onChange("");
   }
 
