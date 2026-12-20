@@ -20,7 +20,7 @@ export class SkeletonLayer extends Layer {
   // the load message, and a hint when the far player is asked for but the file has none
   note() {
     const noFar = this.pose && !this.pose.far && $("players-on").value !== "near";
-    say($("pose-msg"), this.msg || (noFar ? "No far player in this pose file: run Court, then Body pose." : ""), this.warn);
+    say($("pose-msg"), this.msg || (noFar ? "No far player in this pose file (one needs a court found before Body pose)." : ""), this.warn);
   }
 
   async load(v) {
