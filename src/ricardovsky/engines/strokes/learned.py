@@ -16,6 +16,9 @@ FPS = 25  # every video is resampled to this rate, so 50 and 60 fps look the sam
 L_SH, R_SH, L_HIP, R_HIP = 5, 6, 11, 12
 SWAP = [0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15]  # COCO left <-> right
 N_FEATURES = 17 * 5  # per joint: x, y, seen, dx, dy
+N_CUES = 3  # the rules' when (TLD-0033 step 2): a peak at each fusion contact, the same when the ball turned there, wrist speed
+CUE_S = 0.1  # the peaks' Gaussian sigma, seconds
+CUE_V = 10.0  # wrist speed in units of this many torso lengths per second
 FILE = "strokes-tcn.pt"  # in data/models/
 DILATIONS = (1, 2, 4, 8, 16)  # receptive field 1 + 2 x 31 = 63 frames, 2.5 s at 25 fps
 
@@ -50,6 +53,23 @@ def features(pose, hand):
     return np.concatenate([x, seen[..., None], d], axis=2).reshape(len(x), -1).astype(np.float32)
 
 
+def cues(spotter, pose, hand, objects=None):
+    """(frames at 25 fps, N_CUES) float32, the rules' when as the net's input (TLD-0033 step 2): a Gaussian peak at each
+    of fusion's contacts, the same peak where the ball turned at the racket there (contact_from "ball"), and the faster
+    wrist's speed (0 unseen). spotter: a FusionStrokeSpotter, its settings the rules'."""
+    n, fps = len(pose["smooth"]), pose["fps"]
+    t = resample(n, fps) / fps
+    out = np.zeros((len(t), N_CUES), np.float32)
+    for s in FusionStrokeSpotter.detect(spotter, pose, hand, objects):
+        g = np.exp(-0.5 * ((t - s["contact_s"]) / CUE_S) ** 2)
+        out[:, 0] = np.maximum(out[:, 0], g)
+        if s.get("contact_from") == "ball":
+            out[:, 1] = np.maximum(out[:, 1], g)
+    v = FusionStrokeSpotter.body(spotter, pose, hand, objects).v[resample(n, fps)] / CUE_V
+    out[:, 2] = np.where(np.isfinite(v), v, 0.0)
+    return out
+
+
 def targets(labels, n, ignore=3):
     """(n,) class per 25 fps frame from the labels [{type, start_s, end_s}]: none outside them, ignore (-100) for
     `ignore` frames either side of every edge (live labels are 0.1-0.2 s noisy there, TLD-0030)."""
@@ -72,8 +92,8 @@ def runs(prob, threshold=0.5, min_len=8):
             for a, b in zip(e[::2], e[1::2]) if b - a >= min_len]
 
 
-def network(width=64):
-    """The temporal convolution net: features as channels, dilated convolutions over time, a class per frame. ~70k
+def network(width=64, inputs=N_FEATURES):
+    """The temporal convolution net: features (and cues: inputs N_FEATURES + N_CUES) as channels, dilated convolutions over time, a class per frame. ~70k
     parameters; fully convolutional, so a whole video runs at once."""
     import torch
     from torch import nn
@@ -86,7 +106,7 @@ def network(width=64):
         def forward(self, x):
             return x + torch.relu(self.norm(self.conv(x)))
 
-    return nn.Sequential(nn.Conv1d(N_FEATURES, width, 1), *(Block(d) for d in DILATIONS), nn.Dropout(0.2),
+    return nn.Sequential(nn.Conv1d(inputs, width, 1), *(Block(d) for d in DILATIONS), nn.Dropout(0.2),
                          nn.Conv1d(width, len(CLASSES), 1))
 
 
@@ -125,15 +145,22 @@ class LearnedStrokeSpotter(FusionStrokeSpotter):
             if path is None:
                 raise ValueError("learned spotter: no weights ([strokes] weights, or the app's models folder)")
             saved = torch.load(path, map_location="cpu", weights_only=True)
-            self.net = network(saved["width"])
+            self.net = network(saved["width"], saved.get("inputs", N_FEATURES))
             self.net.load_state_dict(saved["state"])
         return self.net
+
+    def prob(self, net, pose, hand, objects=None):
+        """(frames at 25 fps, classes): the net on the pose, and on the rules' cues when it was trained with them."""
+        x = features(pose, hand)
+        if next((m.in_channels for m in net.modules() if hasattr(m, "in_channels")), N_FEATURES) > N_FEATURES:
+            x = np.concatenate([x, cues(self, pose, hand, objects)], axis=1)
+        return predict(net, x)
 
     def detect(self, pose, hand="right", objects=None):
         if not pose["smooth"]:
             return []
         b, fps = self.body(pose, hand, objects), pose["fps"]
-        prob = predict(self.load(), features(pose, hand))
+        prob = self.prob(self.load(), pose, hand, objects)
         out, last = [], len(b.pts) - 1
         for a, e, kind in runs(prob, self.params.threshold, max(1, round(self.params.min_run_s * FPS))):
             fa, fe = min(round(a * fps / FPS), last), min(round((e - 1) * fps / FPS), last)
@@ -156,7 +183,7 @@ class HybridStrokeSpotter(LearnedStrokeSpotter):
             net = self.load()
         except (ValueError, FileNotFoundError):  # no model trained yet: the strokes step still works
             return [{**s, "type_from": "rules"} for s in strokes]
-        prob = predict(net, features(pose, hand)) if strokes else None
+        prob = self.prob(net, pose, hand, objects) if strokes else None
         for s in strokes:
             a = min(round(s["start_s"] * FPS), len(prob) - 1)
             e = max(min(round(s["end_s"] * FPS) + 1, len(prob)), a + 1)

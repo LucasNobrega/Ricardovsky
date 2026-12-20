@@ -42,6 +42,7 @@ make pose VIDEO=data/match.mp4                   # -> data/poses/match.mp4.json 
 make eval-strokes                                # stroke spotting vs your labels: a markdown report (ARGS="--spotter rules": v1)
 make train-strokes ARGS="--test VIDEO --out data/experiments/by-video.pt"           # the learned stroke spotter (TLD-0031) on your labels, VIDEO held out (minutes, CPU is fine)
 make train-strokes ARGS="--test-camera side --out data/experiments/by-camera.pt"     # ... every video with that Camera (Details) held out: a view it never trained on
+make train-strokes ARGS="--cues --test VIDEO --out data/experiments/cues.pt"       # ... with the rules' contact peaks and wrist speed as inputs too (TLD-0033 step 2; no better so far)
 make eval-racket                                 # racket tracking vs RacketVision's test labels (ARGS="--tracker interp"; GPU once)
 make dataset-racket                              # the Racket page's labels as a dataset, split by video (TLD-0027)
 make train-racket                                # racket keypoints (TLD-0011): fine-tune on RacketVision tennis + ours (GPU, up to 8 h); kept only if better on our test

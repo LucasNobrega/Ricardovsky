@@ -9,6 +9,7 @@ from ricardovsky.engines.strokes.learned import (
     CLASSES,
     DILATIONS,
     FPS,
+    N_FEATURES,
     features,
     network,
     predict,
@@ -22,11 +23,12 @@ SPEED = 8.0  # each crop played up to this many times slower or faster (#69): a 
 SPEED_P = 0.5  # the share of crops played at another speed; the rest as filmed
 
 
-def example(pose, hand, labels):
-    """(features, targets) at 25 fps over the labelled stretch of one video; None without labels or pose."""
+def example(pose, hand, labels, extra=None):
+    """(features, targets) at 25 fps over the labelled stretch of one video; None without labels or pose. extra:
+    (frames, k) more channels after the pose's (the rules' cues)."""
     if not labels or not pose["smooth"]:
         return None
-    x = features(pose, hand)
+    x = features(pose, hand) if extra is None else np.concatenate([features(pose, hand), extra], axis=1)
     y = targets(labels, len(x))
     a = max(round((min(s["start_s"] for s in labels) - PAD_S) * FPS), 0)
     e = min(round((max(s["end_s"] for s in labels) + PAD_S) * FPS), len(x))
@@ -35,8 +37,15 @@ def example(pose, hand, labels):
 
 def stretch(x, y, k):
     """The crop as if played k times slower (k < 1: faster): the joints' positions and seen flags between frames, the
-    motion taken again from them (it shrinks k times), the targets from the nearest frame."""
+    motion taken again from them (it shrinks k times), the targets from the nearest frame. Cues after the pose: the
+    peaks between frames, the wrist speed (the last) k times slower."""
     n, m = len(x), max(round(len(x) * k), 2)
+    if x.shape[1] > N_FEATURES:
+        xp, yk = stretch(x[:, :N_FEATURES], y, k)
+        t = np.linspace(0, n - 1, m)
+        c = np.stack([np.interp(t, np.arange(n), x[:, j]) for j in range(N_FEATURES, x.shape[1])], 1)
+        c[:, -1] /= k
+        return np.concatenate([xp, c], 1).astype(np.float32), yk
     t = np.linspace(0, n - 1, m)
     i0 = np.floor(t).astype(int)
     i1, w = np.minimum(i0 + 1, n - 1), (t - i0)[:, None, None]
@@ -62,7 +71,7 @@ def train(examples, steps=3000, width=64, batch=16, lr=2e-3, seed=0, log=None, s
 
     torch.manual_seed(seed)
     rng = random.Random(seed)
-    net = network(width)
+    net = network(width, examples[0][0].shape[1])
     opt = torch.optim.Adam(net.parameters(), lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
     loss_fn = torch.nn.CrossEntropyLoss(weight=torch.from_numpy(class_weights([y for _, y in examples])), ignore_index=-100)
@@ -109,4 +118,4 @@ def frame_scores(net, examples):
 def save(net, path, width, record):
     import torch
 
-    torch.save({"state": net.state_dict(), "width": width, "record": record}, path)
+    torch.save({"state": net.state_dict(), "width": width, "inputs": net[0].in_channels, "record": record}, path)
