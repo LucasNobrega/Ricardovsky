@@ -1,6 +1,6 @@
 # TLD-0031: Learned stroke spotter
 
-**Status:** Draft · **Date:** 2026-12-20 · **PR:** —
+**Status:** Implemented (`fusion` stays the default: `learned` loses at 210 strokes) · **Date:** 2026-12-20 · **PR:** —
 
 ## Goal
 Roadmap phase 10 (strokes v2, "learning from corrections"). A small neural network that reads the near player's pose over time and says, for every frame, whether a stroke is happening and which one. It replaces the hand-made rules for *which stroke and when*, and keeps the ball's turn ([TLD-0016](0016-strokes-v2-fusion.md)) for the exact contact.
@@ -82,19 +82,41 @@ Step 3 is worth doing for the motion model anyway, where shoulder and hip turn a
 - **Pose quality caps it:** id switches and the wrist blurring at contact. The window gives temporal context, which tolerates single bad frames.
 - **Licences** of MotionBERT and MMAction2 checkpoints, checked before any is used. Weights stay out of git, as for the racket model.
 
+## Changes made while building it
+- **Live labels have no contact**, so the evaluation gains a section for them. A prediction counts when its contact falls inside the label's start and end; the class is checked on those pairs. Contact-labelled videos are scored as before.
+- **Trained only on the labelled stretch.** Each video is trained from its first label's start to its last label's end, 2 s either side. Outside that stretch a stroke may just not be labelled yet, and teaching it as `none` would teach the net to miss strokes.
+- **No mirrored copies.** The features already mirror left-handers onto the right, so a mirrored right-hander gives the same input. There's nothing to double.
+- **The weights** go in `data/models/strokes-tcn.pt` with its `.json`: videos per split, steps, commit, and per-frame scores on train and test. `[strokes] weights` names another file.
+- **The net:** 85 features per frame, 64 channels, dilations 1–16, a 2.5 s receptive field, about 70k parameters. 3000 steps of 16 crops take about 2 minutes on 4 CPU threads; I made no GPU run.
+
+## Results (2026-12-20, 210 labelled strokes on 3 videos, all broadcast)
+Each run holds one video out and trains on the other two (`make train-strokes ARGS="--test VIDEO"`). Fusion fits nothing, so it scores on the same held-out video. Contacts are within ±0.15 s; for live labels, the contact must be inside the label.
+
+| Held out | Trained on | Spotter | Stroke P / R / F1 | Right type (of matched) | Per-frame accuracy |
+|---|---|---|---|---|---|
+| Ferrer US Open (176 live labels) | IW + Serve 2022, 34 strokes | **learned** | 0.69 / 0.76 / 0.72 | **128/133 (96%)** | 0.71 |
+| | | fusion | **0.90 / 0.86 / 0.88** | 89/151 (59%) | — |
+| Djokovic IW (16 contacts) | Ferrer + Serve 2022, 193 strokes | **learned** | 0.63 / 0.75 / 0.69 | 12/12 | 0.78 |
+| | | fusion | **0.88 / 0.94 / 0.91** | 14/15 | — |
+
+- **Default:** `learned` stays off. It loses on finding strokes on both held-out videos, so the first acceptance criterion is unmet and `fusion` stays the default.
+- **Overfitting:** train accuracy is 1.00 in both runs. Three videos is too few. The roadmap's ~1,000 strokes from at least 6 players is still the bar, and this run is 210 strokes from 2 players.
+- **Type is the net's strength:** on Ferrer it names the type right 96% of the time, against fusion's 59%, after training on only 34 strokes from another player. A hybrid is the obvious next step and is not built: fusion's contacts, the net's class at each contact.
+- **The cross-view test can't run yet:** every labelled video is broadcast from behind. It needs a court-level video (Fonseca) labelled.
+
 ## Acceptance criteria
-- [ ] `make eval-strokes ARGS="--spotter learned"` on held-out videos (other players, both views), next to `fusion`. Learned becomes the default only if its stroke F1 (±0.15 s on contact) and macro-F1 are ≥ fusion's on the held-out set.
-- [ ] The cross-view test (step 1 above), written here with numbers.
-- [ ] A unit test on synthetic poses: two different synthetic swings in one sequence give two runs with the right labels.
-- [ ] The model's `.json` records its data, split, metrics and commit, as [docs/mlops.md](../mlops.md) describes.
+- [ ] (unmet: loses, Results) `make eval-strokes ARGS="--spotter learned"` on held-out videos (other players, both views), next to `fusion`. Learned becomes the default only if its stroke F1 (±0.15 s on contact) and macro-F1 are ≥ fusion's on the held-out set.
+- [ ] (waits for a labelled court-level video) The cross-view test (step 1 above), written here with numbers.
+- [x] A unit test on synthetic poses: two different synthetic swings in one sequence give two runs with the right labels.
+- [x] The model's `.json` records its data, split, metrics and commit, as [docs/mlops.md](../mlops.md) describes.
 
 ## Rollout and rollback
 `[strokes] spotter = "learned"` once it wins; `"fusion"` brings back the current spotter. The model file lives in `data/models/`.
 
 ## Tasks
-- [ ] Live labelling (TLD-0030), then labels on ~10 videos.
-- [ ] Score `rules` and `fusion` on them; the honest baseline.
-- [ ] Features, the small TCN, `make train-strokes`, `LearnedStrokeSpotter`, with the unit test.
+- [x] Live labelling (TLD-0030); labels on ~10 videos still to do (3 so far).
+- [x] Score `fusion` on them; the honest baseline (Results).
+- [x] Features, the small TCN, `make train-strokes`, `LearnedStrokeSpotter`, with the unit test.
 - [ ] The cross-view test; then a 3D lift TLD if it asks for one.
 - [ ] Optional channels: racket, ball. Fine-tune MotionBERT-Lite.
 

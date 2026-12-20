@@ -5,6 +5,6 @@ from ricardovsky.engines.court import line_fit
 from ricardovsky.engines.pose import smooth, stitch, yolo
 from ricardovsky.engines.racket import track as racket_track
 from ricardovsky.engines.racket import yolo as racket_yolo
-from ricardovsky.engines.strokes import fusion, rules
+from ricardovsky.engines.strokes import fusion, learned, rules
 
-__all__ = ["fusion", "line_fit", "racket_track", "racket_yolo", "rules", "smooth", "stitch", "track", "tracknet", "yolo"]
+__all__ = ["fusion", "learned", "line_fit", "racket_track", "racket_yolo", "rules", "smooth", "stitch", "track", "tracknet", "yolo"]

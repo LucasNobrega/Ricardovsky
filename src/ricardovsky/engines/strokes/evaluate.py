@@ -30,13 +30,15 @@ class StrokeEvaluator:
     def __init__(self, videos):
         self.skipped = sum(lab["contact_s"] is None for v in videos for lab in v["labels"])
         for v in videos:
-            v["labels"] = [{**lab, "type": AS_CLASS.get(lab["type"], lab["type"])} for lab in v["labels"] if lab["contact_s"] is not None]
+            typed = [{**lab, "type": AS_CLASS.get(lab["type"], lab["type"])} for lab in v["labels"]]
+            v["labels"] = [lab for lab in typed if lab["contact_s"] is not None]
+            v["spans"] = [lab for lab in typed if lab["contact_s"] is None]  # live labels (TLD-0030): start and end only
         self.videos = videos
         self.pairs = [(v, v["pred"][i], v["labels"][j]) for v in videos for i, j in match(v["pred"], v["labels"], 0.15)]
 
     def report(self):
         """Markdown: the data, contact detection per video and tolerance, classification, start and end errors."""
-        return "\n".join(self.data() + self.contacts() + self.classification() + self.timing()) + "\n"
+        return "\n".join(self.data() + self.contacts() + self.classification() + self.timing() + self.spans()) + "\n"
 
     def data(self):
         counts = {t: sum(lab["type"] == t for v in self.videos for lab in v["labels"]) for t in TYPES}
@@ -88,6 +90,25 @@ class StrokeEvaluator:
                 "| | " + " | ".join(TYPES) + " |", "|---" * (len(TYPES) + 1) + "|",
                 *[f"| {a} | " + " | ".join(str(conf[a, b]) for b in TYPES) + " |" for a in TYPES], ""]
 
+    def spans(self):
+        """Labels without a contact (live labelling, TLD-0030), on the videos that have them: a prediction counts when
+        its contact falls inside the label. The other videos' predictions are not counted here."""
+        rows = [v for v in self.videos if v["spans"]]
+        if not rows:
+            return []
+        lines = ["", "## Live labels (no contact): the predicted contact inside the label", "",
+                 ("Each video's predictions are scored against its live labels only, so a video labelled in part counts "
+                  "its unlabelled strokes as extra."), "", "| Video | P | R | F1 | Same type | Labels |", "|---|---|---|---|---|---|"]
+        total = [0, 0, 0, 0]
+        for v in rows:
+            pairs = inside(v["pred"], v["spans"])
+            same = sum(v["pred"][i]["type"] == v["spans"][j]["type"] for i, j in pairs)
+            p, r, f = prf(len(pairs), len(v["pred"]), len(v["spans"]))
+            lines.append(f"| {v['name']} | {p:.2f} | {r:.2f} | {f:.2f} | {same}/{len(pairs)} | {len(v['spans'])} |")
+            total = [a + b for a, b in zip(total, (len(pairs), len(v["pred"]), len(v["spans"]), same))]
+        p, r, f = prf(*total[:3])
+        return [*lines, f"| **all** | {p:.2f} | {r:.2f} | {f:.2f} | {total[3]}/{total[0]} | {total[2]} |"]
+
     def timing(self):
         lines = ["## Start and end (matched contacts, no bar)", "", "| Group | Start error | End error | Pairs |", "|---|---|---|---|"]
         for group, keep in [("serve", lambda t: t == "serve"), ("other strokes", lambda t: t != "serve")]:
@@ -97,6 +118,20 @@ class StrokeEvaluator:
                 e = sum(abs(p["end_s"] - lab["end_s"]) for p, lab in g) / len(g)
                 lines.append(f"| {group} | {s:.2f} s | {e:.2f} s | {len(g)} |")
         return lines
+
+
+def inside(pred, spans):
+    """One-to-one pairs (pred index, span index): the prediction's contact inside the label's start to end, the span
+    whose middle is nearest first."""
+    pairs = sorted((abs(p["contact_s"] - (lab["start_s"] + lab["end_s"]) / 2), i, j) for i, p in enumerate(pred)
+                   for j, lab in enumerate(spans) if lab["start_s"] <= p["contact_s"] <= lab["end_s"])
+    used_p, used_l, out = set(), set(), []
+    for _, i, j in pairs:
+        if i not in used_p and j not in used_l:
+            used_p.add(i)
+            used_l.add(j)
+            out.append((i, j))
+    return out
 
 
 def evaluate(videos):
