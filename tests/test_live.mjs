@@ -4,12 +4,17 @@ import { Live } from "../web/js/live.js";
 
 const calls = [];
 let nextId = 100;
-const api = {
-  post: async (url, body) => { calls.push(["POST", url, body]); return { id: nextId++ }; },
-  delete: async (url) => { calls.push(["DELETE", url]); },
+const api = { // the set's strokes follow the calls, as the store's load would
+  post: async (url, body) => {
+    calls.push(["POST", url, body]);
+    const id = nextId++;
+    if (url.endsWith("/strokes")) store.strokes.push({ id, ...body });
+    return { id };
+  },
+  delete: async (url) => { calls.push(["DELETE", url]); store.strokes = store.strokes.filter((s) => `/api/strokes/${s.id}` !== url); },
 };
 const video = { currentTime: 0, playbackRate: 1 };
-const store = { api, video: { id: 7 }, setId: 3, sets: [{ id: 3, source: "auto" }], shown() { return this.sets.find((x) => x.id === this.setId); }, load: async () => {} };
+const store = { api, video: { id: 7 }, setId: 3, strokes: [], added: [], sets: [{ id: 3, source: "auto" }], shown() { return this.sets.find((x) => x.id === this.setId); }, load: async () => {} };
 const live = new Live({ video }, store, 0.2);
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
 
@@ -40,11 +45,20 @@ await live.up("w");
 assert.equal(calls.filter(([, u]) => u.endsWith("/stroke-sets")).length, 1);
 close(calls.at(-1)[2].start_s, 1.9);
 
-// Backspace deletes the last live stroke, then the one before
+// Backspace (or Delete last) deletes the last stroke added, then the one before. A stroke added by hand (the store's
+// save pushes its id too) counts; one already deleted from the list is skipped.
+store.strokes.push({ id: 50, type: "backhand", start_s: 4, end_s: 5 }, { id: 51, type: "serve", start_s: 6, end_s: 7 });
+store.added.push(50, 51);
+store.strokes = store.strokes.filter((x) => x.id !== 51); // 51 deleted from the list
+await live.undo();
+assert.deepEqual(calls.at(-1), ["DELETE", "/api/strokes/50"]);
 await live.undo();
 assert.deepEqual(calls.at(-1), ["DELETE", "/api/strokes/102"]);
 await live.undo();
 assert.deepEqual(calls.at(-1), ["DELETE", "/api/strokes/101"]);
+const before = calls.length;
+await live.undo(); // nothing left: no call
+assert.equal(calls.length, before);
 
 // a key held through a window blur saves nothing, nor does a key held while paused
 const n = calls.length;

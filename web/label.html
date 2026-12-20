@@ -109,11 +109,12 @@
             <dt>Q, W, E</dt><dd>Mark stroke start, contact, end</dd>
             <dt>1 to 9</dt><dd>Stroke type</dd>
             <dt>Enter / Esc</dt><dd>Save / cancel the stroke</dd>
+            <dt>Backspace</dt><dd>Delete the last stroke added (live or by hand)</dd>
             <dt>L</dt><dd>Live labelling on / off</dd>
           </dl>
           <p><strong>Live</strong>: hold a key from the start of the backswing (the unit turn; for a serve, the toss) to the
             end of the follow-through, while the video plays. Q backhand, W serve, E forehand, A BH slice, D FH slice,
-            S anything else (retype it later). Backspace deletes the last live stroke. The strokes go to the set shown if
+            S anything else (retype it later). Backspace deletes the last stroke added. The strokes go to the set shown if
             it's by hand, else to a new set, Live dd/mm. Half speed (<kbd>[</kbd>) makes the edges tighter; 2× or 4× (<kbd>]</kbd>) gets through a slow-motion video at real speed.</p>
           <p class="hint">Shortcuts are ignored while typing in a text field.</p>
         </details>
@@ -169,6 +170,7 @@
               <div class="actions">
                 <button type="button" id="save" aria-keyshortcuts="Enter">Save (Enter)</button>
                 <button type="button" id="cancel" aria-keyshortcuts="Escape">Cancel (Esc)</button>
+                <button type="button" id="undo-stroke" aria-keyshortcuts="Backspace" disabled>Delete last (⌫)</button>
               </div>
             </fieldset>
           </div>

@@ -2,6 +2,7 @@
 // StrokeEditor (the marks and the type picker, Save), StrokeSets (the set shown and saved into, its management, a
 // second set to compare with) and StrokeList (the list and the timeline bars) show and change it.
 import { $, say, TYPES, typeInfo } from "../common.js";
+import { lastAdded } from "../live.js";
 
 export const fmt = (t) => `${t.toFixed(2)} s`;
 
@@ -21,6 +22,7 @@ export class StrokeStore {
     this.compareId = null; // the "Compare with" set,
     this.other = []; // and its strokes
     this.selectedId = null; // the stroke highlighted in the list and looped
+    this.added = []; // the ids of the strokes added since the video was opened, newest last: Delete last undoes them
   }
 
   open(v) {
@@ -53,7 +55,7 @@ export class StrokeStore {
   async save(body, editingId) { // a new stroke into the set shown (a fresh video gets one, Manual), or an edit
     if (!this.setId) this.setId = (await this.api.post(`/api/videos/${this.video.id}/stroke-sets`, { name: "Manual" })).id;
     if (editingId) await this.api.patch(`/api/strokes/${editingId}`, body);
-    else await this.api.post(`/api/stroke-sets/${this.setId}/strokes`, body);
+    else this.added.push((await this.api.post(`/api/stroke-sets/${this.setId}/strokes`, body)).id);
   }
 }
 
@@ -403,6 +405,13 @@ export class LiveView {
     };
     player.tickListeners.push(draw);
     live.onChange = (msg, err) => { draw(); if (msg) editor.say(msg, err); };
+    const undo = $("undo-stroke");
+    undo.onclick = () => live.undo();
+    live.store.listeners.push(() => {
+      const s = lastAdded(live.store);
+      undo.disabled = !s;
+      undo.title = s ? `${typeInfo(s.type)[1]} ${fmt(s.start_s)}–${fmt(s.end_s)}` : "No stroke added on this video yet";
+    });
   }
 
   open() { this.live.open(); this.live.onChange(""); }

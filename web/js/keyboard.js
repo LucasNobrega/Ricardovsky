@@ -1,5 +1,6 @@
 // Shortcuts (TLD-0004): the labelling page's keys, listed in its help dialog. Off while typing, and while no
-// playable video is selected. In Live mode (L, TLD-0030) Q W E A S D are held through a stroke, Backspace undoes one.
+// playable video is selected. In Live mode (L, TLD-0030) Q W E A S D are held through a stroke. Backspace deletes
+// the last stroke added, in either mode.
 import { TYPES } from "./common.js";
 import { LIVE_KEYS } from "./live.js";
 
@@ -24,6 +25,7 @@ export class Shortcuts {
       Enter: () => e.save(),
       Escape: () => e.reset(),
       l: () => liveView.toggle(),
+      Backspace: () => this.live.undo(), // the last stroke added, live or by hand
     };
     TYPES.forEach(([type], n) => (this.keys[n + 1] = () => e.setType(type)));
     document.addEventListener("keydown", (ev) => this.press(ev));
