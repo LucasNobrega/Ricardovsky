@@ -3,6 +3,14 @@
 // into a new one, "Live dd/mm". No imports, so the node test can load it.
 export const LIVE_KEYS = { q: "backhand", w: "serve", e: "forehand", a: "backhand_slice", d: "forehand_slice", s: "unknown" };
 
+// the newest stroke of store.added still in the set shown: one deleted from the list, or in another set, is skipped
+export function lastAdded(store) {
+  for (const id of store.added.toReversed()) {
+    const s = store.strokes.find((x) => x.id === id);
+    if (s) return s;
+  }
+}
+
 export class Live {
   constructor(player, store, lagS) {
     this.player = player;
@@ -16,7 +24,6 @@ export class Live {
 
   open() { // a video was selected
     this.held = null; // {key, type, start_s}: the stroke being held
-    this.made = []; // the ids of the live strokes saved on this video, newest last: Backspace deletes from the end
   }
 
   now() {
@@ -40,7 +47,7 @@ export class Live {
       return this.queue;
     }
     return this.run(async () => {
-      this.made.push((await this.store.api.post(`/api/stroke-sets/${await this.target()}/strokes`, body)).id);
+      this.store.added.push((await this.store.api.post(`/api/stroke-sets/${await this.target()}/strokes`, body)).id);
       return `Saved ${body.type.replace("_", " ")} ${body.start_s.toFixed(2)}–${body.end_s.toFixed(2)} s.`;
     }, "Not saved");
   }
@@ -51,13 +58,14 @@ export class Live {
     this.onChange("Dropped: the window lost focus during the stroke.", true);
   }
 
-  undo() {
+  undo() { // Backspace or Delete last: the newest stroke added since the video was opened (live or by hand)
     return this.run(async () => {
-      const id = this.made.at(-1);
-      if (id === undefined) return "No live stroke to undo.";
-      await this.store.api.delete(`/api/strokes/${id}`);
-      this.made.pop();
-      return "Last live stroke deleted.";
+      const st = this.store, s = lastAdded(st);
+      if (!s) return "No stroke added here to delete.";
+      await st.api.delete(`/api/strokes/${s.id}`);
+      st.added.splice(st.added.lastIndexOf(s.id), 1);
+      if (st.selectedId === s.id) st.selectedId = null;
+      return `Deleted the last stroke: ${s.type.replace("_", " ")} ${s.start_s.toFixed(2)}–${s.end_s.toFixed(2)} s.`;
     }, "Not deleted");
   }
 
