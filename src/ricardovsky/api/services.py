@@ -103,6 +103,19 @@ class VideoService(Service):
         with self.session() as s:
             return s.videos.get(vid)["filename"]
 
+    def refresh(self, vid):
+        """The video's fps, duration and size read again from its file. The row keeps the values of the file first seen
+        under that name, so a file replaced since (a shorter cut) is believed longer than it is; called when a frame
+        fails to decode. True when they changed."""
+        meta = self.probe(self.file(vid))
+        with self.session() as s:
+            v = s.videos.get(vid)
+            if meta is None or (v["fps"], v["duration_s"], v["width"], v["height"]) == meta:
+                return False
+            s.videos.set_meta(vid, meta)
+        log.warning("%s changed since it was added: now %.3f fps, %.2f s, %dx%d", v["filename"], *meta)
+        return True
+
     def file(self, vid):
         path = self.app.data.video_path(self.filename(vid))
         if not path.is_file():
@@ -388,6 +401,7 @@ class LabelService(Service):
         finally:
             cap.release()
         if not ok:
+            self.app.api.videos.refresh(vid)  # a file replaced by a shorter one: frames past its end were offered
             raise NotFound(f"frame {n} could not be decoded")
         return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()
 
