@@ -143,3 +143,22 @@ class LearnedStrokeSpotter(FusionStrokeSpotter):
             out.append({"type": kind, "start_s": round(fa / fps, 3), "contact_s": round(float(t) / fps, 3),
                         "end_s": round(fe / fps, 3), "score": round(float(1 - prob[a:e, 0].mean()), 2), "contact_from": source})
         return out
+
+
+@register("strokes.spotter", "hybrid")
+class HybridStrokeSpotter(LearnedStrokeSpotter):
+    """Fusion's strokes (start, contact, end), each typed by the net (TLD-0033): fusion finds strokes better, the net
+    names them better. Without weights, fusion's types; type_from says which."""
+
+    def detect(self, pose, hand="right", objects=None):
+        strokes = FusionStrokeSpotter.detect(self, pose, hand, objects)
+        try:
+            net = self.load()
+        except (ValueError, FileNotFoundError):  # no model trained yet: the strokes step still works
+            return [{**s, "type_from": "rules"} for s in strokes]
+        prob = predict(net, features(pose, hand)) if strokes else None
+        for s in strokes:
+            a = min(round(s["start_s"] * FPS), len(prob) - 1)
+            e = max(min(round(s["end_s"] * FPS) + 1, len(prob)), a + 1)
+            s["type"], s["type_from"] = CLASSES[1 + int(np.argmax(prob[a:e, 1:].mean(axis=0)))], "net"
+        return strokes

@@ -10,7 +10,7 @@ How the project's models are chosen, fed, trained, judged and shipped. The appli
 | Ball | TrackNetV3, RacketVision's tennis weights | `data/models/racketvision_balltrack.pth`, pinned URL and SHA-256 | no | the ball track's frames, bounces, still stretches |
 | Racket | YOLO26s-pose fine-tuned, 5 keypoints (head tip, head base, handle, head sides) | `data/models/racket-yolo26s-pose.pt` + `.json` | yes: `make dataset-racket`, then `make train-racket` (RacketVision + ours) | PCK@0.1 and box recall on RacketVision's test set and ours; ours decides the promotion |
 | Court | none: line fitting (OpenCV) | — | — | keypoint error on sampled frames |
-| Strokes | rules (`rules`), rules + ball + racket (`fusion`, TLD-0016), a temporal CNN on the pose (`learned`, TLD-0031) | `data/models/strokes-tcn.pt` + `.json` (`learned`) | yes: `make train-strokes`, on the live labels | `make eval-strokes` against the owner's labels, held-out videos for `learned` |
+| Strokes | rules (`rules`), rules + ball + racket (`fusion`, TLD-0016), a temporal CNN on the pose (`learned`, TLD-0031), fusion's strokes typed by that CNN (`hybrid`, TLD-0033) | `data/models/strokes-tcn.pt` + `.json` (`learned`) | yes: `make train-strokes`, on the live labels | `make eval-strokes` against the owner's labels, held-out videos for `learned` |
 
 The next models to train are the racket again, on our own footage ([TLD-0027](tld/0027-own-racket-dataset.md)), a court keypoint model (#22) and a stroke classifier once there are enough labels (TLD-0010's gate). All of them follow the same loop.
 
