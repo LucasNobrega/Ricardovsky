@@ -76,6 +76,11 @@ class VideoRepo(Repo):
         assert set(cols) <= set(self.COLUMNS), cols  # column names come from the fixed tuple
         self.con.execute(f"UPDATE videos SET {', '.join(f'{k} = ?' for k in cols)} WHERE id = ?", (*cols.values(), vid))
 
+    def recordings(self):
+        """Metadata for split planning without opening footage or reading labels."""
+        return {name: {"duration_s": duration, "player_id": player}
+                for name, duration, player in self.con.execute("SELECT filename, duration_s, player_id FROM videos ORDER BY filename")}
+
     def cameras(self):
         """{filename: camera or None}, empty before schema 9. Use the caller's read-only session."""
         if self.con.execute("PRAGMA user_version").fetchone()[0] < 9:
@@ -141,16 +146,18 @@ class StrokeRepo(Repo):
         return [dict(r) for r in self.con.execute("""SELECT s.start_s, s.end_s, s.contact_s FROM strokes s
             JOIN stroke_sets t ON t.id = s.set_id WHERE t.video_id = ?""", (vid,))]
 
-    def labelled(self):
+    def labelled(self, names=None):
         """Each video with its truth, for scoring: the best set if it is manual, else the newest manual set; a video
-        with neither, or with an empty one, is left out (TLD-0012). [{filename, fps, hand, labels}]"""
+        with explicit reviewed coverage can also be a negative example with zero labels (TLD-0037)."""
         out = []
         for v in self.con.execute("""SELECT v.filename, v.fps, p.hand, (SELECT id FROM stroke_sets s WHERE s.video_id = v.id
                 AND s.source = 'manual' ORDER BY s.is_best DESC, s.id DESC LIMIT 1) AS truth
                 FROM videos v LEFT JOIN players p ON p.id = v.player_id ORDER BY v.filename""").fetchall():
-            labels = [dict(r) for r in self.con.execute("SELECT type, start_s, contact_s, end_s FROM strokes WHERE set_id = ?",
+            if names is not None and v["filename"] not in names:
+                continue
+            labels = [dict(r) for r in self.con.execute("SELECT type, start_s, contact_s, end_s FROM strokes WHERE set_id = ? ORDER BY start_s, id",
                                                         (v["truth"],))]
-            if labels:
+            if labels or names is not None:
                 out.append({"filename": v["filename"], "fps": v["fps"], "hand": v["hand"], "labels": labels})
         return out
 

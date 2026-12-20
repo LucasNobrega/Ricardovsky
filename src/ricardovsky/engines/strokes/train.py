@@ -1,6 +1,7 @@
 """Training the learned stroke spotter (TLD-0031): each labelled video's pose as features, its strokes as a class per
 frame, the net trained on random crops of the training videos and scored per frame on the held-out ones. Split by
 video, never by frame (neighbouring frames are near-copies). torch, numpy."""
+import math
 import random
 
 import numpy as np
@@ -33,6 +34,23 @@ def example(pose, hand, labels, extra=None):
     a = max(round((min(s["start_s"] for s in labels) - PAD_S) * FPS), 0)
     e = min(round((max(s["end_s"] for s in labels) + PAD_S) * FPS), len(x))
     return (x[a:e], y[a:e]) if e - a > 2 * len(DILATIONS) else None
+
+
+def reviewed_examples(pose, hand, labels, intervals, extra=None):
+    """Independent sequences prevent sampling unreviewed gaps as negatives. An empty label list is valid."""
+    if not pose["smooth"]:
+        return []
+    x = features(pose, hand)
+    if extra is not None:
+        x = np.concatenate([x, extra], axis=1)
+    y = targets(labels, len(x))
+    out = []
+    for start, end in intervals:
+        a, b = math.ceil(start * FPS), math.ceil(end * FPS)
+        if b > len(x) + 1 or not np.any(y[a:b] >= 0):
+            raise ValueError(f"reviewed interval {start}–{end} has missing pose coverage or no scorable frames")
+        out.append((x[a:b], y[a:b]))
+    return out
 
 
 def stretch(x, y, k):
@@ -88,6 +106,8 @@ def train(examples, steps=3000, width=64, batch=16, lr=2e-3, seed=0, log=None, s
             pad = CROP - len(xc)
             xs.append(np.pad(xc, ((0, pad), (0, 0))))
             ys.append(np.pad(yc, (0, pad), constant_values=-100))
+        if not any(np.any(y >= 0) for y in ys):  # a crop containing only ignored label edges has undefined loss
+            continue
         net.train()
         out = net(torch.from_numpy(np.stack(xs)).transpose(1, 2))
         loss = loss_fn(out, torch.from_numpy(np.stack(ys)))

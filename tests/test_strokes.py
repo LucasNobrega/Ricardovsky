@@ -96,7 +96,7 @@ def test_evaluate():
               {"type": "overhead", "start_s": 6, "contact_s": 7.0, "end_s": 8}, {"type": "serve", "start_s": 9, "contact_s": None, "end_s": 10}]
     assert match(pred, labels[:3], 0.15) == [(1, 1), (0, 0)] and match(pred, labels[:3], 0.04) == []
     r = evaluate([{"name": "a.mp4", "fps": 25, "labels": labels, "pred": pred}])
-    assert "3 labelled contacts (1 labels without a contact skipped), 2 predicted" in r
+    assert "3 labelled contacts, 1 live labels, 2 predicted" in r
     assert "| unknown | 1 |" in r  # overhead counts as Unknown
     assert "| a.mp4 | ±0.15 s | 1.00 | 0.67 | 0.80 | 75 ms | 2 |" in r, r
     assert "| backhand | 0 | 1 | 0 | 0 | 0 | 0 |" in r  # the confusion matrix row

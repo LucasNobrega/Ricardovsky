@@ -13,7 +13,7 @@ COMPOSE := RICARDOVSKY_HOST_PORT=$(PORT) RICARDOVSKY_HOST_DATA=$(DATA) RICARDOVS
 PY ?= .venv/bin/python
 APP_PY ?= .venv-app/bin/python
 
-.PHONY: deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket kaggle-racket train-racket eval-racket train-strokes experiment-strokes experiments compare-experiments promote-model rollback-model
+.PHONY: split-dataset deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket kaggle-racket train-racket eval-racket train-strokes experiment-strokes experiments compare-experiments promote-model rollback-model
 
 deploy: ## build and start the web app, wait until healthy, then (re)start the worker service
 	mkdir -p $(DATA) $(VIDEOS)  # else docker creates them as root and the app can't write the DB or uploads
@@ -59,21 +59,25 @@ test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 	$(PY) -m tests.test_racket_dataset
 	$(PY) -m tests.test_learned
 	$(PY) -m tests.test_experiments
+	$(PY) -m tests.test_splits
 
 pose: ## pose of the near player: make pose VIDEO=data/clip.mp4 -> data/poses/clip.mp4.json (host .venv, GPU)
 	@test -n "$(VIDEO)" || { echo "usage: make pose VIDEO=data/<clip>"; exit 1; }
 	mkdir -p $(DATA)/poses
 	$(PY) -m ricardovsky.worker pose $(VIDEO) -o $(DATA)/poses/$(notdir $(VIDEO)).json
 
+split-dataset: ## ARGS=--init for inventory, no args to preview, ARGS=--freeze to lock
+	$(PY) -m ricardovsky.worker split-dataset $(ARGS)
+
 dataset-racket: ## our racket labels (Training data page) as a YOLO set in data/datasets/racket-own/, split by video (TLD-0027)
 	$(PY) -m ricardovsky.worker dataset-racket
 
 kaggle-racket: dataset-racket ## the racket training set as data/kaggle/racket-data.zip, to train on a Kaggle GPU (kaggle/train_racket.py says how)
 	mkdir -p $(DATA)/kaggle && rm -f $(DATA)/kaggle/racket-data.zip
-	cd $(DATA)/datasets && zip -0 -r -q ../kaggle/racket-data.zip racket-yolo/images racket-yolo/labels racket-own/images racket-own/labels
+	cd $(DATA)/datasets && zip -0 -r -q ../kaggle/racket-data.zip racket-yolo/images racket-yolo/labels racket-own/images racket-own/labels -x "*/test/*"
 	@ls -lh $(DATA)/kaggle/racket-data.zip
 
-train-racket: ## racket keypoints (TLD-0011, 0027): fine-tune on RacketVision + racket-own, promote only if better on our test (host .venv, GPU, hours)
+train-racket: ## racket keypoints (TLD-0011, 0027): fine-tune on RacketVision + racket-own, promote only if better on validation (host .venv, GPU, hours)
 	$(PY) -m ricardovsky.worker train-racket
 
 experiments compare-experiments promote-model rollback-model: ## inspect or switch stroke runs (ARGS="RUN_ID ...")

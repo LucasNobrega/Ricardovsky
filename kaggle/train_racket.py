@@ -28,7 +28,7 @@ sets = [d for d in (find("racket-yolo"), find("racket-own")) if d]
 assert sets and sets[0].name == "racket-yolo", "no racket-yolo/ under /kaggle/input: add the dataset (Add Input)"
 print("sets:", sets, flush=True)
 dirs = {s: [str(d / "images" / s) for d in sets if (d / "images" / s).is_dir()] for s in ("train", "val")}
-(OUT / "racket.yaml").write_text(f"path: {OUT}\ntrain: {json.dumps(dirs['train'])}\nval: {json.dumps(dirs['val'] or dirs['train'])}\n"
+(OUT / "racket.yaml").write_text(f"path: {OUT}\ntrain: {json.dumps(dirs['train'])}\nval: {json.dumps(dirs['val'])}\n"
                                  f"kpt_shape: [5, 3]\nflip_idx: {FLIP}\nnames:\n  0: racket\n")
 # RacketTrainer.train's settings; batch 16 fits the 16 GB GPU (the GTX 1060 takes 8); time: Kaggle cuts a run at 12 h
 r = YOLO("yolo26s-pose.pt").train(data=str(OUT / "racket.yaml"), imgsz=960, epochs=40, batch=16, time=10.0,
