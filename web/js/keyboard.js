@@ -7,7 +7,7 @@ import { LIVE_KEYS } from "./live.js";
 const isTyping = (el) => el.matches("textarea, select, input:not([type=range], [type=radio], [type=checkbox])");
 
 export class Shortcuts {
-  constructor(player, editor, liveView, enabled) {
+  constructor(player, editor, liveView, strokeList, enabled) {
     const p = player, e = editor;
     this.live = liveView.live;
     this.enabled = enabled; // fn() -> bool
@@ -15,6 +15,8 @@ export class Shortcuts {
       " ": () => p.toggle(),
       ",": () => p.step(-1),
       ".": () => p.step(1),
+      p: () => strokeList.move("previous"),
+      n: () => strokeList.move("next"),
       ArrowLeft: () => p.seek(p.video.currentTime - 1),
       ArrowRight: () => p.seek(p.video.currentTime + 1),
       "[": () => p.changeSpeed(-1),
@@ -46,6 +48,7 @@ export class Shortcuts {
       if (!e.repeat) key === "Backspace" ? live.undo() : live.down(key); // a key held down repeats: one stroke, one undo
       return;
     }
+    if ((key === "p" || key === "n") && e.repeat) return;
     const fn = this.keys[key];
     if (!fn || !this.enabled()) return;
     e.preventDefault();

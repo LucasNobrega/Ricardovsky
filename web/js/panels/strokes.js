@@ -2,7 +2,7 @@
 // StrokeEditor (the marks and the type picker, Save), StrokeSets (the set shown and saved into, its management, a
 // second set to compare with) and StrokeList (the list and the timeline bars) show and change it.
 import { $, say, TYPES, typeInfo } from "../common.js";
-import { reviewList } from "../stroke-review.js";
+import { reviewList, reviewPosition } from "../stroke-review.js";
 import { lastAdded } from "../live.js";
 
 export const fmt = (t) => `${t.toFixed(2)} s`;
@@ -288,11 +288,12 @@ export class StrokeSets {
 }
 
 export class StrokeList {
-  constructor(store, editor, player, overlay) {
+  constructor(store, editor, player, overlay, live) {
     this.store = store;
     this.editor = editor;
     this.player = player;
     this.overlay = overlay;
+    this.live = live;
     store.listeners.push(() => this.render());
     player.video.addEventListener("loadedmetadata", () => this.render()); // segment positions use the real duration
     player.tickListeners.push((t) => { // Loop: the selected stroke plays over and over
@@ -301,6 +302,8 @@ export class StrokeList {
     });
     $("stroke-filter").onchange = () => this.renderList();
     $("stroke-chronological").onchange = () => this.renderList();
+    $("stroke-prev").onclick = () => this.move("previous");
+    $("stroke-next").onclick = () => this.move("next");
     this.panes();
   }
 
@@ -312,6 +315,21 @@ export class StrokeList {
       if (h) b.style.height = h;
       new ResizeObserver(() => b.style.height && localStorage.setItem(`${pane}.height`, b.style.height)).observe(b); // set by the drag
     }
+  }
+
+  move(direction) {
+    if (this.live.held) return; // Seeking would change the duration of a live label.
+    const target = this.navigation?.[direction];
+    // The displayed list can briefly belong to the previous video or set during a load.
+    if (!target || this.listSetId !== this.store.setId || !this.store.strokes.includes(target)) return;
+    this.pick(target);
+    const list = $("stroke-list");
+    const current = list.querySelector('[aria-current="true"]');
+    if (!current) return;
+    // Keep the video in view by scrolling only the list.
+    const row = current.getBoundingClientRect(), box = list.getBoundingClientRect();
+    if (row.top < box.top) list.scrollTop += row.top - box.top;
+    else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
   }
 
   pick(s) {
@@ -343,6 +361,12 @@ export class StrokeList {
       ...TYPES.filter(([type]) => counts.has(type)).map(([type, label]) => new Option(`${label} (${counts.get(type)})`, type)));
     filter.value = selected;
     filter.disabled = !strokes.length;
+    this.navigation = reviewPosition(rows, this.store.selectedId);
+    const { previous, next, position, total } = this.navigation;
+    $("stroke-nav").hidden = !total;
+    $("stroke-prev").disabled = !previous;
+    $("stroke-next").disabled = !next;
+    $("stroke-position").textContent = position ? `${position} of ${total}` : `${total} listed`;
     $("stroke-list").replaceChildren(...rows.map((s, row) => this.row(s, row)));
   }
 

@@ -26,8 +26,8 @@ new PlaySkipper(objects, player);
 const overlay = new Overlay(player).add(new StrokeBadges(store, player), skeleton, court, new RacketLayer(objects), ball);
 const editor = new StrokeEditor(store, player);
 const sets = new StrokeSets(store, editor);
-new StrokeList(store, editor, player, overlay);
 const live = new LiveView(new Live(player, store, CONFIG.ui.live_lag_s), editor, player);
+const strokeList = new StrokeList(store, editor, player, overlay, live.live);
 const courtEditor = new CourtEditor(api, court, player);
 const picker = new PlayerPicker(api, player, ball.canvas); // the top canvas (ball and racket)
 const cameraCheck = new CameraCheck(api);
@@ -43,7 +43,7 @@ const pipeline = new PipelinePanel(api, { // a finished job's result, without a 
   objects: () => ball.load(switcher.video),
   strokes: () => store.load(),
 });
-new Shortcuts(player, editor, live, () => switcher.video?.exists);
+new Shortcuts(player, editor, live, strokeList, () => switcher.video?.exists);
 
 switcher.onSelect = (v) => {
   player.open(v); // opens on frame 0: the layers below load into it

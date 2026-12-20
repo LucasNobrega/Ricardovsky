@@ -167,6 +167,8 @@ Each video can hold several **stroke sets** ([TLD-0012](tld/0012-stroke-sets.md)
 
 Under **Strokes in this set**, use **Show** to see counts by type and narrow the replay list. Choose **Forehand** and click a stroke to replay it. Check **In video order** to review strokes from the start of the recording. By default, the newest additions appear first. The timeline still shows the entire set.
 
+Use **Previous (P)** and **Next (N)** to jump between strokes in the displayed order. The counter shows your position within the filter. If no visible stroke is selected, **Next** starts at the first match. Navigation stops at either end. Turn on **Loop** while playing to repeat each stroke until you move on.
+
 ### Court editing
 
 **Court** on the Pipeline panel finds the court in every camera shot; the Court layer draws it over the video, with the net and the court division under it, and **Edit court** lets you drag its points where the lines really are: the court re-fits, and a re-run keeps your edits ([TLD-0014](tld/0014-court-geometry.md)).

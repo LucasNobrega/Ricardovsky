@@ -114,6 +114,7 @@
             <dt>/</dt><dd>Search for a video</dd>
             <dt>Space</dt><dd>Play / pause</dd>
             <dt>, and .</dt><dd>Previous / next frame</dd>
+            <dt>P and N</dt><dd>Previous / next stroke in the filtered list</dd>
             <dt>← and →</dt><dd>Back / forward 1 s</dd>
             <dt>[ and ]</dt><dd>Slower / faster</dd>
             <dt>Q, W, E</dt><dd>Mark stroke start, contact, end</dd>
@@ -190,6 +191,11 @@
           <summary>Strokes in this set <span id="stroke-count"></span></summary>
           <label class="row">Show <select id="stroke-filter" aria-controls="stroke-list"></select></label>
           <label class="inline"><input type="checkbox" id="stroke-chronological"> In video order</label>
+          <div id="stroke-nav" class="actions" role="group" aria-label="Review strokes" hidden>
+            <button type="button" id="stroke-prev" aria-keyshortcuts="P" aria-controls="stroke-list" disabled>Previous (P)</button>
+            <span id="stroke-position" role="status"></span>
+            <button type="button" id="stroke-next" aria-keyshortcuts="N" aria-controls="stroke-list" disabled>Next (N)</button>
+          </div>
           <ol id="stroke-list" class="stroke-list pane-body" aria-label="Strokes in this set" tabindex="-1"></ol>
           <p id="stroke-none" class="hint">No strokes labelled yet.</p>
         </details>
