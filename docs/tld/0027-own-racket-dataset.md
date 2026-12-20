@@ -1,6 +1,6 @@
 # TLD-0027: Our racket labels into training, export, split, promote
 
-**Status:** Implemented (the real run waits for 300+ labelled frames) · **Date:** 2026-12-20 · **PR:** —
+**Status:** Implemented (the real run waits for 300+ labelled frames) · **Date:** 2026-12-20 · **PR:** [#66](https://github.com/LucasNobrega/Ricardovsky/pull/66)
 
 ## Goal
 The racket model is trained on RacketVision's broadcast clips alone. The owner's footage (practice courts, court-level and phone cameras) looks different, and the handle keypoint is right only 41 % of the time. This ticket turns the labels from the Training data page ([TLD-0026](0026-training-data-page.md)) into a dataset, trains on both sets, and replaces the model only when it does better on our own footage. It's the loop in [mlops.md](../mlops.md), first for the racket. Roadmap: the tools track, feeding phase 10 (strokes v2).
