@@ -142,6 +142,7 @@ export class MetadataForm {
     $("m-date").removeAttribute("aria-invalid");
     $("m-tournament").value = v.tournament || "";
     $("m-camera").value = v.camera || "";
+    $("m-person").value = v.player_person ?? "";
     say($("meta-msg"), "");
   }
 
@@ -160,10 +161,12 @@ export class MetadataForm {
       played_on,
       tournament: $("m-tournament").value.trim() || null,
       camera: $("m-camera").value || null,
+      player_person: $("m-person").value === "" ? null : Number($("m-person").value),
     };
     try {
       await this.api.patch(`/api/videos/${this.video.id}`, body);
       await this.switcher.load(); // refresh the player list
+      this.onSave?.(); // the skeletons' names follow
       say($("meta-msg"), "Details saved.");
     } catch (err) {
       say($("meta-msg"), `Not saved: ${err.message}`, true); // the inputs keep what the user typed

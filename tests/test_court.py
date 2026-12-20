@@ -111,6 +111,10 @@ def test_court_track_and_near_only():
     strokes = [{"contact_s": f / 25} for f in range(4)]
     kept, dropped = near_only(strokes, track, 25)
     assert dropped == 1 and [s["contact_s"] * 25 for s in kept] == [0, 2, 3]
+    # TLD-0035: the other person's contact dropped; a contact outside every segment kept
+    from ricardovsky.domain.movement import the_players
+    kept, dropped = the_players(strokes, [[0, 1, 0], [2, 2, 1]], 0, 25)
+    assert dropped == 1 and [s["contact_s"] * 25 for s in kept] == [0, 1, 3]
 
 
 def test_on_court():

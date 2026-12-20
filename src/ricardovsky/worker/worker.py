@@ -13,7 +13,7 @@ import traceback
 
 from ricardovsky.worker.steps import Cancelled
 
-SCHEMA_VERSION = 7  # the picked players (TLD-0023)
+SCHEMA_VERSION = 10  # the player's person (TLD-0035): the Strokes step reads it
 SERVICE = "ricardovsky-worker"  # the systemd user unit make deploy installs (TLD-0013)
 
 

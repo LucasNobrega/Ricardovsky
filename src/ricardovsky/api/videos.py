@@ -29,6 +29,7 @@ class VideoPatch(BaseModel):
     played_on: str | None = None
     tournament: str | None = None
     camera: Literal["behind", "court", "side"] | None = None
+    player_person: Literal[0, 1] | None = None  # which of the pose file's people is the player (TLD-0035)
 
 
 @router.get("/api/videos")

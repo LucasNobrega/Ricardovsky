@@ -1,6 +1,6 @@
 # TLD-0035: One person across changeovers (phase 7, part 2)
 
-**Status:** Approved · step 1 implemented · **Date:** 2026-12-20 · **PR:** [#81](https://github.com/LucasNobrega/Ricardovsky/pull/81) · **Issue:** #43
+**Status:** Approved · steps 1 and 2 implemented · **Date:** 2026-12-20 · **PR:** [#81](https://github.com/LucasNobrega/Ricardovsky/pull/81) · **Issue:** #43
 
 ## Goal
 Since TLD-0019 the near track is whoever stands on the near half. Players change ends every odd game, so in a match the near track is the opponent for half the games, and their strokes land in the player's stroke sets. Phase 7's exit: both players tracked on a match video, with each person's identity kept across every changeover.
@@ -12,7 +12,11 @@ Since TLD-0019 the near track is whoever stands on the near half. Players change
 - Person 0 is whoever is on the near half in the first near segment.
 - **Contract v1, a new key per track:** `people: [[first_frame, last_frame, person], ...]`, one entry per segment. A reader that ignores it is unchanged. It is written only when both players were tracked.
 
-**Step 2, the player (next PR).** Details gets "The player is person 0 / 1" (`videos.player_person`). The Strokes step then keeps only the near-track strokes made by that person. The overlay shows each skeleton's person.
+**Step 2, the player ([#85](https://github.com/LucasNobrega/Ricardovsky/pull/85)).**
+- Details gets "The player is": Not set, Person 1 (on the near half at the start), or Person 2. It is stored as `videos.player_person` (0, 1 or NULL; migration 10). The page shows people as 1 and 2; the file counts from 0.
+- The Strokes step drops a stroke whose contact falls in a near-track segment of the other person ("N by the opponent dropped"). Not set keeps every near-half stroke, as before.
+- The overlay tags each skeleton above its head: "Person 1" or "Person 2", then the player's name and "Opponent" once Details says which one is the player.
+- The worker needs schema 10, so `make deploy` migrates the DB first.
 
 ## Out
 - A re-identification network: colour first, and a network only if colour fails on real footage.
@@ -26,6 +30,7 @@ Since TLD-0019 the near track is whoever stands on the near half. Players change
 ## Acceptance criteria
 - [x] `tests.test_people`: a changeover and an ambiguous segment
 - [x] Ferrer: all near segments one person, all far ones the other
+- [x] step 2: the player's person stored (422 for anything but 0, 1 or null), the Strokes step drops the opponent's stroke (`tests.test_worker`), `the_players()` (`tests.test_court`), the tags and the select checked in headless Chrome
 - [ ] a match video: right in every game (waits for the video)
 
 ## Results (step 1)

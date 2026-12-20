@@ -85,6 +85,17 @@ def near_only(strokes, track, fps):
     return kept, len(strokes) - len(kept)
 
 
+def the_players(strokes, people, person, fps):
+    """(the strokes not made by the other person, how many were dropped) (TLD-0035): a contact inside a near-track
+    segment of the other person is theirs. people: the pose file's near-track [[first, last, person]]."""
+    def theirs(s):
+        f = round(s["contact_s"] * fps)
+        return any(a <= f <= b and p != person for a, b, p in people)
+
+    kept = [s for s in strokes if not theirs(s)]
+    return kept, len(strokes) - len(kept)
+
+
 def speed(xy, shot, fps, window_s=SPEED_S):
     """m/s per frame: the displacement over window_s centred on it; NaN across shots, gaps, or over MAX_SPEED."""
     k, v = max(1, round(window_s * fps / 2)), np.full(len(xy), np.nan)

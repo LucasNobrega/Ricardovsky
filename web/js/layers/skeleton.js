@@ -5,10 +5,21 @@ import { Layer } from "../overlay.js";
 
 const sideOf = (name) => (name.startsWith("l_") ? "left" : name.startsWith("r_") ? "right" : "center");
 
+// who a track is at frame f (TLD-0035): "Person 1" or "Person 2", or the player's name and "Opponent" once Details
+// says which one the player is; null where the pose file has no people
+export function personName(people, f, video) {
+  const seg = people?.find(([a, b]) => a <= f && f <= b);
+  if (!seg) return null;
+  const k = video?.player_person;
+  if (k === null || k === undefined) return `Person ${seg[2] + 1}`;
+  return seg[2] === k ? (video.player || "Player") : "Opponent";
+}
+
 export class SkeletonLayer extends Layer {
-  constructor(client) {
+  constructor(client, video = () => null) {
     super("pose");
     this.api = client;
+    this.video = video; // the selected video, for the names in Details
     this.pose = null; // the current video's pose file, or null
     this.id = null;
     const sel = $("players-on");
@@ -64,6 +75,8 @@ export class SkeletonLayer extends Layer {
       if (skel && pts) {
         this.bones(g, pts);
         this.joints(g, pts);
+        const who = personName(p.people, f, this.video());
+        if (who) this.tag(g, pts, who);
       }
       if ($("raw-on").checked) this.raw(g, p.raw[f] || []);
     }
@@ -104,6 +117,20 @@ export class SkeletonLayer extends Layer {
     g.lineWidth = devicePixelRatio;
     g.setLineDash([]);
     for (const p of pts) if (p) this.dot(g, p, this.lw * 0.8);
+  }
+
+  tag(g, pts, text) { // the person's name above the head
+    const seen = pts.filter(Boolean);
+    const x = seen.reduce((s, p) => s + p[0], 0) / seen.length * this.sx;
+    const y = Math.min(...seen.map((p) => p[1])) * this.sy - 3 * this.lw;
+    g.setLineDash([]);
+    g.font = `600 ${Math.round(5 * this.lw)}px system-ui, sans-serif`;
+    g.textAlign = "center";
+    g.lineWidth = 3 * devicePixelRatio;
+    g.strokeStyle = token("--outline");
+    g.strokeText(text, x, y);
+    g.fillStyle = token("--center");
+    g.fillText(text, x, y);
   }
 
   dot(g, p, r) {
