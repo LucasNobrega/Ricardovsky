@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from ricardovsky.domain.splits import PARTITIONS, components, partition, reviewed_labels
-from ricardovsky.storage.experiments import fingerprint
+from ricardovsky.storage.experiments import digest, fingerprint
 
 
 def save_new(path, doc):
@@ -22,6 +22,19 @@ def check_library(rows, library):
             raise ValueError(f"{name} missing from library")
         if any(spec.get(k) != value for k, value in library[name].items()):
             raise ValueError(f"{name}: player or duration changed since inventory")
+
+
+def summarize(doc, library):
+    rows = doc["recordings"]
+    check_library(rows, library)
+    print(f"{len(list(components(rows)))} independent groups, split {doc['hash']}")
+    for split in PARTITIONS:
+        selected = [n for n, r in rows.items() if r["split"] == split]
+        seconds = sum(b - a for n in selected for a, b in rows[n]["reviewed"])
+        players = {p.strip().casefold() for n in selected for p in rows[n]["players"]}
+        print(f"{split}: {len(selected)} recordings, {len(players)} players, {seconds:g} reviewed seconds: {', '.join(sorted(selected))}")
+        if not seconds and any(r["reviewed"] for r in rows.values()):
+            raise ValueError(f"missing reviewed intervals for {split}")
 
 
 def plan(ctx, args):
@@ -45,14 +58,12 @@ def plan(ctx, args):
         rows = partition(json.loads(draft.read_text()), args.seed)
         doc = {"schema": 1, "seed": args.seed, "recordings": rows}
         doc["hash"] = fingerprint(doc)
-    rows = doc["recordings"]
-    check_library(rows, library)
-    print(f"{len(list(components(rows)))} independent groups, split {doc['hash']}")
-    for split in PARTITIONS:
-        selected = [n for n, r in rows.items() if r["split"] == split]
-        seconds = sum(b - a for n in selected for a, b in rows[n]["reviewed"])
-        print(f"{split}: {len(selected)} recordings, {seconds:g} reviewed seconds: {', '.join(sorted(selected))}")
+    summarize(doc, library)
     if args.freeze:
+        # Before publishing, verify annotation boundaries even on the reserved clips.
+        if any(r["reviewed"] for r in doc["recordings"].values()):
+            with ctx.db.session(read_only=True) as session:
+                select(session, doc, set(PARTITIONS))
         save_new(frozen, doc)
         print(f"Frozen -> {frozen}")
 
@@ -95,7 +106,6 @@ def check_weights(data, spotter, doc):
     if not hasattr(spotter.params, "weights"):
         return
     from ricardovsky.engines.strokes.learned import FILE
-    from ricardovsky.storage.experiments import digest
 
     path = Path(spotter.params.weights) if spotter.params.weights else data.models / FILE
     record = json.loads(path.with_suffix(".json").read_text())
@@ -119,3 +129,17 @@ def check_racket_export(ctx, own):
     actual = json.loads(manifest.read_text()).get("split_hash") if manifest.is_file() else None
     if actual != expected:
         raise ValueError("racket export and split differ. Run make dataset-racket before training.")
+    return expected
+
+
+def check_import(weights, own, expected):
+    """A frozen Kaggle run must have the receipt from this training/validation export."""
+    if not expected or not weights:
+        return
+    path = Path(weights)
+    receipt = path.with_suffix(".json")
+    if not receipt.is_file():
+        raise ValueError(f"missing Kaggle receipt {receipt}")
+    exported = json.loads((own / "development.json").read_text())
+    if exported.get("split_hash") != expected or json.loads(receipt.read_text()) != {**exported, "sha256": digest(path.read_bytes())}:
+        raise ValueError("weights do not match the frozen Kaggle export")

@@ -9,7 +9,8 @@ from unittest.mock import Mock, patch
 
 from ricardovsky.app import App
 from ricardovsky.domain.splits import PARTITIONS, partition, ranges, reviewed_labels
-from ricardovsky.engines.racket.train import RacketExport, better
+from ricardovsky.engines.racket.train import RacketExport, RacketTrainer, better
+from ricardovsky.engines.racket.yolo import YoloRacketDetector
 from ricardovsky.engines.strokes.evaluate import StrokeEvaluator
 from ricardovsky.engines.strokes.train import reviewed_examples
 from ricardovsky.storage.data_dir import DataDir
@@ -115,6 +116,7 @@ class Workflow(unittest.TestCase):
         self.rows = {n: {**recording(n), "split": role} for n, role in zip("abc", PARTITIONS)}
         draft.write_text(json.dumps(self.rows))
         cli.split_dataset(["--freeze"])
+        s.strokes.labelled.reset_mock()
 
     def test_freeze_once_reject_edit(self):
         with self.assertRaises(SystemExit):
@@ -150,6 +152,47 @@ class Workflow(unittest.TestCase):
         self.session.videos.recordings.return_value["a"]["player_id"] = 123
         with self.assertRaisesRegex(ValueError, "changed"):
             splits.select(self.session, splits.load(self.data), {"test"})
+
+    def test_validation_only_then_explicit_racket_test(self):
+        self.session.jobs.running.return_value = False
+        root = self.data.root / "datasets"
+        public = root / "racket-yolo"
+        public.mkdir(parents=True)
+        (public / "data.yaml").touch()
+        own = root / "racket-own"
+        (own / "images" / "val").mkdir(parents=True)
+        (own / "manifest.json").write_text(json.dumps({"split_hash": splits.load(self.data)["hash"]}))
+        candidate = root / "fixture.pt"
+        candidate.write_bytes(b"fixture")
+        self.data.models.mkdir()
+        with patch.object(RacketTrainer, "train", return_value=candidate), patch.object(RacketTrainer, "pck", return_value=(0.8, {}, 1, 120)) as score:
+            cli.train_racket([])
+            self.assertEqual([call.kwargs["split"] for call in score.call_args_list], ["val", "val"])
+            cli.final_racket([])
+            score.assert_called_with(self.data.models / YoloRacketDetector.FILE, split="test", root=own)
+
+    def test_stale_stroke_weights(self):
+        model = self.data.root / "net.pt"
+        model.write_bytes(b"fixture")
+        meta = {"split_hash": "old", "sha256": splits.digest(model.read_bytes())}
+        model.with_suffix(".json").write_text(json.dumps(meta))
+        spotter = Mock()
+        spotter.params.weights = model
+        with self.assertRaisesRegex(ValueError, "verified stroke model"):
+            splits.check_weights(self.data, spotter, splits.load(self.data))
+
+    def test_kaggle_receipt(self):
+        path = self.data.root / "best.pt"
+        path.write_bytes(b"weights")
+        meta = {"split_hash": "split", "development": "v1"}
+        (self.data.root / "development.json").write_text(json.dumps(meta))
+        with self.assertRaisesRegex(ValueError, "missing Kaggle receipt"):
+            splits.check_import(path, self.data.root, "split")
+        path.with_suffix(".json").write_text(json.dumps({**meta, "sha256": splits.digest(path.read_bytes())}))
+        splits.check_import(path, self.data.root, "split")
+        path.write_bytes(b"different")
+        with self.assertRaisesRegex(ValueError, "do not match"):
+            splits.check_import(path, self.data.root, "split")
 
     def test_racket_groups_and_stale_export(self):
         assignment, sha = splits.racket_partition(self.ctx)

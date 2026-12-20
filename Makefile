@@ -13,7 +13,7 @@ COMPOSE := RICARDOVSKY_HOST_PORT=$(PORT) RICARDOVSKY_HOST_DATA=$(DATA) RICARDOVS
 PY ?= .venv/bin/python
 APP_PY ?= .venv-app/bin/python
 
-.PHONY: split-dataset deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket kaggle-racket train-racket eval-racket train-strokes experiment-strokes experiments compare-experiments promote-model rollback-model
+.PHONY: final-racket split-dataset deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket kaggle-racket train-racket eval-racket train-strokes experiment-strokes experiments compare-experiments promote-model rollback-model
 
 deploy: ## build and start the web app, wait until healthy, then (re)start the worker service
 	mkdir -p $(DATA) $(VIDEOS)  # else docker creates them as root and the app can't write the DB or uploads
@@ -74,7 +74,7 @@ dataset-racket: ## our racket labels (Training data page) as a YOLO set in data/
 
 kaggle-racket: dataset-racket ## the racket training set as data/kaggle/racket-data.zip, to train on a Kaggle GPU (kaggle/train_racket.py says how)
 	mkdir -p $(DATA)/kaggle && rm -f $(DATA)/kaggle/racket-data.zip
-	cd $(DATA)/datasets && zip -0 -r -q ../kaggle/racket-data.zip racket-yolo/images racket-yolo/labels racket-own/images racket-own/labels -x "*/test/*"
+	cd $(DATA)/datasets && zip -0 -r -q ../kaggle/racket-data.zip racket-yolo/images racket-yolo/labels racket-own/images racket-own/labels racket-own/development.json -x "*/test/*" "*.cache"
 	@ls -lh $(DATA)/kaggle/racket-data.zip
 
 train-racket: ## racket keypoints (TLD-0011, 0027): fine-tune on RacketVision + racket-own, promote only if better on validation (host .venv, GPU, hours)
@@ -86,10 +86,13 @@ experiments compare-experiments promote-model rollback-model: ## inspect or swit
 experiment-strokes train-strokes: ## isolated training, ARGS="--test VIDEO" holds one out, promote explicitly
 	$(PY) -m ricardovsky.worker train-strokes $(ARGS)
 
+final-racket: ## score the promoted detector on reserved local frames (GPU)
+	$(PY) -m ricardovsky.worker final-racket
+
 eval-racket: ## racket tracking (TLD-0028) on RacketVision's test clips vs their labels (host .venv; GPU once, to cache); ARGS="--tracker interp"
 	$(PY) -m ricardovsky.worker eval-racket $(ARGS)
 
-eval-strokes: ## stroke spotting (TLD-0010, TLD-0016) on every labelled video with a pose file, scored against the labels (host .venv); ARGS="--spotter rules"
+eval-strokes: ## stroke spotting (TLD-0010, TLD-0016) frozen validation (ARGS=--final opens test), otherwise exploratory (host .venv); ARGS="--spotter rules"
 	$(PY) -m ricardovsky.worker eval-strokes $(ARGS)
 
 worker: ## the worker in the foreground, for debugging (stop the service first: systemctl --user stop ricardovsky-worker)

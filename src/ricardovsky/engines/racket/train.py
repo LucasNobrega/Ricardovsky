@@ -1,6 +1,6 @@
 """Racket keypoints (TLD-0011): fine-tune YOLO26-pose on RacketVision's tennis rackets (Dong et al., AAAI 2026;
 dataset MIT). RacketVision ships videos and COCO labels, not frames: prepare() decodes the labelled frames to a YOLO
-pose dataset, train() fine-tunes, pck() scores a model on the test split; fetch() downloads what is missing.
+pose dataset, train() fine-tunes, pck() scores a model on a specified split; fetch() downloads what is missing.
 RacketTrainer runs them for make train-racket (python -m ricardovsky.worker train-racket). TLD-0027: RacketExport writes
 the owner's labels (the Training data page) as a second dataset, split by video; both train the model, and better()
 and promote() keep it only if it does better on validation. ultralytics, OpenCV, numpy."""
@@ -176,7 +176,7 @@ class RacketExport:
         out = Path(out)
         if out.exists():
             shutil.rmtree(out)
-        videos, digest = {}, hashlib.sha256()
+        videos, digest, development = {}, hashlib.sha256(), hashlib.sha256()
         for r in sorted(rows, key=lambda r: (r["filename"], r["frame"])):
             v = videos.setdefault(r["filename"], {"split": self.split(r["filename"]), "frames": 0, "objects": 0, "missing": 0})
             img = self.decode(r["filename"], r["frame"])
@@ -191,7 +191,10 @@ class RacketExport:
                 (out / kind / v["split"]).mkdir(parents=True, exist_ok=True)
             cv2.imwrite(str(out / "images" / v["split"] / f"{stem}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 92])
             (out / "labels" / v["split"] / f"{stem}.txt").write_text(text)
-            digest.update(f"{v['split']}:{stem}\n{text}".encode())
+            item = f"{v['split']}:{r['filename']}:{stem}\n{text}".encode()
+            digest.update(item)
+            if v["split"] != "test":
+                development.update(item)
             v["frames"] += 1
             v["objects"] += len(r["objects"])
         splits = ("train", "val", "test")
@@ -200,6 +203,9 @@ class RacketExport:
                     "videos": videos, "hash": digest.hexdigest(), "split_hash": self.split_hash}
         out.mkdir(parents=True, exist_ok=True)
         (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
+        # Kaggle needs the partition and development labels fingerprint, never the list of reserved filenames.
+        receipt = {"split_hash": self.split_hash, "development": development.hexdigest()}
+        (out / "development.json").write_text(json.dumps(receipt))
         has = [s for s in splits if (out / "images" / s).is_dir()]
         (out / "data.yaml").write_text(data_yaml(out, "images/train", "images/val", "images/test" if "test" in has else None))
         return manifest

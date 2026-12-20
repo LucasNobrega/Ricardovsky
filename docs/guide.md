@@ -41,8 +41,8 @@ make worker                                      # the worker in the foreground,
 make pose VIDEO=data/match.mp4                   # -> data/poses/match.mp4.json (near player's keypoints; no DB, so no court: the far player comes from the Body pose job)
 make eval-strokes                                # stroke spotting vs your labels: a markdown report (ARGS="--spotter rules": v1)
 make eval-racket                                 # racket tracking vs RacketVision's test labels (ARGS="--tracker interp"; GPU once)
-make dataset-racket                              # the Racket page's labels as a dataset, split by video (TLD-0027)
-make train-racket                                # racket keypoints (TLD-0011): fine-tune on RacketVision tennis + ours (GPU, up to 8 h); kept only if better on our test
+make dataset-racket                              # the Racket page's labels, grouped when frozen (TLD-0027)
+make train-racket                                # racket keypoints (TLD-0011): fine-tune on RacketVision tennis + ours (GPU, up to 8 h); selected on validation
 make kaggle-racket                               # ... or on a free Kaggle GPU: the set as data/kaggle/racket-data.zip; kaggle/train_racket.py says how
 make train-racket ARGS="--weights racket-best.pt"  # score Kaggle's weights against the current model, promote only if better
 .venv/bin/python -m ricardovsky.worker pose match.mp4 -o out.json --render out.mp4   # same, plus a video with the skeleton burned in
@@ -54,7 +54,35 @@ The worker runs the jobs queued from the Pipeline panel (body pose, court, ball,
 
 The JSON format and the near-player rule are described in [docs/architecture.md](architecture.md#pipeline). In the rendered video, blue is the player's left side, orange the right side, and the green dots are the raw detections before smoothing.
 
+## Freeze a dataset
+
+For a benchmark, reserve new players and matches before comparing models. Keep all split files private. The following commands read metadata and annotations without training or opening videos.
+
+1. Run `make split-dataset ARGS=--init`. Open `<data>/splits/recordings.json`. Remove entries outside this study. Leave the database fields `player_id` and `duration_s` untouched.
+2. Give every participant a consistent pseudonym in `players`. Reuse a session ID for simultaneous cameras and a source ID for clips from one match. Fill in `reviewed` with fully checked ranges in seconds, including stretches without strokes. Use `[]` for racket-only clips. A reviewed range with no manual strokes counts as negative footage.
+3. Preview with `make split-dataset ARGS="--seed 7"`. Check the printed groups, players, recordings and reviewed seconds. Leave `split` null for automatic assignment or pin `train`, `validation` or `test`. Shared players, sessions or sources stay together. At least three independent groups are required.
+4. Run `make split-dataset ARGS="--seed 7 --freeze"` with the same seed. This creates `<data>/splits/frozen.json` once. Use `make split-dataset` to inspect it. Archive the entire splits directory and reports before starting a different study.
+
+One inventory entry might look like this.
+
+```json
+{
+  "practice.mp4": {
+    "player_id": 4, "duration_s": 120.0,
+    "players": ["player-4", "player-9"],
+    "session": "practice-12", "source": "practice-12",
+    "reviewed": [[0, 35], [50, 100]], "split": null
+  }
+}
+```
+
+Draft files block routine training until frozen. With a frozen split, only listed recordings participate. Training uses train, and `make eval-strokes` uses validation. Learn or compare on these partitions only. Train and promote a matching model before evaluating learned or hybrid spotting. Re-export racket labels with `make dataset-racket` before racket training. For imported Kaggle weights, keep the matching `racket-best.json` beside `racket-best.pt`.
+
+**After selecting the model**, use `make eval-strokes ARGS="--final --out final.md"` for the reserved stroke test or `make final-racket` for the promoted detector. These run inference. Keep the test out of future tuning. See [TLD-0037](tld/0037-evaluation-integrity.md) for scoring rules and limitations.
+
 ## Stroke experiments
+
+With a frozen split use `make experiment-strokes ARGS="--seed 7"` or `make train-strokes`. The manual holdout flags below are for exploratory runs without a split file.
 
 Both training commands write a unique run under `<data>/experiments/strokes/`. Even a full-data run leaves the default model alone. Replace VIDEO with a labelled filename and A and B with printed run IDs.
 
@@ -75,7 +103,7 @@ make experiments ARGS="A"
 make compare-experiments ARGS="A B"
 ```
 
-Read per-frame accuracy and class F1 in `manifest.json`. Compare in argument order. A dash means unavailable. The command only computes test accuracy differences for matching holdout fingerprints and protocols. For contact and live-interval scores, read `report.md` in each held-out run. Keep these files private because they include filenames.
+Read per-frame accuracy and class F1 in `manifest.json`. Compare in argument order. A dash means unavailable. The command only computes accuracy differences for matching holdout fingerprints, split plans and protocols. For contact and live-interval scores, read `report.md` in each held-out run. Keep these files private because they include filenames.
 
 ### Switch default stroke weights
 

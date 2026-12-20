@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from ricardovsky.app import App
+from ricardovsky.storage.experiments import digest
 from ricardovsky.worker import splits
 from ricardovsky.worker.worker import SERVICE, Worker
 
@@ -330,7 +331,8 @@ def train_racket(args):
         if s.jobs.running():
             sys.exit("a worker job is running: training needs the GPU for hours, start it when the worker is idle")
     t, own = RacketTrainer(a.rv, DATA.root / "datasets" / "racket-yolo"), DATA.root / "datasets" / "racket-own"
-    engines(lambda: splits.check_racket_export(CTX, own))
+    expected = engines(lambda: splits.check_racket_export(CTX, own))
+    engines(lambda: splits.check_import(a.weights, own, expected))
     if not (t.out / "data.yaml").is_file():
         t.fetch()
         print("frames:", t.prepare(), flush=True)
@@ -359,9 +361,33 @@ def train_racket(args):
     record = {"datasets": datasets, "commit": commit or None, "training": {"base": "yolo26s-pose.pt", "imgsz": 960, "epochs": a.epochs,
               "batch": 8, "hours": a.hours, **({"where": "kaggle/train_racket.py"} if a.weights else {})}, "selection_split": "val", "metrics": new, "weights": str(best)}
     if ok:
+        record["sha256"] = digest(Path(best).read_bytes())
         print(f"promoted ({why}) ->", promote(DATA.models, YoloRacketDetector.FILE, best, record))
     else:
         print(f"kept the current model ({why}); the new weights stay in {best}")
+
+
+@command("final-racket")
+def final_racket(args):
+    """Score the selected detector on the frozen local test frames, without training or promotion."""
+    from ricardovsky.engines.racket.train import RacketTrainer
+    from ricardovsky.engines.racket.yolo import YoloRacketDetector
+
+    p = argparse.ArgumentParser(prog="final-racket", description=final_racket.__doc__)
+    p.parse_args(args)
+    own = DATA.root / "datasets" / "racket-own"
+    expected = engines(lambda: splits.check_racket_export(CTX, own))
+    if not expected:
+        p.error("final scoring needs a frozen local dataset")
+    model = DATA.models / YoloRacketDetector.FILE
+    record = json.loads(model.with_suffix(".json").read_text())
+    if record.get("sha256") != digest(model.read_bytes()) or not any(d.get("split_hash") == expected for d in record["datasets"]):
+        p.error("the promoted model does not belong to this frozen split")
+    t = RacketTrainer(DATA.root / "datasets" / "racketvision" / "tennis", DATA.root / "datasets" / "racket-yolo")
+    pck, per, recall, n = t.pck(model, split="test", root=own)
+    if not n:
+        p.error("no test rackets to score")
+    print(f"Final test {expected}: PCK@0.1 {pck:.3f} {per}, box recall {recall:.3f} over {n} rackets")
 
 
 @command("eval-racket")

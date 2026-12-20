@@ -25,8 +25,8 @@ skeleton_scale = 1.0                     # skeleton line and dot thickness
 live_lag_s = 0.2                         # Live labelling: a key comes this late after the stroke, seconds (TLD-0030)
 
 [labelling]                              # training data (TLD-0026, TLD-0027)
-racket_test = []                         # videos whose racket labels are the test set, e.g. ["my-court.mp4"]; [] = a stable hash picks ~20 %
-min_test_rackets = 100                   # our test set decides a new racket model's promotion from this many rackets
+racket_test = []                         # legacy test videos without a frozen split; [] = a stable hash picks ~20 %
+min_test_rackets = 100                   # legacy key name: local validation decides promotion from this many rackets
 
 [pose]
 estimator = "yolo"                       # registered: yolo (YOLO pose + tracker)

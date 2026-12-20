@@ -83,11 +83,13 @@ class StrokeEvaluator:
         totals = self.overall()
         scope = (f"Coverage unknown for {self.unscoped} videos. Assuming full coverage." if self.unscoped else
                  f"{self.ignored} predictions outside reviewed intervals excluded.")
+        frames = [abs(p["contact_s"] - lab["contact_s"]) * v["fps"] for v, p, lab in self.pairs]
+        error = f"{sum(frames) / len(frames):.2f} frames" if frames else "unavailable"
         return ["## Data", "",
                 (f"{self.count} videos, {sum(counts.values())} labelled contacts, {self.skipped} live labels, "
                  f"{len(pred)} predicted, the contact of "
                  f"{sum(p.get('contact_from') == 'ball' for p in pred)} of them from the ball (TLD-0016)."), "",
-                scope, "",
+                scope, "", f"Mean absolute timing error on matched contacts at ±150 ms: {error}.", "",
                 (f"All events (±150 ms or inside live interval): {totals['matches']} matches, "
                  f"{totals['correct_type']} with the right type. Precision {totals['precision']:.3f}, "
                  f"recall {totals['recall']:.3f}, F1 {totals['f1']:.3f}, joint F1 {totals['joint_f1']:.3f}."), "",
