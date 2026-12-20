@@ -64,6 +64,7 @@ function compare(run, baseline, classes) {
   for (const [r, label] of [[run, "Selected"], [baseline, "Reference"]]) {
     if (!r) continue;
     for (const [name, m] of Object.entries(r.events)) {
+      if (m.labels == null) continue;
       rows.push([`${label} · ${name}`, m.labels, m.predictions, m.matches, ...[m.precision, m.recall, m.f1, m.joint_f1].map(metric)]);
     }
   }

@@ -4,7 +4,7 @@
 
 | Directory | What | Runs in |
 |---|---|---|
-| `web/` | Home, Strokes and Racket (vanilla JS, no build step) | the browser |
+| `web/` | Home, Strokes, Racket and Analytics (vanilla JS, no build step) | the browser |
 | `src/ricardovsky/api/` | FastAPI app and its API | Docker image (`make deploy`), `.venv-app` |
 | `src/ricardovsky/` `config.py`, `storage/`, `domain/` | settings, SQLite access and the `data/` layout, the court model; stdlib only | both |
 | `src/ricardovsky/worker/` | runs the queued jobs (a systemd user service `make deploy` starts) or one file (`make pose`) | host `.venv`, GPU |
@@ -53,6 +53,16 @@ make train-racket ARGS="--weights racket-best.pt"  # score Kaggle's weights agai
 The worker runs the jobs queued from the Pipeline panel (body pose, court, ball, strokes). It runs in the host `.venv` (the app container has no torch and Docker here has no GPU) and shares `data/ricardovsky.db` with the app. `make deploy` starts the app, which migrates the DB, then installs and restarts the worker as the systemd user service `ricardovsky-worker`: it restarts after a crash, and `make down` stops it. A deploy restarts it, so a job running at that moment fails and needs a Retry. Where it runs is `[worker] host` in `ricardovsky.toml`; only `"local"` (this PC) for now ([TLD-0013](tld/0013-managed-worker.md)). A user service starts at login; to start it at boot like the app, run once `sudo loginctl enable-linger $USER`. Only one worker runs per `data/`, so stop the service (`systemctl --user stop ricardovsky-worker`) before `make worker` ([TLD-0007](tld/0007-video-pipeline-runs.md)).
 
 The JSON format and the near-player rule are described in [docs/architecture.md](architecture.md#pipeline). In the rendered video, blue is the player's left side, orange the right side, and the green dots are the raw detections before smoothing.
+
+## Analytics
+
+Open [Analytics](http://localhost:8000/analytics) in the navigation bar. **Refresh** reads the latest saved labels and experiments. It does not start the worker or rerun a model.
+
+- **Dataset** shows one manual set per recording, including annotations outside the reviewed windows. Filter by camera or frozen partition. Use **Recording review** to find missing details, unlabelled clips or live-only labels. Select a filename to open it in Strokes. Review the suggestions before collecting more examples.
+- **Experiments** shows saved frame metrics and event scores. Choose a second run to compare. Differences appear only for compatible evaluation inputs. The confusion matrix shows matched timed contacts for the selected method. Older runs may lack this field.
+- **Dataset split** shows the size of the reserved test group. The dashboard omits its stroke labels and filenames. Resolve any unfinished draft or stale split before using Analytics.
+
+See [metric definitions](tld/0038-analytics.md) for denominators and limitations.
 
 ## Freeze a dataset
 

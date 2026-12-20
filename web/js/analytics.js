@@ -9,7 +9,11 @@ const splitNames = { train: "Training", validation: "Validation", test: "Final t
 const fmt = n => n.toLocaleString();
 const sum = (rows, field) => rows.reduce((total, v) => total + v[field], 0);
 const pct = (n, d) => d ? `${+(100 * n / d).toFixed(1)}%` : "—";
-const duration = s => s < 60 ? `${Math.round(s)}s` : `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s`;
+function duration(s) {
+  const seconds = Math.round(s);
+  return [Math.floor(seconds / 3600) + "h", Math.floor(seconds / 60) % 60 + "m", seconds % 60 + "s"]
+    .filter(part => !part.startsWith("0")).join(" ") || "0s";
+}
 
 function el(tag, text = "", className = "") {
   return Object.assign(document.createElement(tag), { textContent: text, className });
@@ -73,19 +77,22 @@ function priorities(rows) {
     if (video) li.append(" ", link(video));
     items.push(li);
   };
+  say($("pool-note"), snapshot.partitions ? "Based on training footage only." : "Based on the selected recordings.");
   const pool = rows.filter(v => !v.split || v.split === "train");
   if (!pool.length) {
     propose(rows.length ? "Keep validation labels independent. Switch to Training to plan new annotations." : "Clear the filters to see recordings.");
   } else {
     const missing = pool.find(v => !v.player_id || !v.camera || !v.hand);
-    if (missing) propose("Complete missing details on", missing);
+    if (missing) propose("Add the missing " + (!missing.player_id ? "player" : !missing.camera ? "camera view" : "playing hand") + " for", missing);
     const unknown = pool.filter(v => v.counts.unknown).sort((a, b) => b.counts.unknown - a.counts.unknown)[0];
     if (unknown) propose(`Check ${unknown.counts.unknown} unknown stroke labels in`, unknown);
     const fresh = pool.find(v => !v.total && v.reviewed == null);
     if (fresh) propose("Label the first rally in", fresh);
-    const least = TYPES.slice(0, 5).map(([type, title]) => ({ title, n: pool.reduce((n, v) => n + (v.counts[type] || 0), 0) }))
+    const least = TYPES.slice(0, 5).map(([type, title]) => ({ id: type, title, n: pool.reduce((n, v) => n + (v.counts[type] || 0), 0) }))
       .sort((a, b) => a.n - b.n)[0];
-    if (sum(pool, "total")) propose(`Collect more ${least.title.toLowerCase()} examples. This is a least represented model class here (${least.n} labels).`);
+    const name = { forehand_slice: "forehand slice", backhand_slice: "backhand slice" }[least.id] || least.title.toLowerCase();
+    const scope = snapshot.partitions ? "training selection" : "selection";
+    if (sum(pool, "total")) propose(`Collect more ${name} examples. The ${scope} has ${least.n} ${name} ${least.n === 1 ? "label" : "labels"}, the lowest count among the five named model classes.`);
     if (!items.length) propose("Collect a new training session and mark its reviewed intervals.");
   }
   $("priorities").replaceChildren(...items.slice(0, 3));
@@ -107,8 +114,14 @@ function recordings(rows) {
     const row = el("tr"), name = el("th");
     name.scope = "row";
     name.append(link(v));
-    row.append(name, ...[cameras[v.camera || "missing"], +v.fps.toFixed(2), fmt(v.total), fmt(v.timed),
-      v.reviewed == null ? "—" : duration(v.reviewed), checks(v)].map(value => el("td", value)));
+    row.append(name);
+    const cells = [["Camera", cameras[v.camera || "missing"]], ["FPS", +v.fps.toFixed(2)], ["Labels", fmt(v.total)],
+      ["Timed", fmt(v.timed)], ["Reviewed", v.reviewed == null ? "—" : duration(v.reviewed)], ["Check", checks(v)]];
+    for (const [label, value] of cells) {
+      const cell = el("td", value);
+      cell.dataset.field = label;
+      row.append(cell);
+    }
     return row;
   }));
   say($("page-info"), matches.length ? `${start + 1}–${start + chunk.length} of ${matches.length} recordings` : "No matching recordings");

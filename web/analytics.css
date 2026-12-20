@@ -83,3 +83,11 @@
   .analytics .pager { flex-direction: column; }
   #updated { display: none; }
 }
+
+@media (max-width: 730px) {
+  .review-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #recordings tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; padding: 0.8rem 0; border-bottom: 1px solid var(--border); }
+  #recordings tr > * { text-align: left; padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; }
+  #recordings tr > th:first-child { grid-column: 1 / -1; max-width: none; }
+  #recordings td::before { content: attr(data-field); display: block; font-size: 0.76rem; color: var(--muted); }
+}

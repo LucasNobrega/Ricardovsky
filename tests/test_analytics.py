@@ -112,6 +112,19 @@ class Analytics(unittest.TestCase):
             self.con.execute("UPDATE videos SET duration_s=10 WHERE id=3")
         self.assertEqual(self.snapshot(), {"state": "invalid"})
 
+    def test_historical_report(self):
+        path = self.run_record(1)
+        doc = json.loads(path.read_text())
+        del doc["events"]
+        path.write_text(json.dumps(doc))
+        table = ["# fusion on the held-out videos", "", "## Classification", "", "| | " + " | ".join(CLASSES) + " |", "|---" * 7 + "|"]
+        table += [f"| {name} | 2 | 0 | 1 | 0 | 0 | 0 |" for name in CLASSES]
+        report = path.with_name("report.md")
+        report.write_text("\n".join(table))
+        self.assertEqual(self.snapshot()["runs"][0]["events"]["fusion"]["matrix"][0][2], 1)
+        report.write_text("\n".join(table[:-1]))
+        self.assertEqual(self.snapshot()["runs"][0]["events"], {})
+
     def test_incomplete_files(self):
         self.run_record(1).write_text("{")
         self.assertEqual(self.snapshot()["runs"][0]["status"], "unreadable")

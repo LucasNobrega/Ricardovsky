@@ -55,6 +55,17 @@ class ExperimentReader:
             except (OSError, ValueError):
                 yield {"run_id": path.parent.name, "status": "unreadable"}
 
+    def legacy_report(self, record):
+        """Only for an already validated run. Legacy reports can be large, so bound the dashboard read."""
+        path = self.root / record["run_id"] / "report.md"
+        try:
+            if path.is_symlink() or not path.is_file():
+                return ""
+            with path.open() as source:
+                return source.read(128 * 1024)
+        except (OSError, UnicodeError):
+            return ""
+
     def active_id(self):
         if self.pending.exists():
             return "release pending recovery"

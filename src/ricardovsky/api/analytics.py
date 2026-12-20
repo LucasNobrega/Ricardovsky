@@ -1,5 +1,6 @@
 """Read-only dataset and experiment summaries (TLD-0038). No media scan, engine imports or job submission."""
 import math
+import re
 from itertools import islice
 
 from fastapi import APIRouter
@@ -82,6 +83,24 @@ def summary(record):
     return item
 
 
+def legacy_tables(text):
+    """Extract only the fixed six-class numeric table from TLD-0036 reports, never return arbitrary Markdown."""
+    tables = {}
+    header = "| | " + " | ".join(CLASSES) + " |"
+    for section in re.split(r"^# ", text, flags=re.MULTILINE)[1:]:
+        heading, _, body = section.partition("\n")
+        name = heading.split(" ")[0]
+        if name not in METHODS or heading != f"{name} on the held-out videos":
+            continue
+        rows = body.partition(header + "\n")[2].splitlines()[1:1 + len(CLASSES)]
+        cells = [[part.strip() for part in line.strip("|").split("|")] for line in rows]
+        if [r[0] for r in cells] != list(CLASSES):
+            continue
+        if all(len(r) == len(CLASSES) + 1 and all(x.isdecimal() and len(x) < 10 for x in r[1:]) for r in cells):
+            tables[name] = [[int(x) for x in r[1:]] for r in cells]
+    return tables
+
+
 def runs(data, plan):
     reader = ExperimentReader(data, "strokes", "strokes-tcn.pt")
     active = reader.active_id()
@@ -91,6 +110,9 @@ def runs(data, plan):
             if record.get("split_hash") != (plan["hash"] if plan else None):
                 continue
             item = summary(record)
+            if item.get("scope") in ("validation", "exploratory") and not any("matrix" in v for v in item["events"].values()):
+                for name, grid in legacy_tables(reader.legacy_report(record)).items():
+                    item["events"].setdefault(name, {})["matrix"] = grid
         except (KeyError, TypeError, AttributeError, ValueError, OverflowError):
             item = {"id": record["run_id"], "status": "unreadable"}
         items.append({**item, "active": item["id"] == active})
