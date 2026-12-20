@@ -1,5 +1,9 @@
-// VideoSwitcher (TLD-0005): the Video menu, the selection kept in ?video=<id>; MetadataForm: the video's details.
+// VideoSwitcher (TLD-0005): the video search bar under the nav (a combobox: type, ↑/↓, Enter), the selection kept in
+// ?video=<id>; MetadataForm: the video's details.
 import { $, dmy, say } from "../common.js";
+import { marks, search } from "../search.js";
+
+const MAX = 12; // suggestions shown
 
 export class VideoSwitcher {
   constructor(client, player) {
@@ -8,14 +12,82 @@ export class VideoSwitcher {
     this.videos = [];
     this.video = null; // the selected video object from GET /api/videos
     this.onSelect = () => {}; // fn(video)
+    this.hits = []; // the suggestions shown
+    this.active = -1; // the one ↑/↓ is on
     window.addEventListener("popstate", () => this.fromUrl());
-    $("video-select").onchange = (e) => {
-      e.target.blur(); // a focused <select> eats the shortcuts and turns ←/→ into video switches
-      // the first pick on a bare /label replaces it, so Back never lands on "/label" with a video still shown
-      history[location.search.includes("video=") ? "pushState" : "replaceState"](null, "", `?video=${e.target.value}`);
-      this.fromUrl();
+    const box = $("video-search");
+    box.onfocus = () => { box.select(); this.suggest(); };
+    box.oninput = () => { this.active = 0; this.suggest(); };
+    box.onblur = () => this.close();
+    box.onkeydown = (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (!this.hits.length) return this.suggest();
+        this.active = (this.active + (e.key === "ArrowDown" ? 1 : -1) + this.hits.length) % this.hits.length;
+        this.draw();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        const v = this.hits[Math.max(this.active, 0)];
+        if (v) this.pick(v);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        box.blur();
+      }
+    };
+    // mousedown, not click: the box's blur would close the list before the click lands
+    $("video-results").onmousedown = (e) => {
+      const li = e.target.closest("li[data-i]");
+      e.preventDefault();
+      if (li) this.pick(this.hits[Number(li.dataset.i)]);
     };
   }
+
+  suggest() {
+    this.hits = search(this.videos, $("video-search").value).slice(0, MAX);
+    this.active = Math.min(this.active, this.hits.length - 1);
+    this.draw();
+  }
+
+  draw() {
+    const box = $("video-search"), list = $("video-results"), q = box.value;
+    list.replaceChildren(...this.hits.map((v, i) => {
+      const li = document.createElement("li"), name = document.createElement("span"), more = document.createElement("span");
+      Object.assign(li, { id: `video-opt-${i}`, role: "option" });
+      li.dataset.i = i;
+      li.setAttribute("aria-selected", i === this.active);
+      if (v.id === this.video?.id) li.setAttribute("aria-current", "true");
+      name.className = "name";
+      name.append(...marks(v.filename, q).map(([t, m]) => (m ? Object.assign(document.createElement("mark"), { textContent: t }) : t)));
+      more.className = "hint";
+      more.textContent = [v.player, v.tournament, dmy(v.played_on), `${v.stroke_count} stroke${v.stroke_count === 1 ? "" : "s"}`,
+        v.exists ? "" : "missing"].filter(Boolean).join(" · ");
+      li.append(name, more);
+      return li;
+    }));
+    if (!this.hits.length) list.append(Object.assign(document.createElement("li"), { className: "hint", textContent: "No video matches." }));
+    list.hidden = document.activeElement !== box;
+    box.setAttribute("aria-expanded", !list.hidden);
+    if (this.active >= 0 && this.hits.length) {
+      box.setAttribute("aria-activedescendant", `video-opt-${this.active}`);
+      $(`video-opt-${this.active}`).scrollIntoView({ block: "nearest" });
+    } else box.removeAttribute("aria-activedescendant");
+  }
+
+  close() {
+    $("video-results").hidden = true;
+    $("video-search").setAttribute("aria-expanded", "false");
+    $("video-search").value = this.video?.filename ?? ""; // a search left half typed shows the video open again
+    this.active = -1;
+  }
+
+  pick(v) {
+    $("video-search").blur(); // the shortcuts work again at once
+    // the first pick on a bare /label replaces it, so Back never lands on "/label" with a video still shown
+    history[location.search.includes("video=") ? "pushState" : "replaceState"](null, "", `?video=${v.id}`);
+    this.fromUrl();
+  }
+
+  focus() { $("video-search").focus(); }
 
   async load() {
     try {
@@ -28,10 +100,7 @@ export class VideoSwitcher {
     $("players").replaceChildren(...[...new Set(videos.map((v) => v.player).filter(Boolean))]
       .map((name) => Object.assign(document.createElement("option"), { value: name })));
     this.video = videos.find((v) => v.id === this.video?.id) || null;
-    const pickOne = new Option("Pick a video…", "");
-    pickOne.disabled = true;
-    $("video-select").replaceChildren(pickOne, ...videos.map((v) => new Option(v.exists ? v.filename : `${v.filename} (missing)`, v.id)));
-    $("video-select").value = this.video?.id ?? "";
+    this.close();
     this.fromUrl();
   }
 
@@ -39,12 +108,12 @@ export class VideoSwitcher {
     const id = new URLSearchParams(location.search).get("video");
     const v = this.videos.find((x) => x.id === Number(id));
     if (v && v.id !== this.video?.id) this.select(v);
-    if (!v && id && this.videos.length) this.player.show(false, `There is no video ${id}. Pick one from the Video menu.`);
+    if (!v && id && this.videos.length) this.player.show(false, `There is no video ${id}. Search for one above.`);
   }
 
   select(v) {
     this.video = v;
-    $("video-select").value = v.id;
+    if (document.activeElement !== $("video-search")) $("video-search").value = v.filename;
     this.onSelect(v);
   }
 }

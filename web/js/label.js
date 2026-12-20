@@ -48,4 +48,10 @@ switcher.onSelect = (v) => {
   player.open(v); // opens on frame 0: the layers below load into it
   for (const part of [meta, editor, sets, live, store, overlay, courtEditor, picker, cameraCheck, pipeline, map, motion]) part.open(v);
 };
-switcher.load();
+document.addEventListener("keydown", (e) => { // "/" jumps to the video search, as on most sites with one
+  if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.matches("input, textarea, select")) {
+    e.preventDefault();
+    switcher.focus();
+  }
+});
+switcher.load().then(() => { if (!switcher.video) switcher.focus(); }); // no video asked for: the search, open
