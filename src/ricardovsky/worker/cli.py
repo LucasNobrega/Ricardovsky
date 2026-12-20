@@ -130,10 +130,13 @@ def train_strokes(args):
                    help="hold out every video with this camera (Details): a view the model never trained on")
     p.add_argument("--steps", type=int, default=3000)
     p.add_argument("--speed", type=float, default=8.0, help="crops played up to this many times slower or faster (1: off, #69)")
+    p.add_argument("--cues", action="store_true", help="the rules' when as input too (TLD-0033 step 2): retrain after a [strokes] change")
     p.add_argument("-o", "--out", help="the weights (default: data/models/strokes-tcn.pt)")
     a = p.parse_args(args)
+    from dataclasses import asdict
+
     from ricardovsky.engines.strokes.evaluate import evaluate
-    from ricardovsky.engines.strokes.learned import FILE
+    from ricardovsky.engines.strokes.learned import FILE, cues
     from ricardovsky.engines.strokes.train import example, frame_scores, save, train
 
     out = Path(a.out) if a.out else DATA.models / FILE
@@ -145,9 +148,13 @@ def train_strokes(args):
         sys.exit("--test-camera: the DB has no camera column yet: start the app once (make deploy)")
     test = set(a.test) | {f for f, c in cams.items() if a.test_camera and c == a.test_camera}
     sets = {"train": {}, "test": {}}
+    rules = engines(lambda: CTX.engines("strokes", spotter="fusion"))["spotter"] if a.cues else None
     for v in labelled:
-        path = DATA.pose_path(v["filename"])
-        ex = path.is_file() and example(json.loads(path.read_text()), v["hand"] or "right", v["labels"])
+        path, hand = DATA.pose_path(v["filename"]), v["hand"] or "right"
+        pose = path.is_file() and json.loads(path.read_text())
+        objects = DATA.objects_path(v["filename"])
+        objects = json.loads(objects.read_text()) if pose and rules and objects.is_file() else None
+        ex = pose and example(pose, hand, v["labels"], cues(rules, pose, hand, objects) if rules else None)
         if ex:
             sets["test" if v["filename"] in test else "train"][v["filename"]] = (ex, len(v["labels"]))
     for split, vs in sets.items():
@@ -157,7 +164,7 @@ def train_strokes(args):
         sys.exit("no labelled video with a pose file to train on")
     net = train([ex for ex, _ in sets["train"].values()], steps=a.steps, log=lambda m: print(m, flush=True), speed=a.speed)
     record = {"videos": {k: sorted(v) for k, v in sets.items()}, "cameras": {f: cams.get(f) for vs in sets.values() for f in vs},
-              "steps": a.steps, "speed": a.speed,
+              "steps": a.steps, "speed": a.speed, "cues": a.cues and {"fusion": asdict(rules.params)},
               "commit": subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True).stdout.strip() or None,
               "train": frame_scores(net, [ex for ex, _ in sets["train"].values()])}
     print("train, per frame:", record["train"])

@@ -5,8 +5,11 @@ import numpy as np
 from ricardovsky.engines.strokes.fusion import FusionStrokeSpotter
 from ricardovsky.engines.strokes.learned import (
     CLASSES,
+    N_CUES,
+    N_FEATURES,
     HybridStrokeSpotter,
     LearnedStrokeSpotter,
+    cues,
     features,
     targets,
 )
@@ -118,7 +121,33 @@ def test_hybrid():
     assert [(s["type"], s["type_from"]) for s in HybridStrokeSpotter().detect(pose)] == [("forehand", "rules")]
 
 
+def test_cues():
+    """The rules' when as input (TLD-0033 step 2): a peak at fusion's contact, no ball, the wrist speed; stretched
+    k times slower, the speed k times smaller; a net trained with them reads them when it detects."""
+    from tests.test_strokes import forehand_swing
+    from tests.test_strokes import pose as doc
+
+    pose = doc(forehand_swing())
+    rules = FusionStrokeSpotter()
+    c = cues(rules, pose, "right")
+    contact = rules.detect(pose)[0]["contact_s"]
+    assert c.shape == (len(features(pose, "right")), N_CUES) and np.isfinite(c).all()
+    assert abs(c[:, 0].argmax() / 25 - contact) <= 0.04 and c[:, 0].max() > 0.9 and not c[:, 1].any(), (c[:, 0].argmax(), contact)
+    assert c[:, 2].max() > 0.5  # a swing: several torso lengths per second
+    x = np.concatenate([features(pose, "right"), c], axis=1)
+    slow, _ = stretch(x, np.zeros(len(x), np.int64), 2.0)
+    assert slow.shape == (2 * len(x), N_FEATURES + N_CUES)
+    assert abs(slow[:, -1].max() - c[:, 2].max() / 2) < 0.05 and abs(slow[:, N_FEATURES].max() - c[:, 0].max()) < 0.05
+
+    rng = np.random.default_rng(5)
+    seqs = [sequence([(1.0, "forehand"), (1.0, "backhand")], rng) for _ in range(4)]
+    net = train([example(p, "right", lab, cues(rules, p, "right")) for p, lab in seqs], steps=30, batch=4, width=16)
+    assert net[0].in_channels == N_FEATURES + N_CUES
+    LearnedStrokeSpotter(net=net).detect(seqs[0][0], "right")  # runs on pose + cues
+
+
 if __name__ == "__main__":
+    test_cues()
     test_features()
     test_stretch()
     test_hybrid()
