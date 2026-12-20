@@ -52,6 +52,7 @@ flowchart LR
     P12["12 · Sessions: several videos"]:::later
     P13["13 · Ball in 3D"]:::later
     P14["14 · Body in 3D + comparison"]:::later
+    P17["17 · Wrist sensor: a watch app"]:::later
   end
   subgraph prod["Insight and product"]
     P15["15 · Reports, progress, tips"]:::later
@@ -73,6 +74,9 @@ flowchart LR
   P8 & P9 & P11 --> P15
   P14 -.-> P15
   P6 --> P16
+  P10 --> P17
+  P17 -.->|contact, speed| P11
+  P17 -.-> P15
 
   classDef done fill:#1f6f43,stroke:#3fd27f,color:#fff
   classDef now fill:#7a5a00,stroke:#f6c945,color:#fff
@@ -102,6 +106,7 @@ flowchart LR
 | 14 · Body in 3D + comparison | 🔜 planned | 10, 11 (12 for triangulation) | 3D skeleton, strokes aligned in time, overlay with a reference, a 3D view without the video | — |
 | 15 · Reports, progress, tips | 🔜 planned | 8, 9, 11 (14) | a session report, progress across sessions, rule-based tips, then tips phrased by an LLM | — |
 | 16 · Platform | 🔜 planned | 6 | accounts, privacy, sharing, phone upload, GPU queue, hosting | #26 |
+| 17 · Wrist sensor: a watch app | 💡 idea | 10 | a Wear OS app (Pixel Watch) that records the racket wrist's accelerometer and gyroscope during practice; synced to the video at each contact; strokes counted and named, wrist speed, contact to the millisecond | — |
 
 Two things run through every phase:
 - **Labels.** Today: 34 strokes from one player, no slices. A number is only trusted with about 30 labels per class across 3+ videos ([TLD-0010](tld/0010-automatic-stroke-classification.md)). From phase 6 on, labels come from real player footage, not broadcast.
@@ -213,6 +218,19 @@ It needs a schema change (a sessions table, each video's time offset), so a full
 
 ### 16 · Platform 🔜
 Accounts, private by default; sharing a session or a clip with a coach; upload from a phone (resumable); a GPU queue with several workers (#26); hosting; data deletion. Footage of minors needs special care.
+
+### 17 · Wrist sensor: a watch app 💡
+A Pixel Watch on the racket wrist measures what the video is weakest at: the wrist's rotation speed and the instant of contact. No camera angle, blur or slow motion affects it.
+- **The app:** Wear OS, recording the accelerometer and gyroscope during a session. Health Connect has no raw motion data, so it reads the sensors itself. The session goes to the phone, then is uploaded next to the video.
+- **Sync with the video:** a contact is a sharp spike in acceleration. Matched to the strokes found in the video (10), the spikes align the two clocks to within a frame. After that, every stroke gets its exact contact time from the watch.
+- **What it adds:**
+  - strokes counted and named with no video at all. Wrist motion data is a well-studied way to classify tennis strokes, and our video labels can train it;
+  - the wrist's angular speed, the input the motion model (11) can't see in 2D;
+  - live counts on the watch during practice.
+- **Limits:**
+  - it measures the wrist, not the racket head: head speed still needs the racket's length and its angle to the forearm;
+  - one player only, the one wearing the watch;
+  - sample rate and battery life on the watch decide how fine and how long a session can be, and are to be measured on the device.
 
 ## Tools track: helping hands for development
 Alongside the phases, tools that make the next phase cheaper to build. Most of them feed the model loop in [mlops.md](mlops.md): label, export, train, evaluate, promote.
