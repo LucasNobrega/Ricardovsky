@@ -251,6 +251,7 @@ def train_racket(args):
                    help="RacketVision's tennis/ dir: info/*_coco.json and videos/ (default: data/datasets/racketvision/tennis)")
     p.add_argument("--epochs", type=int, default=40)
     p.add_argument("--hours", type=float, default=8.0, help="stop after this long at most (default 8)")
+    p.add_argument("--weights", help="skip training: score and maybe promote these weights (trained on Kaggle, kaggle/)")
     a = p.parse_args(args)
     from ricardovsky.engines.racket.train import (
         RacketTrainer,
@@ -269,7 +270,7 @@ def train_racket(args):
         print("frames:", t.prepare(), flush=True)
     has_own = (own / "manifest.json").is_file()
     data = both_yaml([t.out, own], own.parent / "racket-both.yaml") if has_own else None
-    best = t.train(epochs=a.epochs, hours=a.hours, project=str(DATA.models / "racket-runs"), data=data)
+    best = Path(a.weights) if a.weights else t.train(epochs=a.epochs, hours=a.hours, project=str(DATA.models / "racket-runs"), data=data)
     tests = {"racketvision": t.out, **({"own": own} if has_own and (own / "images" / "test").is_dir() else {})}
 
     def scores(weights):
@@ -290,7 +291,7 @@ def train_racket(args):
     datasets = [{"name": "racketvision"}] + ([{"name": "racket-own", **{k: v for k, v in json.loads((own / "manifest.json").read_text()).items()
                                                                        if k in ("frames", "objects", "hash")}}] if has_own else [])
     record = {"datasets": datasets, "commit": commit or None, "training": {"base": "yolo26s-pose.pt", "imgsz": 960, "epochs": a.epochs,
-              "batch": 8, "hours": a.hours}, "metrics": new, "weights": str(best)}
+              "batch": 8, "hours": a.hours, **({"where": "kaggle/train_racket.py"} if a.weights else {})}, "metrics": new, "weights": str(best)}
     if ok:
         print(f"promoted ({why}) ->", promote(DATA.models, YoloRacketDetector.FILE, best, record))
     else:
