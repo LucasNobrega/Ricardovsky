@@ -234,7 +234,7 @@ The pose step supports both court halves. Linking tracks to a person and using t
 
 - the far player's skeleton as a second track, picked by the same court-half rule, `[pose] players` to track one or both, the page's Players select to show near, far or both ✅ [TLD-0022](tld/0022-both-players.md);
 - one identity per person for the whole video, across changeovers (#43), from appearance (clothes colour) and the court half ✅ [TLD-0035](tld/0035-one-person-across-changeovers.md) step 1 (tested on a simulated changeover; a match video still to come);
-- the player names the two people once ("me", "opponent") and the stats use those names.
+- the player names the two people once ("me", "opponent") and the stats use those names ✅ [TLD-0035](tld/0035-one-person-across-changeovers.md) step 2 ("The player is" in Details; the Strokes step keeps only the player's strokes; the skeletons tagged).
 
 Exit: both players tracked on the owner's match video, with identity kept across every changeover.
 

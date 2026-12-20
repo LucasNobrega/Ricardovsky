@@ -283,6 +283,13 @@
             <option value="side">From the side</option>
           </select>
           <p id="m-camera-hint" class="hint">Lets the stroke model be tested on a view it never trained on.</p>
+          <label for="m-person">The player is</label>
+          <select id="m-person" aria-describedby="m-person-hint">
+            <option value="">Not set</option>
+            <option value="0">Person 1 (on the near half at the start)</option>
+            <option value="1">Person 2</option>
+          </select>
+          <p id="m-person-hint" class="hint">After Body pose, the skeletons are tagged Person 1 and 2 across changeovers. The Strokes step then keeps only the player's strokes.</p>
           <button type="submit">Save details</button>
           <p id="meta-msg" class="hint" role="status" aria-live="polite"></p>
         </form>

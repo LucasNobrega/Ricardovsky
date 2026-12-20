@@ -19,7 +19,7 @@ import { Player } from "./player.js";
 
 const player = new Player($("video"));
 const store = new StrokeStore(api);
-const skeleton = new SkeletonLayer(api), court = new CourtLayer(api), objects = new ObjectsFile(api);
+const skeleton = new SkeletonLayer(api, () => switcher.video), court = new CourtLayer(api), objects = new ObjectsFile(api);
 const ball = new BallLayer(objects, player);
 new PlaySkipper(objects, player);
 // layers draw in this order; the racket under the ball on their shared canvas
@@ -36,6 +36,7 @@ const motion = new MotionPanel(api, player, store);
 court.onEdit = () => map.open(switcher.video); // the track follows the corrected court
 const switcher = new VideoSwitcher(api, player);
 const meta = new MetadataForm(api, switcher);
+meta.onSave = () => skeleton.changed();
 const pipeline = new PipelinePanel(api, { // a finished job's result, without a reload
   pose: () => { skeleton.load(switcher.video); map.open(switcher.video); },
   court: () => { court.load(switcher.video); map.open(switcher.video); },

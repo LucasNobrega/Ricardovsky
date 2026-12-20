@@ -166,6 +166,18 @@ def test_strokes_step_adds_an_auto_set():
     [s] = db.connect().execute("SELECT type, contact_s, score FROM strokes WHERE set_id = ?", (sets[1]["id"],)).fetchall()
     assert s["type"] == "forehand" and abs(s["contact_s"] - 2.0) <= 0.04 and s["score"] > 0, dict(s)
 
+    # TLD-0035: the near half's person 1 at the contact, and Details says the player is person 0: their stroke dropped
+    (POSES / "b.mp4.json").write_text(json.dumps({**pose(p), "people": [[0, 39, 0], [40, 99, 1]]}))
+    rename = "UPDATE stroke_sets SET name = name || id WHERE video_id = ?"  # each run's set has a name of its own
+    with db.connect() as con:
+        con.execute(rename, (VIDEO["b.mp4"],))
+    assert run_with(STEPS["strokes"], queue("b.mp4", "strokes"), "strokes")["message"].startswith("1 stroke")  # not set
+    with db.connect() as con:
+        con.execute("UPDATE videos SET player_person = 0 WHERE id = ?", (VIDEO["b.mp4"],))
+        con.execute(rename, (VIDEO["b.mp4"],))
+    j = run_with(STEPS["strokes"], queue("b.mp4", "strokes"), "strokes")
+    assert j["message"].startswith("0 strokes") and j["message"].endswith("1 by the opponent dropped"), j
+
     jid = queue("a.mp4", "strokes")  # no pose file: failed, no set
     (POSES / "a.mp4.json").unlink(missing_ok=True)
     assert run_with(STEPS["strokes"], jid, "strokes")["message"].startswith("FileNotFoundError: no pose file yet")

@@ -22,7 +22,7 @@ class Repo:
 class VideoRepo(Repo):
     """videos and players (TLD-0002)."""
 
-    SQL = """SELECT v.id, v.filename, p.name AS player, p.hand, v.played_on, v.tournament, v.camera,
+    SQL = """SELECT v.id, v.filename, p.name AS player, p.hand, v.played_on, v.tournament, v.camera, v.player_person,
         v.fps, v.duration_s, v.width, v.height, v.picks,
         b.id AS best_set_id, (SELECT count(*) FROM strokes s WHERE s.set_id = b.id) AS stroke_count  -- the best set's (TLD-0012)
         FROM videos v LEFT JOIN players p ON p.id = v.player_id
@@ -70,7 +70,7 @@ class VideoRepo(Repo):
     def set_hand(self, pid, hand):
         self.con.execute("UPDATE players SET hand = ? WHERE id = ?", (hand, pid))
 
-    COLUMNS = ("played_on", "tournament", "camera", "player_id")
+    COLUMNS = ("played_on", "tournament", "camera", "player_person", "player_id")
 
     def update(self, vid, cols):
         assert set(cols) <= set(self.COLUMNS), cols  # column names come from the fixed tuple

@@ -12,7 +12,7 @@ import numpy as np
 
 from ricardovsky.domain import court as model
 from ricardovsky.domain.geometry import Court, courts, follow
-from ricardovsky.domain.movement import court_track, near_only, on_court
+from ricardovsky.domain.movement import court_track, near_only, on_court, the_players
 
 
 class Cancelled(Exception):
@@ -101,7 +101,8 @@ def court_note(shots):
 class StrokesStep(Step):
     """Stroke spotting (TLD-0010) on the pose file, and the objects file when there is one (the fusion spotter reads it,
     TLD-0016), saved as a new auto stroke set (TLD-0012); none is overwritten. A stroke with its contact on the far half
-    of the court is the far player's, and is dropped (TLD-0017)."""
+    of the court is the far player's, and is dropped (TLD-0017); so is one made on the near half by the person Details says
+is not the player, after a changeover (TLD-0035)."""
 
     name = "strokes"
 
@@ -113,14 +114,18 @@ class StrokesStep(Step):
         pose = self.pose(filename)
         with self.session() as s:
             vid, hand = s.videos.by_filename(filename)
-            shots = s.court.shots_of(filename)
+            shots, person = s.court.shots_of(filename), s.videos.get(vid)["player_person"]
         pred, far = near_only(self.spotter.detect(pose, hand or "right", self.objects(filename)), court_track(pose, shots),
                               pose["fps"])
+        other = 0
+        if person is not None and pose.get("people"):  # the opponent on the near half after a changeover (TLD-0035)
+            pred, other = the_players(pred, pose["people"], person, pose["fps"])
         progress(1.0)  # last chance to cancel: nothing is written yet
         name = f"Auto {time.strftime('%Y-%m-%d %H:%M:%S')}"  # ponytail: two runs in one second clash (UNIQUE, the job fails)
         with self.session() as s:  # the set and its strokes land together
             s.strokes.add_auto_set(vid, name, {"spotter": self.spotter.name, **asdict(self.spotter.params)}, pred)
-        return f"{len(pred)} stroke{'s' * (len(pred) != 1)} in {name}" + (f", {far} on the far half dropped" if far else "")
+        return (f"{len(pred)} stroke{'s' * (len(pred) != 1)} in {name}" + (f", {far} on the far half dropped" if far else "")
+                + (f", {other} by the opponent dropped" if other else ""))
 
 
 class CourtStep(Step):
