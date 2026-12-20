@@ -495,6 +495,15 @@ def test_labels():
         [st] = c.get("/api/labelling/racket/stats").json()
         assert st == {"video_id": vid, "filename": "label-clip.mp4", "done": 1, "empty": 0, "skipped": 1, "objects": 2}, st
 
+        # the file replaced by a shorter cut under the same name: a frame past its new end fails once, and the
+        # video's length follows the file from then on, so no frame past it is offered again
+        make_clip(VIDEOS / "label-clip.mp4", frames=8)
+        assert c.get(f"/api/videos/{vid}/frames/15.jpg").status_code == 404
+        v = next(v for v in c.get("/api/videos").json() if v["id"] == vid)
+        assert round(v["duration_s"] * v["fps"]) == 8, v
+        assert c.get(f"/api/videos/{vid}/frames/15.jpg").status_code == 422
+        assert c.get(f"/api/labelling/racket/next?video={vid}").status_code == 404  # 0-7: all within 1 s of frame 5
+
     # a video's labels go with it
     con = db.connect()
     with con:

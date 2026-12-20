@@ -55,6 +55,10 @@ class VideoRepo(Repo):
                          " ON CONFLICT (filename) DO NOTHING", (filename, *meta))
         return self.con.execute("SELECT id FROM videos WHERE filename = ?", (filename,)).fetchone()[0]
 
+    def set_meta(self, vid, meta):
+        """meta: (fps, duration_s, width, height), read again from a file that changed."""
+        self.con.execute("UPDATE videos SET fps = ?, duration_s = ?, width = ?, height = ? WHERE id = ?", (*meta, vid))
+
     def player_id(self, vid):
         return self.one(f"video {vid}", "SELECT player_id FROM videos WHERE id = ?", vid)[0]
 

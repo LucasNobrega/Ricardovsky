@@ -65,19 +65,25 @@ class FrameEditor {
     return `/api/labelling/${this.task}/next?${q}`;
   }
 
-  async fetchFrame(url) { // the frame's JSON and its picture, decoded
-    const f = await api.get(url), blob = await (await fetch(`/api/videos/${f.video_id}/frames/${f.frame}.jpg`)).blob();
-    return { f, img: await createImageBitmap(blob) };
+  async fetchFrame(url) { // the frame's JSON and its picture, decoded; img null when the server can't decode the frame
+    const f = await api.get(url), res = await fetch(`/api/videos/${f.video_id}/frames/${f.frame}.jpg`);
+    return { f, img: res.ok ? await createImageBitmap(await res.blob()) : null };
   }
 
-  async next() {
-    say($("msg"), "");
+  async next(skipped = 0) {
+    if (!skipped) say($("msg"), "");
     let got;
     try {
       got = await (this.pre || this.fetchFrame(this.query()));
     } catch (e) {
       this.pre = null;
       return this.show(null, null, e.status === 404 ? "No frame left to label here: pick another video or mode." : `Could not load a frame: ${e.message}`);
+    }
+    if (!got.img) { // past the end of a file replaced by a shorter one (the server has corrected its length), or a bad frame
+      this.pre = null;
+      if (skipped >= 5) return this.show(null, null, `${got.f.filename}: its frames can't be decoded. Check the file, or pick another video.`);
+      say($("msg"), `Skipped ${got.f.filename} frame ${got.f.frame}: it can't be decoded.`);
+      return this.next(skipped + 1);
     }
     this.show(got.f, got.img);
   }
@@ -134,6 +140,7 @@ class FrameEditor {
     const shown = this.cur;
     try {
       const got = await this.fetchFrame(`/api/labelling/${this.task}/${prev[0]}/${prev[1]}`);
+      if (!got.img) return say($("msg"), `Frame ${prev[1]} can't be decoded any more.`, true);
       this.show(got.f, got.img);
       if (shown) this.pre = Promise.resolve(await this.fetchFrame(`/api/labelling/${this.task}/${shown.video_id}/${shown.frame}`));
     } catch (e) {
