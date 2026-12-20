@@ -8,9 +8,13 @@ How the project's models are chosen, fed, trained, judged and shipped. The appli
 |---|---|---|---|---|
 | Body pose | YOLO26m-pose (COCO, 17 keypoints) | downloaded by ultralytics | no | id switches, coverage, `make pose` |
 | Ball | TrackNetV3, RacketVision's tennis weights | `data/models/racketvision_balltrack.pth`, pinned URL and SHA-256 | no | the ball track's frames, bounces, still stretches |
-| Racket | YOLO26s-pose fine-tuned, 5 keypoints (head tip, head base, handle, head sides) | `data/models/racket-yolo26s-pose.pt` + `.json` | yes: `make dataset-racket`, then `make train-racket` (RacketVision + ours) | PCK@0.1 and box recall on RacketVision's test set and ours; ours decides the promotion |
+| Racket | YOLO26s-pose fine-tuned, 5 keypoints (head tip, head base, handle, head sides) | `data/models/racket-yolo26s-pose.pt` + `.json` | yes: `make dataset-racket`, then `make train-racket` (RacketVision + ours) | PCK@0.1 and box recall on validation data for promotion, reserved local test for final reporting |
 | Court | none: line fitting (OpenCV) | — | — | keypoint error on sampled frames |
 | Strokes | rules (`rules`), rules + ball + racket (`fusion`, TLD-0016), a temporal CNN on the pose (`learned`, TLD-0031), fusion's strokes typed by that CNN (`hybrid`, TLD-0033) | `data/models/strokes-tcn.pt` + `.json` (`learned`) | yes: `make train-strokes`, on the live labels | `make eval-strokes` against the owner's labels, held-out videos for `learned` |
+
+## Evaluation protocol
+
+[Freeze the local dataset](guide.md#freeze-a-dataset) before model selection. Training and validation use separate recording groups. Reserve final evaluation for the chosen model. See [TLD-0037](tld/0037-evaluation-integrity.md) for annotation coverage and group assignment.
 
 ## Stroke experiments
 
@@ -26,8 +30,8 @@ flowchart LR
   DB --> X[make dataset-NAME<br/>export, split by video]
   P[public dataset<br/>e.g. RacketVision] --> T
   X --> T[make train-NAME<br/>GPU, worker venv]
-  T --> E[evaluate<br/>public test + our test]
-  E -- better on our test --> R[promote:<br/>data/models/NAME.pt + .json]
+  T --> E[evaluate<br/>public and local validation]
+  E -- better on validation --> R[promote:<br/>data/models/NAME.pt + .json]
   E -- worse --> K[keep the current model]
   R --> S[pipeline steps<br/>use it]
   S --> M
@@ -36,17 +40,17 @@ flowchart LR
 1. **Label** ([TLD-0026](tld/0026-training-data-page.md)): the Training data page shows frames from the owner's videos and records what is in them. A frame is labelled whole, every racket in it, or skipped. The current model's guess is the starting point, so labelling is mostly correcting.
 2. **Export** ([TLD-0027](tld/0027-own-racket-dataset.md)): the labels and the videos become a dataset on disk in the trainer's format, frames decoded by the same OpenCV path the page showed. The split is by video, never by frame: neighbouring frames are near-copies, and a frame-level split would score the model on what it has seen.
 3. **Train:** on the public set plus ours, on the GPU, in the worker's environment (`.venv`).
-4. **Evaluate:** on the public test split and on our own test videos. Our test set is the one that counts: it's the footage the app will see.
-5. **Promote:** the new weights replace the current ones only if they do better on our test set. The previous weights stay as `NAME.prev.pt`. The `.json` beside the weights records what made them (below).
+4. **Evaluate:** on the public and local validation sets. Local validation decides once it has at least `min_test_rackets` annotated rackets.
+5. **Promote:** the new weights replace the current ones only if they do better on the validation set. The previous weights stay as `NAME.prev.pt`. The `.json` beside the weights records what made them (below).
 6. **Use:** the pipeline steps load `data/models/NAME.pt`. A re-run of the step brings the new model to a video.
 
 ## What is recorded
 
 Everything a model's numbers depend on sits in its `.json` beside the weights:
-- **datasets:** for each, its name, frame and object counts, and a hash of its label files, so two models can be compared only when their test sets match;
+- **datasets:** for each, its name, frame and object counts, and a hash of its label files, so two models can be compared only when their evaluation inputs match;
 - **code:** the git commit (`git describe --always --dirty`);
 - **training:** the base model, image size, epochs, batch and hours;
-- **metrics:** per test set, PCK@0.1 per keypoint, box recall and the frame counts.
+- **metrics:** per validation set, PCK@0.1 per keypoint, box recall and the frame counts.
 
 Outputs that a step writes (the pose file, the objects file, a stroke set) record their model and parameters in their own `params`, as they do today. So a result can always be traced to the weights and the code behind it.
 

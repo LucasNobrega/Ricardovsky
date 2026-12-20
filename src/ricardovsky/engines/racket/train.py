@@ -1,9 +1,9 @@
 """Racket keypoints (TLD-0011): fine-tune YOLO26-pose on RacketVision's tennis rackets (Dong et al., AAAI 2026;
 dataset MIT). RacketVision ships videos and COCO labels, not frames: prepare() decodes the labelled frames to a YOLO
-pose dataset, train() fine-tunes, pck() scores a model on the test split; fetch() downloads what is missing.
+pose dataset, train() fine-tunes, pck() scores a model on a specified split; fetch() downloads what is missing.
 RacketTrainer runs them for make train-racket (python -m ricardovsky.worker train-racket). TLD-0027: RacketExport writes
 the owner's labels (the Training data page) as a second dataset, split by video; both train the model, and better()
-and promote() keep it only if it does better on our test set. ultralytics, OpenCV, numpy."""
+and promote() keep it only if it does better on validation. ultralytics, OpenCV, numpy."""
 import hashlib
 import json
 import random
@@ -148,7 +148,7 @@ def both_yaml(sets, out):
     """A data.yaml training on several YOLO pose sets at once (RacketVision's and ours): their train and val dirs."""
     dirs = {split: [str((Path(r) / "images" / split).resolve()) for r in sets if (Path(r) / "images" / split).is_dir()]
             for split in ("train", "val")}
-    Path(out).write_text(data_yaml(Path(out).parent, dirs["train"], dirs["val"] or dirs["train"]))
+    Path(out).write_text(data_yaml(Path(out).parent, dirs["train"], dirs["val"]))
     return Path(out)
 
 
@@ -156,11 +156,14 @@ class RacketExport:
     """Our racket labels (TLD-0026's labels table) as a YOLO pose set, split by video: a video's frames never cross
     splits, and a video keeps its split as labels grow, so the test set only gains frames."""
 
-    def __init__(self, video_path, test=()):
+    def __init__(self, video_path, test=(), assignment=None, split_hash=None):
+        self.assignment, self.split_hash = assignment, split_hash
         self.video_path, self.test = video_path, set(test)  # fn(filename) -> Path; the owner's test videos
 
     def split(self, filename):
         """test: the owner's test videos, else ~20 % of the videos by a stable hash of the name; val: ~10 % of the rest."""
+        if self.assignment is not None:
+            return self.assignment[filename]
         h = int(hashlib.sha1(filename.encode()).hexdigest()[:8], 16) % 100
         if filename in self.test or (not self.test and h < 20):
             return "test"
@@ -171,8 +174,9 @@ class RacketExport:
         page shows them, at most WIDTH px wide; a frame with nothing in it gets an empty label file (a negative); a null
         point is 0 0 0 (left out of the keypoint loss). Returns the manifest (also out/manifest.json)."""
         out = Path(out)
-        shutil.rmtree(out, ignore_errors=True)
-        videos, digest = {}, hashlib.sha256()
+        if out.exists():
+            shutil.rmtree(out)
+        videos, digest, development = {}, hashlib.sha256(), hashlib.sha256()
         for r in sorted(rows, key=lambda r: (r["filename"], r["frame"])):
             v = videos.setdefault(r["filename"], {"split": self.split(r["filename"]), "frames": 0, "objects": 0, "missing": 0})
             img = self.decode(r["filename"], r["frame"])
@@ -187,19 +191,23 @@ class RacketExport:
                 (out / kind / v["split"]).mkdir(parents=True, exist_ok=True)
             cv2.imwrite(str(out / "images" / v["split"] / f"{stem}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 92])
             (out / "labels" / v["split"] / f"{stem}.txt").write_text(text)
-            digest.update(f"{stem}\n{text}".encode())
+            item = f"{v['split']}:{r['filename']}:{stem}\n{text}".encode()
+            digest.update(item)
+            if v["split"] != "test":
+                development.update(item)
             v["frames"] += 1
             v["objects"] += len(r["objects"])
         splits = ("train", "val", "test")
         manifest = {"frames": {s: sum(v["frames"] for v in videos.values() if v["split"] == s) for s in splits},
                     "objects": {s: sum(v["objects"] for v in videos.values() if v["split"] == s) for s in splits},
-                    "videos": videos, "hash": digest.hexdigest()}
+                    "videos": videos, "hash": digest.hexdigest(), "split_hash": self.split_hash}
         out.mkdir(parents=True, exist_ok=True)
         (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
+        # Kaggle needs the partition and development labels fingerprint, never the list of reserved filenames.
+        receipt = {"split_hash": self.split_hash, "development": development.hexdigest()}
+        (out / "development.json").write_text(json.dumps(receipt))
         has = [s for s in splits if (out / "images" / s).is_dir()]
-        train = "images/train" if "train" in has else "images/val"
-        (out / "data.yaml").write_text(data_yaml(out, train, "images/val" if "val" in has else train,
-                                                 "images/test" if "test" in has else None))
+        (out / "data.yaml").write_text(data_yaml(out, "images/train", "images/val", "images/test" if "test" in has else None))
         return manifest
 
     def decode(self, filename, frame):
@@ -222,13 +230,15 @@ class RacketExport:
 
 
 def better(new, current, min_test):
-    """(promote the new model?, why): our test set decides once it has min_test rackets, else RacketVision's. new and
-    current: {test set: {pck, rackets, ...}}; current None: there is no model yet."""
+    """(promote the new model?, why): our validation set decides once it has min_test rackets, else RacketVision's. new and
+    current: {validation set: {pck, rackets, ...}}; current None: there is no model yet."""
+    if not any(row["rackets"] for row in new.values()):
+        return False, "no validation rackets"
     if current is None:
         return True, "no current model"
     key = "own" if new.get("own", {}).get("rackets", 0) >= min_test and "own" in current else "racketvision"
     n, c = new[key]["pck"], current[key]["pck"]
-    return n > c, f"{key} test PCK@0.1 {n:.3f} against the current model's {c:.3f}"
+    return n > c, f"{key} validation PCK@0.1 {n:.3f} against the current model's {c:.3f}"
 
 
 def promote(models, file, best, record):

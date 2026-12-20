@@ -38,6 +38,7 @@ jobs:
       - run: python -m tests.test_racket_dataset
       - run: python -m tests.test_learned
       - run: python -m tests.test_experiments
+      - run: python -m tests.test_splits
 
   # separate env: ultralytics pulls opencv-python, the app opencv-python-headless (both own cv2/)
   api:

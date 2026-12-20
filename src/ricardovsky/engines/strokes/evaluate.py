@@ -1,5 +1,5 @@
-"""Scoring predicted strokes against hand labels (TLD-0010): per video, lists of strokes in, a markdown report out.
-Stage 1 fits nothing, so each video is already held out; the per-video rows are the leave-one-video-out view."""
+"""One-to-one stroke scoring inside explicitly reviewed intervals (TLD-0037)."""
+from ricardovsky.domain.splits import ranges, reviewed_labels
 from ricardovsky.engines.strokes.base import TYPES
 
 AS_CLASS = {"forehand_volley": "unknown", "backhand_volley": "unknown", "overhead": "unknown"}  # labelling-only types
@@ -24,17 +24,54 @@ def prf(tp, n_pred, n_true):
     return p, r, (2 * p * r / (p + r) if p + r else 0.0)
 
 
+def windows(video):
+    intervals = video.get("reviewed")
+    if intervals is None:  # legacy clips without a review log
+        yield video
+        return
+    for a, b in ranges(intervals, video["duration_s"]):
+        yield {**video, "name": f"{video['name']} [{a:g}, {b:g})",
+               "pred": [p for p in video["pred"] if a <= p["contact_s"] < b],
+               "labels": reviewed_labels(video["labels"], [(a, b)])}
+
+
+def allocate(v):
+    """Reserve timed matches first. Assign every remaining prediction to one denominator, including duplicates."""
+    typed = [{**lab, "type": AS_CLASS.get(lab["type"], lab["type"])} for lab in v["labels"]]
+    labels = [lab for lab in typed if lab["contact_s"] is not None]
+    spans = [lab for lab in typed if lab["contact_s"] is None]
+    reserved = {i for i, _ in match(v["pred"], labels, 0.15)}
+    timed, live = [], []
+    for i, p in enumerate(v["pred"]):
+        in_span = any(s["start_s"] <= p["contact_s"] <= s["end_s"] for s in spans)
+        if i not in reserved and spans and (not labels or in_span):
+            live.append(p)
+        else:
+            timed.append(p)
+    return {**v, "pred": timed, "labels": labels, "spans": spans, "live": live}
+
+
 class StrokeEvaluator:
-    """videos: [{name, fps, labels: [{type, start_s, contact_s, end_s}], pred: a spotter's output}] -> report()."""
+    """One row per reviewed window, so matches never cross a gap. Input records remain reusable."""
 
     def __init__(self, videos):
-        self.skipped = sum(lab["contact_s"] is None for v in videos for lab in v["labels"])
-        for v in videos:
-            typed = [{**lab, "type": AS_CLASS.get(lab["type"], lab["type"])} for lab in v["labels"]]
-            v["labels"] = [lab for lab in typed if lab["contact_s"] is not None]
-            v["spans"] = [lab for lab in typed if lab["contact_s"] is None]  # live labels (TLD-0030): start and end only
-        self.videos = videos
-        self.pairs = [(v, v["pred"][i], v["labels"][j]) for v in videos for i, j in match(v["pred"], v["labels"], 0.15)]
+        self.count = len(videos)
+        self.unscoped = sum(v.get("reviewed") is None for v in videos)
+        self.videos = [allocate(w) for video in videos for w in windows(video)]
+        self.skipped = sum(len(v["spans"]) for v in self.videos)
+        self.pairs = [(v, v["pred"][i], v["labels"][j]) for v in self.videos for i, j in match(v["pred"], v["labels"], 0.15)]
+        self.live_pairs = [(v, v["live"][i], v["spans"][j]) for v in self.videos for i, j in inside(v["live"], v["spans"])]
+        self.predicted = sum(len(v["pred"]) + len(v["live"]) for v in self.videos)
+        self.ignored = sum(len(v["pred"]) for v in videos) - self.predicted
+
+    def overall(self):
+        labels = sum(len(v["labels"]) for v in self.videos) + self.skipped
+        pairs = self.pairs + self.live_pairs
+        correct = sum(p["type"] == lab["type"] for _, p, lab in pairs)
+        precision, recall, f1 = prf(len(pairs), self.predicted, labels)
+        return {"labels": labels, "predictions": self.predicted, "outside": self.ignored,
+                "matches": len(pairs), "correct_type": correct, "precision": precision, "recall": recall, "f1": f1,
+                "joint_f1": prf(correct, self.predicted, labels)[2]}
 
     def report(self):
         """Markdown: the data, contact detection per video and tolerance, classification, start and end errors."""
@@ -42,17 +79,26 @@ class StrokeEvaluator:
 
     def data(self):
         counts = {t: sum(lab["type"] == t for v in self.videos for lab in v["labels"]) for t in TYPES}
-        pred = [p for v in self.videos for p in v["pred"]]
+        pred = [p for v in self.videos for p in v["pred"] + v["live"]]
+        totals = self.overall()
+        scope = (f"Coverage unknown for {self.unscoped} videos. Assuming full coverage." if self.unscoped else
+                 f"{self.ignored} predictions outside reviewed intervals excluded.")
+        frames = [abs(p["contact_s"] - lab["contact_s"]) * v["fps"] for v, p, lab in self.pairs]
+        error = f"{sum(frames) / len(frames):.2f} frames" if frames else "unavailable"
         return ["## Data", "",
-                (f"{len(self.videos)} videos, {sum(counts.values())} labelled contacts ({self.skipped} labels without a "
-                 f"contact skipped), {len(pred)} predicted, the contact of "
+                (f"{self.count} videos, {sum(counts.values())} labelled contacts, {self.skipped} live labels, "
+                 f"{len(pred)} predicted, the contact of "
                  f"{sum(p.get('contact_from') == 'ball' for p in pred)} of them from the ball (TLD-0016)."), "",
+                scope, "", f"Mean absolute timing error on matched contacts at ±150 ms: {error}.", "",
+                (f"All events (±150 ms or inside live interval): {totals['matches']} matches, "
+                 f"{totals['correct_type']} with the right type. Precision {totals['precision']:.3f}, "
+                 f"recall {totals['recall']:.3f}, F1 {totals['f1']:.3f}, joint F1 {totals['joint_f1']:.3f}."), "",
                 "| Class | Labels |", "|---|---|", *[f"| {t} | {n} |" for t, n in counts.items()], ""]
 
     def timed(self):
         """The videos with labelled contacts: only they are scored on contacts. A video labelled live only (no contact)
         is scored in spans(); its predictions would count as false contacts here."""
-        return [v for v in self.videos if v["labels"]]
+        return [v for v in self.videos if v["labels"] or not v["spans"]]
 
     def contacts(self):
         lines = ["## Contact detection", "", "| Video | Tolerance | P | R | F1 | Mean timing error | Pairs |",
@@ -103,15 +149,15 @@ class StrokeEvaluator:
         if not rows:
             return []
         lines = ["", "## Live labels (no contact): the predicted contact inside the label", "",
-                 ("Each video's predictions are scored against its live labels only, so a video labelled in part counts "
-                  "its unlabelled strokes as extra."), "", "| Video | P | R | F1 | Same type | Labels |", "|---|---|---|---|---|---|"]
+                 "Timed matches take priority. Each prediction counts once.", "",
+                 "| Video | P | R | F1 | Same type | Labels |", "|---|---|---|---|---|---|"]
         total = [0, 0, 0, 0]
         for v in rows:
-            pairs = inside(v["pred"], v["spans"])
-            same = sum(v["pred"][i]["type"] == v["spans"][j]["type"] for i, j in pairs)
-            p, r, f = prf(len(pairs), len(v["pred"]), len(v["spans"]))
+            pairs = inside(v["live"], v["spans"])
+            same = sum(v["live"][i]["type"] == v["spans"][j]["type"] for i, j in pairs)
+            p, r, f = prf(len(pairs), len(v["live"]), len(v["spans"]))
             lines.append(f"| {v['name']} | {p:.2f} | {r:.2f} | {f:.2f} | {same}/{len(pairs)} | {len(v['spans'])} |")
-            total = [a + b for a, b in zip(total, (len(pairs), len(v["pred"]), len(v["spans"]), same))]
+            total = [a + b for a, b in zip(total, (len(pairs), len(v["live"]), len(v["spans"]), same))]
         p, r, f = prf(*total[:3])
         return [*lines, f"| **all** | {p:.2f} | {r:.2f} | {f:.2f} | {total[3]}/{total[0]} | {total[2]} |"]
 

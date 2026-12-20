@@ -24,6 +24,8 @@ from pathlib import Path
 import numpy as np
 
 from ricardovsky.app import App
+from ricardovsky.storage.experiments import digest
+from ricardovsky.worker import splits
 from ricardovsky.worker.worker import SERVICE, Worker
 
 CTX = App.get()
@@ -75,12 +77,27 @@ def summary(doc, raw, sm, meta_frames, out):
     print("coverage per joint:", ", ".join(f"{n} {c:.0%}" for n, c in zip(doc["keypoints"], found)))
 
 
+@command("split-dataset")
+def split_dataset(args):
+    p = argparse.ArgumentParser(prog="split-dataset", description="Inventory, preview or freeze disjoint recording groups.")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--init", action="store_true", help="write an editable private inventory")
+    mode.add_argument("--freeze", action="store_true", help="save the checked assignment once")
+    p.add_argument("--seed", type=int, default=0)
+    a = p.parse_args(args)
+    try:
+        splits.plan(CTX, a)
+    except (OSError, ValueError) as e:
+        p.error(str(e))
+
+
 @command("eval-strokes")
 def eval_strokes(args):
-    """Stroke spotting on every labelled video with a pose file (and its objects file), scored against its labels
-    (TLD-0010, TLD-0016); --spotter scores another spotter than [strokes] spotter."""
+    """Score the frozen validation partition, or explicitly open the final test with --final.
+    Without a split, score all labelled clips as an exploratory diagnostic."""
     p = argparse.ArgumentParser(prog="python -m ricardovsky.worker eval-strokes", description=eval_strokes.__doc__)
     p.add_argument("-o", "--out", help="also write the report here (markdown)")
+    p.add_argument("--final", action="store_true", help="score final test once model selection is complete")
     p.add_argument("--spotter", help="the spotter to score instead of [strokes] spotter (rules, fusion, learned, hybrid)")
     a = p.parse_args(args)
     from dataclasses import asdict
@@ -88,26 +105,37 @@ def eval_strokes(args):
     from ricardovsky.engines.strokes.evaluate import evaluate
 
     spotter = engines(lambda: CTX.engines("strokes", **({"spotter": a.spotter} if a.spotter else {})))["spotter"]
-    videos, missing = predictions(spotter)
+    role = "test" if a.final else "validation"
+    try:
+        plan = splits.load(DATA)
+        if a.final and not plan:
+            p.error("--final requires a frozen split")
+        if plan:
+            splits.check_weights(DATA, spotter, plan)
+        videos, missing = predictions(spotter, plan, role)
+        if plan and missing:
+            p.error(f"missing frozen pose files: {missing}")
+    except (OSError, ValueError) as e:
+        p.error(str(e))
+    scope = f"Frozen {role} · {plan['hash']}" if plan else "Exploratory only. No independent split."
     far = sum(v.pop("far") for v in videos)
     report = (f"# Stroke spotting (TLD-0010, TLD-0016): `{type(spotter).__name__}`\n\nParams: `{asdict(spotter.params)}`\n\n"
               f"Strokes with their contact on the far half of the court, dropped as the far player's (TLD-0017): {far}.\n\n"
-              "The thresholds were set while looking at the videos labelled on 2026-12-18, so their numbers are optimistic; "
-              "videos labelled later are the honest test.\n\n"
+              f"{scope}\n\n"
               + (f"No pose file, skipped: {', '.join(missing)}\n\n" if missing else "") + evaluate(videos))
     print(report)
     if a.out:
         DATA.write_atomic(Path(a.out), report)
 
 
-def predictions(spotter):
+def predictions(spotter, plan=None, role="validation"):
     """[{name, fps, labels, pred, far}] of every labelled video with a pose file (far: far-half strokes dropped, as the
     strokes step drops them), and the labelled ones without one."""
     from ricardovsky.worker.experiments import prediction
 
     videos, missing = [], []
     with CTX.db.session(read_only=True) as s:  # read-only: labels never change here
-        labelled = [(v, s.court.shots_of(v["filename"])) for v in s.strokes.labelled()]
+        labelled = [(v, s.court.shots_of(v["filename"])) for v in splits.select(s, plan, {role})]
     for v, shots in labelled:
         path = DATA.pose_path(v["filename"])
         if not path.is_file():
@@ -260,7 +288,7 @@ def settings():
 @command("dataset-racket")
 def dataset_racket(args):
     """Our racket labels (the Training data page, TLD-0026) as a YOLO pose set in data/datasets/racket-own/, split by
-    video; [labelling] racket_test names the test videos (TLD-0027). Rewritten whole each time."""
+    frozen groups when available, otherwise by video (TLD-0027). Rewritten whole each time."""
     argparse.ArgumentParser(prog="python -m ricardovsky.worker dataset-racket", description=dataset_racket.__doc__).parse_args(args)
     from ricardovsky.engines.racket.train import RacketExport
 
@@ -268,7 +296,13 @@ def dataset_racket(args):
         sys.exit("the DB has no labels table yet: start the app once (make deploy) so it migrates the DB")
     with CTX.db.session(read_only=True) as s:
         rows = s.labels.done("racket")
-    m = RacketExport(DATA.video_path, CTX.settings.labelling.racket_test).write(rows, DATA.root / "datasets" / "racket-own")
+    assignment, split_hash = engines(lambda: splits.racket_partition(CTX))
+    if assignment is not None:
+        rows = [r for r in rows if r["filename"] in assignment]
+        if not rows:
+            sys.exit("no racket annotations in this split")
+    exporter = RacketExport(DATA.video_path, CTX.settings.labelling.racket_test, assignment, split_hash)
+    m = exporter.write(rows, DATA.root / "datasets" / "racket-own")
     for name, v in m["videos"].items():
         print(f"{v['split']:5} {name}: {v['frames']} frames, {v['objects']} rackets" + (f", {v['missing']} not decoded" if v["missing"] else ""))
     print(f"frames {m['frames']}, rackets {m['objects']} -> {DATA.root / 'datasets' / 'racket-own'}")
@@ -277,7 +311,7 @@ def dataset_racket(args):
 @command("train-racket")
 def train_racket(args):
     """Fine-tune YOLO26-pose on RacketVision's tennis rackets, and on ours when make dataset-racket made them
-    (TLD-0027); score the new and the current model on both test sets, and keep the new one only if it does better."""
+    (TLD-0027); score the new and the current model on both validation sets, and keep the new one only if it does better."""
     p = argparse.ArgumentParser(prog="python -m ricardovsky.worker train-racket", description=train_racket.__doc__)
     p.add_argument("--rv", default=str(DATA.root / "datasets" / "racketvision" / "tennis"),
                    help="RacketVision's tennis/ dir: info/*_coco.json and videos/ (default: data/datasets/racketvision/tennis)")
@@ -297,20 +331,22 @@ def train_racket(args):
         if s.jobs.running():
             sys.exit("a worker job is running: training needs the GPU for hours, start it when the worker is idle")
     t, own = RacketTrainer(a.rv, DATA.root / "datasets" / "racket-yolo"), DATA.root / "datasets" / "racket-own"
+    expected = engines(lambda: splits.check_racket_export(CTX, own))
+    engines(lambda: splits.check_import(a.weights, own, expected))
     if not (t.out / "data.yaml").is_file():
         t.fetch()
         print("frames:", t.prepare(), flush=True)
     has_own = (own / "manifest.json").is_file()
     data = both_yaml([t.out, own], own.parent / "racket-both.yaml") if has_own else None
     best = Path(a.weights) if a.weights else t.train(epochs=a.epochs, hours=a.hours, project=str(DATA.models / "racket-runs"), data=data)
-    tests = {"racketvision": t.out, **({"own": own} if has_own and (own / "images" / "test").is_dir() else {})}
+    validation = {"racketvision": t.out, **({"own": own} if has_own and (own / "images" / "val").is_dir() else {})}
 
     def scores(weights):
         out = {}
-        for name, root in tests.items():
-            pck, per, recall, n = t.pck(weights, root=root)
+        for name, root in validation.items():
+            pck, per, recall, n = t.pck(weights, split="val", root=root)
             out[name] = {"pck": pck, "per_keypoint": per, "box_recall": recall, "rackets": n}
-            print(f"  {name} test: PCK@0.1 {pck:.3f} {per}, box recall {recall:.3f} over {n} rackets", flush=True)
+            print(f"  {name} validation: PCK@0.1 {pck:.3f} {per}, box recall {recall:.3f} over {n} rackets", flush=True)
         return out
 
     current = DATA.models / YoloRacketDetector.FILE
@@ -321,13 +357,37 @@ def train_racket(args):
     ok, why = better(new, cur, CTX.settings.labelling.min_test_rackets)
     commit = subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True).stdout.strip()
     datasets = [{"name": "racketvision"}] + ([{"name": "racket-own", **{k: v for k, v in json.loads((own / "manifest.json").read_text()).items()
-                                                                       if k in ("frames", "objects", "hash")}}] if has_own else [])
+                                                                       if k in ("frames", "objects", "hash", "split_hash")}}] if has_own else [])
     record = {"datasets": datasets, "commit": commit or None, "training": {"base": "yolo26s-pose.pt", "imgsz": 960, "epochs": a.epochs,
-              "batch": 8, "hours": a.hours, **({"where": "kaggle/train_racket.py"} if a.weights else {})}, "metrics": new, "weights": str(best)}
+              "batch": 8, "hours": a.hours, **({"where": "kaggle/train_racket.py"} if a.weights else {})}, "selection_split": "val", "metrics": new, "weights": str(best)}
     if ok:
+        record["sha256"] = digest(Path(best).read_bytes())
         print(f"promoted ({why}) ->", promote(DATA.models, YoloRacketDetector.FILE, best, record))
     else:
         print(f"kept the current model ({why}); the new weights stay in {best}")
+
+
+@command("final-racket")
+def final_racket(args):
+    """Score the selected detector on the frozen local test frames, without training or promotion."""
+    from ricardovsky.engines.racket.train import RacketTrainer
+    from ricardovsky.engines.racket.yolo import YoloRacketDetector
+
+    p = argparse.ArgumentParser(prog="final-racket", description=final_racket.__doc__)
+    p.parse_args(args)
+    own = DATA.root / "datasets" / "racket-own"
+    expected = engines(lambda: splits.check_racket_export(CTX, own))
+    if not expected:
+        p.error("final scoring needs a frozen local dataset")
+    model = DATA.models / YoloRacketDetector.FILE
+    record = json.loads(model.with_suffix(".json").read_text())
+    if record.get("sha256") != digest(model.read_bytes()) or not any(d.get("split_hash") == expected for d in record["datasets"]):
+        p.error("the promoted model does not belong to this frozen split")
+    t = RacketTrainer(DATA.root / "datasets" / "racketvision" / "tennis", DATA.root / "datasets" / "racket-yolo")
+    pck, per, recall, n = t.pck(model, split="test", root=own)
+    if not n:
+        p.error("no test rackets to score")
+    print(f"Final test {expected}: PCK@0.1 {pck:.3f} {per}, box recall {recall:.3f} over {n} rackets")
 
 
 @command("eval-racket")

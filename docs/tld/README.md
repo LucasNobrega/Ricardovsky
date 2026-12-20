@@ -38,3 +38,4 @@
 | [0034](0034-pose-stride.md) | Pose on every k-th frame of a fast video | Implemented | #80 |
 | [0035](0035-one-person-across-changeovers.md) | One person across changeovers (phase 7, part 2) | Implemented (match test pending) | [#81](https://github.com/LucasNobrega/Ricardovsky/pull/81) |
 | [0036](0036-experiment-management.md) | Stroke experiments and model promotion | Implemented (synthetic tests) | — |
+| [0037](0037-evaluation-integrity.md) | Reviewed footage and independent recording groups | Implemented (real-data validation pending) | [#89](https://github.com/LucasNobrega/Ricardovsky/pull/89) |
