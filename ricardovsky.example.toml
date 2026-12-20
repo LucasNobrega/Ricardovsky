@@ -24,6 +24,10 @@ layers = { overlay = true, skeleton = true, raw_points = false, court = true, ba
 skeleton_scale = 1.0                     # skeleton line and dot thickness
 live_lag_s = 0.2                         # Live labelling: a key comes this late after the stroke, seconds (TLD-0030)
 
+[labelling]                              # training data (TLD-0026, TLD-0027)
+racket_test = []                         # videos whose racket labels are the test set, e.g. ["my-court.mp4"]; [] = a stable hash picks ~20 %
+min_test_rackets = 100                   # our test set decides a new racket model's promotion from this many rackets
+
 [pose]
 estimator = "yolo"                       # registered: yolo (YOLO pose + tracker)
 stitcher = "height"                      # registered: height (the near player across id switches and cuts)

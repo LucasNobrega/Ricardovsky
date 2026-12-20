@@ -8,7 +8,7 @@ How the project's models are chosen, fed, trained, judged and shipped. The appli
 |---|---|---|---|---|
 | Body pose | YOLO26m-pose (COCO, 17 keypoints) | downloaded by ultralytics | no | id switches, coverage, `make pose` |
 | Ball | TrackNetV3, RacketVision's tennis weights | `data/models/racketvision_balltrack.pth`, pinned URL and SHA-256 | no | the ball track's frames, bounces, still stretches |
-| Racket | YOLO26s-pose fine-tuned, 5 keypoints (head tip, head base, handle, head sides) | `data/models/racket-yolo26s-pose.pt` + `.json` | yes: `make train-racket` | PCK@0.1 and box recall on a held-out test set |
+| Racket | YOLO26s-pose fine-tuned, 5 keypoints (head tip, head base, handle, head sides) | `data/models/racket-yolo26s-pose.pt` + `.json` | yes: `make dataset-racket`, then `make train-racket` (RacketVision + ours) | PCK@0.1 and box recall on RacketVision's test set and ours; ours decides the promotion |
 | Court | none: line fitting (OpenCV) | — | — | keypoint error on sampled frames |
 | Strokes | rules (`rules`), rules + ball + racket (`fusion`, TLD-0016) | — | thresholds only | `make eval-strokes` against the owner's labels |
 

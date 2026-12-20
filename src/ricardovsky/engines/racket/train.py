@@ -1,10 +1,13 @@
 """Racket keypoints (TLD-0011): fine-tune YOLO26-pose on RacketVision's tennis rackets (Dong et al., AAAI 2026;
 dataset MIT). RacketVision ships videos and COCO labels, not frames: prepare() decodes the labelled frames to a YOLO
 pose dataset, train() fine-tunes, pck() scores a model on the test split; fetch() downloads what is missing.
-RacketTrainer runs them for make train-racket (python -m ricardovsky.worker train-racket).
-ultralytics, OpenCV, numpy."""
+RacketTrainer runs them for make train-racket (python -m ricardovsky.worker train-racket). TLD-0027: RacketExport writes
+the owner's labels (the Training data page) as a second dataset, split by video; both train the model, and better()
+and promote() keep it only if it does better on our test set. ultralytics, OpenCV, numpy."""
+import hashlib
 import json
 import random
+import shutil
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -109,26 +112,135 @@ class RacketTrainer:
         box = f"{(x + bw / 2) / w:.6f} {(y + bh / 2) / h:.6f} {bw / w:.6f} {bh / h:.6f}"
         return f"0 {box} " + " ".join(f"{kx:.6f} {ky:.6f} {int(v)}" for kx, ky, v in kp) + "\n"
 
-    def train(self, model="yolo26s-pose.pt", imgsz=960, epochs=40, batch=8, hours=8.0, project="data/models/racket-runs"):
+    def train(self, model="yolo26s-pose.pt", imgsz=960, epochs=40, batch=8, hours=8.0, project="data/models/racket-runs",
+              data=None):
         """Fine-tune on the GTX 1060 (6 GB: imgsz 960, batch 8), stopping after hours at most (the learning-rate
-        schedule fits itself to that). Returns the best weights' path."""
+        schedule fits itself to that). data: a data.yaml (default: RacketVision's; both_yaml() for ours too). Returns the
+        best weights' path."""
         from ultralytics import YOLO
-        r = YOLO(model).train(data=str(self.out / "data.yaml"), imgsz=imgsz, epochs=epochs, batch=batch,
+        r = YOLO(model).train(data=str(data or self.out / "data.yaml"), imgsz=imgsz, epochs=epochs, batch=batch,
                               project=str(Path(project).resolve()), name="racket", time=hours,
                               exist_ok=True, patience=15, fliplr=0.5, mosaic=1.0, close_mosaic=10, workers=4, plots=False)
         return Path(r.save_dir) / "weights" / "best.pt"
 
-    def pck(self, weights, split="test", alpha=0.1, imgsz=960):
-        """Keypoint accuracy on a split: for each labelled racket, the predicted racket with the best box IoU (>= 0.5); a
-        keypoint is right within alpha x the longer side of its box. Returns (pck, per-keypoint pck, box recall, n)."""
+    def pck(self, weights, split="test", alpha=0.1, imgsz=960, root=None):
+        """Keypoint accuracy on a split of a YOLO pose set (root, default RacketVision's): for each labelled racket, the
+        predicted racket with the best box IoU (>= 0.5); a keypoint is right within alpha x the longer side of its box.
+        Returns (pck, per-keypoint pck, box recall, n)."""
         from ultralytics import YOLO
-        model, score = YOLO(str(weights)), Pck(alpha)
-        for img in sorted((self.out / "images" / split).glob("*.jpg")):
-            lines = (self.out / "labels" / split / f"{img.stem}.txt").read_text().split("\n")
+        root, model, score = Path(root or self.out), YOLO(str(weights)), Pck(alpha)
+        for img in sorted((root / "images" / split).glob("*.jpg")):
+            lines = (root / "labels" / split / f"{img.stem}.txt").read_text().split("\n")
             gts = [np.array(ln.split()[1:], float) for ln in lines if ln.strip()]
             if gts:
                 score.add(model.predict(str(img), imgsz=imgsz, verbose=False, conf=0.25)[0], gts)
         return score.result()
+
+
+def data_yaml(root, train, val, test=None):
+    """A YOLO pose data.yaml for the racket's 5 keypoints; train, val (and test): a dir or a list of dirs."""
+    lines = [f"path: {Path(root).resolve()}", f"train: {json.dumps(train)}", f"val: {json.dumps(val)}"]
+    lines += [f"test: {json.dumps(test)}"] if test else []
+    return "\n".join(lines) + f"\nkpt_shape: [5, 3]\nflip_idx: {FLIP}\nnames:\n  0: racket\n"
+
+
+def both_yaml(sets, out):
+    """A data.yaml training on several YOLO pose sets at once (RacketVision's and ours): their train and val dirs."""
+    dirs = {split: [str((Path(r) / "images" / split).resolve()) for r in sets if (Path(r) / "images" / split).is_dir()]
+            for split in ("train", "val")}
+    Path(out).write_text(data_yaml(Path(out).parent, dirs["train"], dirs["val"] or dirs["train"]))
+    return Path(out)
+
+
+class RacketExport:
+    """Our racket labels (TLD-0026's labels table) as a YOLO pose set, split by video: a video's frames never cross
+    splits, and a video keeps its split as labels grow, so the test set only gains frames."""
+
+    def __init__(self, video_path, test=()):
+        self.video_path, self.test = video_path, set(test)  # fn(filename) -> Path; the owner's test videos
+
+    def split(self, filename):
+        """test: the owner's test videos, else ~20 % of the videos by a stable hash of the name; val: ~10 % of the rest."""
+        h = int(hashlib.sha1(filename.encode()).hexdigest()[:8], 16) % 100
+        if filename in self.test or (not self.test and h < 20):
+            return "test"
+        return "val" if h % 10 == 5 else "train"
+
+    def write(self, rows, out):
+        """rows: the done frames [{filename, frame, objects}]; out is rewritten whole. Frames decoded with OpenCV as the
+        page shows them, at most WIDTH px wide; a frame with nothing in it gets an empty label file (a negative); a null
+        point is 0 0 0 (left out of the keypoint loss). Returns the manifest (also out/manifest.json)."""
+        out = Path(out)
+        shutil.rmtree(out, ignore_errors=True)
+        videos, digest = {}, hashlib.sha256()
+        for r in sorted(rows, key=lambda r: (r["filename"], r["frame"])):
+            v = videos.setdefault(r["filename"], {"split": self.split(r["filename"]), "frames": 0, "objects": 0, "missing": 0})
+            img = self.decode(r["filename"], r["frame"])
+            if img is None:
+                v["missing"] += 1
+                continue
+            h, w = img.shape[:2]
+            if w > WIDTH:
+                img = cv2.resize(img, (WIDTH, round(h * WIDTH / w)), interpolation=cv2.INTER_AREA)
+            stem, text = f"{Path(r['filename']).stem}_{r['frame']:06d}", "".join(self.label(o, w, h) for o in r["objects"])
+            for kind in ("images", "labels"):
+                (out / kind / v["split"]).mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(out / "images" / v["split"] / f"{stem}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 92])
+            (out / "labels" / v["split"] / f"{stem}.txt").write_text(text)
+            digest.update(f"{stem}\n{text}".encode())
+            v["frames"] += 1
+            v["objects"] += len(r["objects"])
+        splits = ("train", "val", "test")
+        manifest = {"frames": {s: sum(v["frames"] for v in videos.values() if v["split"] == s) for s in splits},
+                    "objects": {s: sum(v["objects"] for v in videos.values() if v["split"] == s) for s in splits},
+                    "videos": videos, "hash": digest.hexdigest()}
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
+        has = [s for s in splits if (out / "images" / s).is_dir()]
+        train = "images/train" if "train" in has else "images/val"
+        (out / "data.yaml").write_text(data_yaml(out, train, "images/val" if "val" in has else train,
+                                                 "images/test" if "test" in has else None))
+        return manifest
+
+    def decode(self, filename, frame):
+        """The frame as the Training data page showed it (OpenCV, a seek to the frame), or None."""
+        cap = cv2.VideoCapture(str(self.video_path(filename)))
+        try:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, frame)
+            ok, img = cap.read()
+        finally:
+            cap.release()
+        return img if ok else None
+
+    @staticmethod
+    def label(o, w, h):
+        """One YOLO pose line from a label object (source pixels): class, box centre and size, then x y v per point."""
+        x0, y0, x1, y1 = o["box"]
+        box = f"{(x0 + x1) / 2 / w:.6f} {(y0 + y1) / 2 / h:.6f} {(x1 - x0) / w:.6f} {(y1 - y0) / h:.6f}"
+        pts = " ".join("0 0 0" if p is None else f"{p[0] / w:.6f} {p[1] / h:.6f} {int(p[2])}" for p in o["points"])
+        return f"0 {box} {pts}\n"
+
+
+def better(new, current, min_test):
+    """(promote the new model?, why): our test set decides once it has min_test rackets, else RacketVision's. new and
+    current: {test set: {pck, rackets, ...}}; current None: there is no model yet."""
+    if current is None:
+        return True, "no current model"
+    key = "own" if new.get("own", {}).get("rackets", 0) >= min_test and "own" in current else "racketvision"
+    n, c = new[key]["pck"], current[key]["pck"]
+    return n > c, f"{key} test PCK@0.1 {n:.3f} against the current model's {c:.3f}"
+
+
+def promote(models, file, best, record):
+    """The new weights and their record in place of the current ones, which stay as .prev.pt and .prev.json."""
+    out = Path(models) / file
+    if out.is_file():
+        out.replace(out.with_suffix(".prev.pt"))
+        if out.with_suffix(".json").is_file():
+            out.with_suffix(".json").replace(out.with_suffix(".prev.json"))
+    shutil.copy(best, out)
+    out.with_suffix(".json").write_text(json.dumps(record, indent=1))
+    return out
 
 
 class Pck:
