@@ -2,6 +2,7 @@
 // StrokeEditor (the marks and the type picker, Save), StrokeSets (the set shown and saved into, its management, a
 // second set to compare with) and StrokeList (the list and the timeline bars) show and change it.
 import { $, say, TYPES, typeInfo } from "../common.js";
+import { reviewList } from "../stroke-review.js";
 import { lastAdded } from "../live.js";
 
 export const fmt = (t) => `${t.toFixed(2)} s`;
@@ -298,6 +299,7 @@ export class StrokeList {
       const sel = store.selected(), v = player.video;
       if (sel && $("loop").checked && !v.paused && t >= sel.end_s) player.seekFrame(player.frameOf(sel.start_s));
     });
+    $("stroke-filter").onchange = () => this.renderList();
     this.panes();
   }
 
@@ -323,12 +325,23 @@ export class StrokeList {
     $("stroke-ui").hidden = !video;
     $("stroke-none").hidden = strokes.length > 0;
     $("stroke-count").textContent = `(${strokes.length})`;
-    // newest first (highest id); the API and the timeline keep start_s order
-    $("stroke-list").replaceChildren(...[...strokes].sort((a, b) => b.id - a.id).map((s, row) => this.row(s, row)));
+    this.renderList();
     this.overlay.draw();
     $("segments").replaceChildren(...strokes.map((s) => this.segment(s, true)));
     $("segments-compare").hidden = !compareId;
     $("segments-compare").replaceChildren(...other.map((s) => this.segment(s, false)));
+  }
+
+  renderList() {
+    const { strokes, setId } = this.store;
+    const filter = $("stroke-filter");
+    const { counts, selected, rows } = reviewList(strokes, setId === this.listSetId ? filter.value : "");
+    this.listSetId = setId;
+    filter.replaceChildren(new Option(`All types (${strokes.length})`, ""),
+      ...TYPES.filter(([type]) => counts.has(type)).map(([type, label]) => new Option(`${label} (${counts.get(type)})`, type)));
+    filter.value = selected;
+    filter.disabled = !strokes.length;
+    $("stroke-list").replaceChildren(...rows.map((s, row) => this.row(s, row)));
   }
 
   row(s, row) {

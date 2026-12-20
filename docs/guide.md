@@ -165,6 +165,8 @@ Label strokes in the panel beside the video: pause, step with `,` / `.`, press `
 
 Each video can hold several **stroke sets** ([TLD-0012](tld/0012-stroke-sets.md)): your labels, and one per run of the Strokes step on the Pipeline panel. Pick one to view and edit, compare it with another, and mark the best one; Home counts the best.
 
+Under **Strokes in this set**, use **Show** to see counts by type and narrow the replay list. Choose **Forehand** and click a stroke to replay it. The timeline still shows the entire set.
+
 ### Court editing
 
 **Court** on the Pipeline panel finds the court in every camera shot; the Court layer draws it over the video, with the net and the court division under it, and **Edit court** lets you drag its points where the lines really are: the court re-fits, and a re-run keeps your edits ([TLD-0014](tld/0014-court-geometry.md)).
