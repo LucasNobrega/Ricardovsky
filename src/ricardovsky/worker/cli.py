@@ -8,12 +8,14 @@ usage: make worker   (python -m ricardovsky.worker [--model yolo26m-pose.pt]; [p
        make dataset-racket (python -m ricardovsky.worker dataset-racket: our racket labels as a dataset, TLD-0027)
        make train-racket (python -m ricardovsky.worker train-racket: racket keypoints fine-tuned on RacketVision, TLD-0011)
        make train-strokes (python -m ricardovsky.worker train-strokes [--test VIDEO]: the learned stroke spotter, TLD-0031)
+       make experiments / compare-experiments / promote-model / rollback-model (stroke experiments, TLD-0036)
        make eval-racket (python -m ricardovsky.worker eval-racket [-o REPORT.md] [--tracker held|interp|none] [--wide N]:
                      racket tracking vs RacketVision's test labels, TLD-0028; the first run caches detections, GPU)
        make deploy   (python -m ricardovsky.worker service: installs and restarts the worker as a systemd user service, TLD-0013)
 """
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -98,31 +100,28 @@ def eval_strokes(args):
         DATA.write_atomic(Path(a.out), report)
 
 
-def predictions(spotter, only=None):
+def predictions(spotter):
     """[{name, fps, labels, pred, far}] of every labelled video with a pose file (far: far-half strokes dropped, as the
-    strokes step drops them), and the labelled ones without one; only: these filenames."""
-    from ricardovsky.domain.movement import court_track, near_only
+    strokes step drops them), and the labelled ones without one."""
+    from ricardovsky.worker.experiments import prediction
 
     videos, missing = [], []
     with CTX.db.session(read_only=True) as s:  # read-only: labels never change here
         labelled = [(v, s.court.shots_of(v["filename"])) for v in s.strokes.labelled()]
     for v, shots in labelled:
-        if only is not None and v["filename"] not in only:
-            continue
         path = DATA.pose_path(v["filename"])
         if not path.is_file():
             missing.append(v["filename"])
             continue
         pose, objects = json.loads(path.read_text()), DATA.objects_path(v["filename"])
         objects = json.loads(objects.read_text()) if objects.is_file() else None
-        pred, far = near_only(spotter.detect(pose, v["hand"] or "right", objects), court_track(pose, shots), pose["fps"])
-        videos.append({"name": v["filename"], "fps": v["fps"], "labels": v["labels"], "pred": pred, "far": far})
+        videos.append(prediction(spotter, v, pose, objects, shots))
     return videos, missing
 
 
 @command("train-strokes")
 def train_strokes(args):
-    """Train the learned stroke spotter (TLD-0031) on every labelled video with a pose file, CPU or GPU, minutes;
+    """Save an isolated stroke experiment (TLD-0036). Promote separately with promote-model.
     --test VIDEO holds a video out and scores it per frame, and as strokes: learned, hybrid (TLD-0033) and fusion."""
     p = argparse.ArgumentParser(prog="python -m ricardovsky.worker train-strokes", description=train_strokes.__doc__)
     p.add_argument("--test", action="append", default=[], metavar="VIDEO", help="a video filename to hold out (repeat it)")
@@ -131,55 +130,80 @@ def train_strokes(args):
     p.add_argument("--steps", type=int, default=3000)
     p.add_argument("--speed", type=float, default=8.0, help="crops played up to this many times slower or faster (1: off, #69)")
     p.add_argument("--cues", action="store_true", help="the rules' when as input too (TLD-0033 step 2): retrain after a [strokes] change")
-    p.add_argument("-o", "--out", help="the weights (default: data/models/strokes-tcn.pt)")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("-o", "--out", type=Path, help="also export the run to a new .pt and .json outside managed folders")
     a = p.parse_args(args)
-    from dataclasses import asdict
+    if a.steps < 1 or not math.isfinite(a.speed) or not 1 <= a.speed <= 256:
+        p.error("steps must be positive and speed must be between 1 and 256")
+    from ricardovsky.worker import experiments
 
-    from ricardovsky.engines.strokes.evaluate import evaluate
-    from ricardovsky.engines.strokes.learned import FILE, cues
-    from ricardovsky.engines.strokes.train import example, frame_scores, save, train
+    try:
+        experiments.run(CTX, a)
+    except (ValueError, OSError) as e:
+        p.error(str(e))
 
-    out = Path(a.out) if a.out else DATA.models / FILE
 
-    with CTX.db.session(read_only=True) as s:
-        labelled = s.strokes.labelled()
-        cams = s.videos.cameras() if CTX.db.version() >= 9 else {}  # the camera column comes with schema 9 (make deploy)
-    if a.test_camera and not cams:
-        sys.exit("--test-camera: the DB has no camera column yet: start the app once (make deploy)")
-    test = set(a.test) | {f for f, c in cams.items() if a.test_camera and c == a.test_camera}
-    sets = {"train": {}, "test": {}}
-    rules = engines(lambda: CTX.engines("strokes", spotter="fusion"))["spotter"] if a.cues else None
-    for v in labelled:
-        path, hand = DATA.pose_path(v["filename"]), v["hand"] or "right"
-        pose = path.is_file() and json.loads(path.read_text())
-        objects = DATA.objects_path(v["filename"])
-        objects = json.loads(objects.read_text()) if pose and rules and objects.is_file() else None
-        ex = pose and example(pose, hand, v["labels"], cues(rules, pose, hand, objects) if rules else None)
-        if ex:
-            sets["test" if v["filename"] in test else "train"][v["filename"]] = (ex, len(v["labels"]))
-    for split, vs in sets.items():
-        print(f"{split}: " + (", ".join(f"{name} ({n} strokes, camera {cams.get(name) or '?'})" for name, (_, n) in vs.items())
-                              or "none"))
-    if not sets["train"]:
-        sys.exit("no labelled video with a pose file to train on")
-    net = train([ex for ex, _ in sets["train"].values()], steps=a.steps, log=lambda m: print(m, flush=True), speed=a.speed)
-    record = {"videos": {k: sorted(v) for k, v in sets.items()}, "cameras": {f: cams.get(f) for vs in sets.values() for f in vs},
-              "steps": a.steps, "speed": a.speed, "cues": a.cues and {"fusion": asdict(rules.params)},
-              "commit": subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True).stdout.strip() or None,
-              "train": frame_scores(net, [ex for ex, _ in sets["train"].values()])}
-    print("train, per frame:", record["train"])
-    if sets["test"]:
-        record["test"] = frame_scores(net, [ex for ex, _ in sets["test"].values()])
-        print("test, per frame:", record["test"])
-        for name in ("learned", "hybrid", "fusion"):  # with [strokes]' settings; the two nets the one just trained
-            spotter = engines(lambda n=name: CTX.engines("strokes", spotter=n))["spotter"]
-            spotter.net = net if name != "fusion" else None
-            videos, _ = predictions(spotter, set(sets["test"]))
-            print(f"\n# {type(spotter).__name__} on the held-out videos\n\n" + evaluate(videos))
-    out.parent.mkdir(parents=True, exist_ok=True)
-    save(net, out, 64, record)
-    out.with_suffix(".json").write_text(json.dumps(record, indent=1))
-    print("->", out)
+@command("experiments")
+def list_experiments(args):
+    from ricardovsky.worker.experiments import registry, summary
+
+    p = argparse.ArgumentParser(prog="experiments", description="List stroke runs or inspect one manifest.")
+    p.add_argument("run", nargs="?")
+    a = p.parse_args(args)
+    store = registry(DATA)
+    try:
+        if a.run:
+            print(json.dumps(store.read(a.run), indent=2))
+        else:
+            print("Default stroke model:", store.active_id())
+            print("\n".join(map(summary, store.records())) or "No stroke experiments yet.")
+    except (ValueError, OSError) as e:
+        p.error(str(e))
+
+
+@command("compare-experiments")
+def compare_experiments(args):
+    from ricardovsky.worker.experiments import compare, registry
+
+    p = argparse.ArgumentParser(prog="compare-experiments", description="Compare stroke runs in argument order.")
+    p.add_argument("runs", nargs="+")
+    a = p.parse_args(args)
+    if len(a.runs) < 2:
+        p.error("specify at least two run IDs")
+    store = registry(DATA)
+    try:
+        print(compare([store.read(name) for name in a.runs]))
+    except (ValueError, OSError) as e:
+        p.error(str(e))
+
+
+@command("promote-model")
+def promote_model(args):
+    switch_model(args, rollback=False)
+
+
+@command("rollback-model")
+def rollback_model(args):
+    switch_model(args, rollback=True)
+
+
+def switch_model(args, rollback):
+    from ricardovsky.worker.experiments import registry
+
+    p = argparse.ArgumentParser(prog="rollback-model" if rollback else "promote-model",
+                                description="Switch default stroke weights on disk. A loaded worker keeps its cached net.")
+    if not rollback:
+        p.add_argument("run")
+    a = p.parse_args(args)
+    store = registry(DATA)
+    try:
+        if rollback:
+            store.rollback()
+        else:
+            store.promote(a.run)
+    except (ValueError, OSError) as e:
+        p.error(str(e))
+    print(f"Updated {store.active}. Custom weights paths and already loaded models are unchanged.")
 
 
 def unit(checkout, python, config=None):

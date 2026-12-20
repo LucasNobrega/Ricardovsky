@@ -13,7 +13,7 @@
 | Player experience | Upload, camera check, playback, overlays, editable labels and multiple stroke sets | Users need to understand processing steps. The home page still foregrounds manual labelling. A short path to replay and a session summary are missing. |
 | Vision | Court fitting, both pose tracks, appearance grouping, ball and racket tracking, 2D motion | Person selection across changeovers is incomplete. Occlusion, interpolation and camera movement can distort derived measurements. |
 | Evidence | Rules, fusion, temporal and hybrid baselines with per-video comparisons | Broadcast results cover few players. Mixed annotations and repeated use of test sets can bias comparisons. |
-| Operations | Local web app, persistent jobs, cancellation, recovery, migrations and CI | Holdout training can overwrite inference weights. Hardware cost, browser workflows and multi-user access need testing. |
+| Operations | Local web app, persistent jobs, cancellation, recovery, migrations and CI | [Isolated stroke runs and explicit promotion](tld/0036-experiment-management.md) have synthetic coverage. A real-data rehearsal is pending. Hardware cost, browser workflows and multi-user access need testing. |
 | Presentation | Source, design records and a worked model comparison | A visitor still needs a cleared, playable example to judge results without a GPU. |
 
 ## Delivery plan
@@ -22,7 +22,7 @@ Proposed eight-week cycle, 4 January–28 February 2027. Assume one part-time de
 
 | Week | Lead responsibility | Deliverable and acceptance check |
 |---|---|---|
-| 1 · 4–10 Jan | Engineering | **Protect experiments.** Give runs unique output directories and manifests with code, input hashes, split, configuration, seed, hardware and metrics. A holdout run must leave the active checkpoint checksum unchanged. Test explicit promotion and rollback. |
+| 1 · 4–10 Jan | Engineering | **Protect experiments.** [Implementation and synthetic checks](tld/0036-experiment-management.md) are in place. Rehearse on a disposable copy of real inputs. Verify the active checksum survives a holdout run and a promote/rollback cycle. |
 | 2 · 11–17 Jan | Data science | **Freeze the evaluation protocol.** Inventory labels, group related clips, mark coverage and test partial and mixed annotations. Publish split counts and verify zero source, session or player overlap across partitions. |
 | 3 · 18–24 Jan | Product | **Show one rally.** Record a short walkthrough on cleared footage with original frames, overlays, one missed detection and its correction. Test a precomputed read-only replay without a GPU, write access or a live worker. |
 | 4 · 25–31 Jan | Vision | **Baseline on phones.** Target five players with two sessions each for the first diagnostic sample. Compare fusion and hybrid on the same covered intervals. Publish failures, support counts, timing, memory and cost per video minute. Keep final test players sealed. |

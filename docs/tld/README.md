@@ -37,4 +37,4 @@
 | [0033](0033-hybrid-stroke-spotter.md) | Hybrid stroke spotter: fusion's when, the net's what | Implemented (step 1; step 2 tried, not kept) | [#70](https://github.com/LucasNobrega/Ricardovsky/pull/70) |
 | [0034](0034-pose-stride.md) | Pose on every k-th frame of a fast video | Implemented | #80 |
 | [0035](0035-one-person-across-changeovers.md) | One person across changeovers (phase 7, part 2) | Implemented (match test pending) | [#81](https://github.com/LucasNobrega/Ricardovsky/pull/81) |
-| [0036](0036-experiment-management.md) | Stroke experiments and model promotion | Proposed | — |
+| [0036](0036-experiment-management.md) | Stroke experiments and model promotion | Implemented (synthetic tests) | — |

@@ -121,7 +121,7 @@ def predict(net, x):
 
 @dataclass(frozen=True)
 class LearnedParams(FusionParams):
-    weights: str = ""  # the net's file; empty: strokes-tcn.pt in the data folder's models/, where make train-strokes writes it
+    weights: str = ""  # the net's file; empty: strokes-tcn.pt in the data folder's models/, where make promote-model installs it
     threshold: float = 0.5  # a frame is part of a stroke when P(none) is below this
     min_run_s: float = 0.3  # a shorter run is noise, not a stroke
 

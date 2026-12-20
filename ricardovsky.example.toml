@@ -102,7 +102,7 @@ max_gap_s = 0.3
 
 [strokes]
 spotter = "fusion"                       # registered: fusion (the rules plus the ball and racket, TLD-0016), rules (stage 1, TLD-0010),
-                                         # learned (a net on the pose, TLD-0031), hybrid (fusion's strokes, the net's types, TLD-0033; needs make train-strokes)
+                                         # learned (a net on the pose, TLD-0031), hybrid (fusion's strokes, the net's types, TLD-0033; train-strokes then promote-model)
 min_speed = 8.0                          # contact: peak wrist speed, torso lengths per second
 overhead = 0.5                           # serve: racket wrist this far above the shoulders at contact
 toss = 0.5                               # serve: the other wrist this far above the shoulders earlier

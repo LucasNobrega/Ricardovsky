@@ -12,9 +12,11 @@ How the project's models are chosen, fed, trained, judged and shipped. The appli
 | Court | none: line fitting (OpenCV) | — | — | keypoint error on sampled frames |
 | Strokes | rules (`rules`), rules + ball + racket (`fusion`, TLD-0016), a temporal CNN on the pose (`learned`, TLD-0031), fusion's strokes typed by that CNN (`hybrid`, TLD-0033) | `data/models/strokes-tcn.pt` + `.json` (`learned`) | yes: `make train-strokes`, on the live labels | `make eval-strokes` against the owner's labels, held-out videos for `learned` |
 
-The next models to train are the racket again, on our own footage ([TLD-0027](tld/0027-own-racket-dataset.md)), a court keypoint model (#22) and a stroke classifier once there are enough labels (TLD-0010's gate). All of them follow the same loop.
+## Stroke experiments
 
-## The loop
+[Stroke training](guide.md#stroke-experiments) creates independent candidates, including when training on all videos. Inspect and compare saved runs before explicitly promoting a checkpoint. The worker uses the promoted default for learned or hybrid spotting unless a custom path overrides it. See [TLD-0036](tld/0036-experiment-management.md) for provenance and rollback.
+
+## Racket training loop
 
 ```mermaid
 flowchart LR
@@ -56,7 +58,8 @@ Outputs that a step writes (the pose file, the objects file, a stroke set) recor
 | labels | the `labels` table in `data/ricardovsky.db` | never |
 | exported datasets, public datasets | `data/datasets/` | never |
 | weights and their `.json` | `data/models/` | never |
-| training runs (curves, checkpoints) | `data/models/<name>-runs/` | never |
+| stroke runs (manifest, checkpoint, optional event report) | `data/experiments/strokes/<run-id>/` | never |
+| racket training runs (curves, checkpoints) | `data/models/<name>-runs/` | never |
 | code, TLDs, this file | the repo | yes |
 
 The repo is public and the data isn't. PRs carry numbers and text, never frames.

@@ -77,7 +77,9 @@ class VideoRepo(Repo):
         self.con.execute(f"UPDATE videos SET {', '.join(f'{k} = ?' for k in cols)} WHERE id = ?", (*cols.values(), vid))
 
     def cameras(self):
-        """{filename: camera or None}; the DB must be at schema 9."""
+        """{filename: camera or None}, empty before schema 9. Use the caller's read-only session."""
+        if self.con.execute("PRAGMA user_version").fetchone()[0] < 9:
+            return {}
         return dict(self.con.execute("SELECT filename, camera FROM videos").fetchall())
 
     def by_filename(self, filename):
