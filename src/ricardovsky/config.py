@@ -13,7 +13,7 @@ DEFAULTS = {
     "server": {"port": 8000},  # the host port; the app is always bound to 127.0.0.1 (make reads it for compose)
     "paths": {"data": "data", "videos": ""},  # relative to the checkout; videos "" = the data dir (TLD-0020)
     "upload": {"max_mb": 1024, "extensions": [".mp4", ".webm", ".mov"]},
-    "ui": {"contact_show_s": 0.2, "playback_rates": [0.25, 0.5, 1],
+    "ui": {"contact_show_s": 0.2, "playback_rates": [0.25, 0.5, 1, 2, 4],
            "layers": {"overlay": True, "skeleton": True, "raw_points": False, "court": True, "ball": True, "racket": True}, "skeleton_scale": 1.0,
            "live_lag_s": 0.2},
     "pose": {},
