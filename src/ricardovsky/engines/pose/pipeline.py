@@ -1,4 +1,4 @@
-"""The pose run: track -> stitch (the near player, and the far one with the court) -> smooth -> contract. Video path
+"""The pose run: track -> stitch (the near player, and the far one with the court) -> smooth -> who is who -> contract. Video path
 in, contract v1 dict out; no DB, no data/ layout.
 Its callers are the worker's pose step and the one-shot CLI (python -m ricardovsky.worker pose)."""
 import os
@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 from ricardovsky.engines.pose.contract import NAMES, contract
+from ricardovsky.engines.pose.people import people
 
 
 class PosePipeline:
@@ -43,11 +44,13 @@ class PosePipeline:
             return out, [s * k for s in switches]
         raw, switches = player("near")
         sm = self.smoother.smooth(raw, fps, cuts=switches)
-        far = None
+        far, who = None, None
         if self.params.players == "both" and ground:
             far_raw, far_switches = player("far")
-            far = far_raw, self.smoother.smooth(far_raw, fps, cuts=far_switches), far_switches
-        return contract(video, fps, width, height, raw, sm, self.record(), switches, far), raw, sm, meta_frames
+            who = people(video, (raw, switches), (far_raw, far_switches), self.params.conf)  # TLD-0035
+            far = far_raw, self.smoother.smooth(far_raw, fps, cuts=far_switches), far_switches, who[1]
+        return (contract(video, fps, width, height, raw, sm, self.record(), switches, far, who and who[0]), raw, sm,
+                meta_frames)
 
     def stride(self, fps):
         """Pose on every k-th frame: a 60 fps video at max_fps 30 takes half the time; 1 below 1.5 x max_fps."""

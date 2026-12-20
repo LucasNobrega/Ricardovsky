@@ -169,7 +169,7 @@ Exit: court, pose and ball found on most frames of the owner's own videos, with 
 ### 7 · Both players 🔜 next
 Today the pose step follows the near player only, and deliberately ignores the far half ([TLD-0019](tld/0019-near-player-by-court.md)). Opponent metrics and match stats need both.
 - the far player's skeleton as a second track, picked by the same court-half rule, `[pose] players` to track one or both, the page's Players select to show near, far or both ✅ [TLD-0022](tld/0022-both-players.md);
-- one identity per person for the whole video, across changeovers (#43), from appearance (clothes colour) and the court half;
+- one identity per person for the whole video, across changeovers (#43), from appearance (clothes colour) and the court half ✅ [TLD-0035](tld/0035-one-person-across-changeovers.md) step 1 (tested on a simulated changeover; a match video still to come);
 - the player names the two people once ("me", "opponent") and the stats use those names.
 
 Exit: both players tracked on the owner's match video, with identity kept across every changeover.

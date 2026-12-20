@@ -30,6 +30,7 @@ jobs:
           pip install --no-deps -e .
       - run: ruff check .
       - run: python -m tests.test_pose
+      - run: python -m tests.test_people
       - run: python -m tests.test_worker
       - run: python -m tests.test_strokes
       - run: python -m tests.test_court
