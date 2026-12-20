@@ -8,3 +8,14 @@ export function reviewList(strokes, requestedType, chronological = false) {
   rows.sort(chronological ? (a, b) => a.start_s - b.start_s || a.id - b.id : (a, b) => b.id - a.id);
   return { counts, selected, rows };
 }
+
+// A timeline selection can be outside the filter. Next then starts at the first visible row.
+export function reviewPosition(rows, selectedId) {
+  const index = rows.findIndex(s => s.id === selectedId);
+  return {
+    previous: rows[index - 1],
+    next: rows[index + 1],
+    position: index + 1,
+    total: rows.length,
+  };
+}

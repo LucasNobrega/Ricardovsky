@@ -169,6 +169,8 @@ kbd { font-family: ui-monospace, monospace; font-size: 0.85em; padding: 0 0.3rem
 .jump { font-variant-numeric: tabular-nums; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); }
 .actions button { white-space: nowrap; } /* a button too wide for the row goes to the next line, whole */
+#stroke-nav { align-items: center; justify-content: space-between; font-variant-numeric: tabular-nums; }
+#stroke-nav button { padding-inline: 0.5rem; }
 .stroke-list { list-style: none; margin: 0; padding: 0.35rem; display: grid; align-content: start; gap: 0.35rem; height: 16rem; }
 .stroke-list li { display: flex; gap: 0.35rem; font-size: 0.9rem; }
 .stroke-list li button { padding-inline: 0.5rem; } /* one line per stroke in the side column */
