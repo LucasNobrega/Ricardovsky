@@ -1,6 +1,6 @@
 # TLD-0031: Learned stroke spotter
 
-**Status:** Implemented (`fusion` stays the default: `learned` loses at 210 strokes) · **Date:** 2026-12-20 · **PR:** —
+**Status:** Implemented (`fusion` stays the default: `learned` loses at 210 strokes) · **Date:** 2026-12-20 · **PR:** [#67](https://github.com/LucasNobrega/Ricardovsky/pull/67)
 
 ## Goal
 Roadmap phase 10 (strokes v2, "learning from corrections"). A small neural network that reads the near player's pose over time and says, for every frame, whether a stroke is happening and which one. It replaces the hand-made rules for *which stroke and when*, and keeps the ball's turn ([TLD-0016](0016-strokes-v2-fusion.md)) for the exact contact.
