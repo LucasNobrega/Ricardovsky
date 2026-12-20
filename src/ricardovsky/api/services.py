@@ -83,7 +83,7 @@ class VideoService(Service):
                 raise Invalid("hand belongs to the player: set a player first")
             if "hand" in f and pid is not None:
                 s.videos.set_hand(pid, f["hand"])
-            s.videos.update(vid, {k: f[k] for k in ("played_on", "tournament") if k in f} | {"player_id": pid})
+            s.videos.update(vid, {k: f[k] for k in ("played_on", "tournament", "camera") if k in f} | {"player_id": pid})
             return self.view(s.videos.get(vid))
 
     def set_picks(self, vid, picks):

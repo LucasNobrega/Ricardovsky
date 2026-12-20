@@ -275,6 +275,14 @@
           <p id="m-date-hint" class="hint">Day/month/year, e.g. 17/03/2013.</p>
           <label for="m-tournament">Tournament</label>
           <input id="m-tournament" autocomplete="off">
+          <label for="m-camera">Camera</label>
+          <select id="m-camera" aria-describedby="m-camera-hint">
+            <option value="">Not set</option>
+            <option value="behind">Behind the baseline, high (broadcast)</option>
+            <option value="court">Court level, behind or in front</option>
+            <option value="side">From the side</option>
+          </select>
+          <p id="m-camera-hint" class="hint">Lets the stroke model be tested on a view it never trained on.</p>
           <button type="submit">Save details</button>
           <p id="meta-msg" class="hint" role="status" aria-live="polite"></p>
         </form>

@@ -6,7 +6,8 @@ from pathlib import Path
 from ricardovsky.domain.errors import Invalid
 
 STEPS = ("schema.sql", "schema-2-jobs.sql", "schema-3-stroke-types.sql", "schema-4-stroke-sets.sql", "schema-5-court.sql",
-         "schema-6-objects.sql", "schema-7-picks.sql", "schema-8-labels.sql")
+         "schema-6-objects.sql", "schema-7-picks.sql", "schema-8-labels.sql",
+         "schema-9-camera.sql")
 MIGRATIONS = [(Path(__file__).parent / "migrations" / f).read_text() for f in STEPS]  # index i -> user_version i+1
 
 

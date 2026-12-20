@@ -141,6 +141,7 @@ export class MetadataForm {
     $("m-date").value = dmy(v.played_on);
     $("m-date").removeAttribute("aria-invalid");
     $("m-tournament").value = v.tournament || "";
+    $("m-camera").value = v.camera || "";
     say($("meta-msg"), "");
   }
 
@@ -158,6 +159,7 @@ export class MetadataForm {
       hand: player ? $("m-hand").value || null : null, // hand belongs to the player
       played_on,
       tournament: $("m-tournament").value.trim() || null,
+      camera: $("m-camera").value || null,
     };
     try {
       await this.api.patch(`/api/videos/${this.video.id}`, body);

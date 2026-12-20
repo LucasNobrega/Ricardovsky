@@ -1,4 +1,6 @@
 """/api/videos*: the library, metadata, the file, its pose and objects files, upload (TLD-0002, 0006, 0007, 0011)."""
+from typing import Literal
+
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -26,6 +28,7 @@ class VideoPatch(BaseModel):
     hand: str | None = None
     played_on: str | None = None
     tournament: str | None = None
+    camera: Literal["behind", "court", "side"] | None = None
 
 
 @router.get("/api/videos")

@@ -125,6 +125,8 @@ def train_strokes(args):
     --test VIDEO holds a video out and scores it per frame, and as strokes: learned, hybrid (TLD-0033) and fusion."""
     p = argparse.ArgumentParser(prog="python -m ricardovsky.worker train-strokes", description=train_strokes.__doc__)
     p.add_argument("--test", action="append", default=[], metavar="VIDEO", help="a video filename to hold out (repeat it)")
+    p.add_argument("--test-camera", choices=["behind", "court", "side"],
+                   help="hold out every video with this camera (Details): a view the model never trained on")
     p.add_argument("--steps", type=int, default=3000)
     p.add_argument("-o", "--out", help="the weights (default: data/models/strokes-tcn.pt)")
     a = p.parse_args(args)
@@ -136,18 +138,24 @@ def train_strokes(args):
 
     with CTX.db.session(read_only=True) as s:
         labelled = s.strokes.labelled()
+        cams = s.videos.cameras() if CTX.db.version() >= 9 else {}  # the camera column comes with schema 9 (make deploy)
+    if a.test_camera and not cams:
+        sys.exit("--test-camera: the DB has no camera column yet: start the app once (make deploy)")
+    test = set(a.test) | {f for f, c in cams.items() if a.test_camera and c == a.test_camera}
     sets = {"train": {}, "test": {}}
     for v in labelled:
         path = DATA.pose_path(v["filename"])
         ex = path.is_file() and example(json.loads(path.read_text()), v["hand"] or "right", v["labels"])
         if ex:
-            sets["test" if v["filename"] in a.test else "train"][v["filename"]] = (ex, len(v["labels"]))
+            sets["test" if v["filename"] in test else "train"][v["filename"]] = (ex, len(v["labels"]))
     for split, vs in sets.items():
-        print(f"{split}: " + (", ".join(f"{name} ({n} strokes)" for name, (_, n) in vs.items()) or "none"))
+        print(f"{split}: " + (", ".join(f"{name} ({n} strokes, camera {cams.get(name) or '?'})" for name, (_, n) in vs.items())
+                              or "none"))
     if not sets["train"]:
         sys.exit("no labelled video with a pose file to train on")
     net = train([ex for ex, _ in sets["train"].values()], steps=a.steps, log=lambda m: print(m, flush=True))
-    record = {"videos": {k: sorted(v) for k, v in sets.items()}, "steps": a.steps,
+    record = {"videos": {k: sorted(v) for k, v in sets.items()}, "cameras": {f: cams.get(f) for vs in sets.values() for f in vs},
+              "steps": a.steps,
               "commit": subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True).stdout.strip() or None,
               "train": frame_scores(net, [ex for ex, _ in sets["train"].values()])}
     print("train, per frame:", record["train"])
