@@ -25,13 +25,64 @@ def now():
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-class Experiments:
+class ExperimentReader:
+    """Manifest-only view shared with the API. No checkpoint reads or release operations."""
+
+    def __init__(self, data, family, filename):
+        self.root = data.root / "experiments" / family
+        self.active = data.models / filename
+
+    @property
+    def pending(self):
+        return self.active.with_suffix(".pending.json")
+
+    def read(self, run_id):
+        if not re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{8}", run_id):
+            raise ValueError(f"invalid run ID: {run_id}")
+        folder = self.root / run_id
+        manifest = folder / "manifest.json"
+        if folder.is_symlink() or manifest.is_symlink():
+            raise ValueError("expected a local run directory and manifest")
+        record = json.loads(manifest.read_text())
+        if not isinstance(record, dict) or record.get("schema") != 1 or record.get("run_id") != run_id:
+            raise ValueError(f"invalid experiment: {run_id}")
+        return record
+
+    def records(self):
+        for path in sorted(self.root.glob("*/manifest.json"), reverse=True):
+            try:
+                yield self.read(path.parent.name)
+            except (OSError, ValueError):
+                yield {"run_id": path.parent.name, "status": "unreadable"}
+
+    def legacy_report(self, record):
+        """Only for an already validated run. Legacy reports can be large, so bound the dashboard read."""
+        path = self.root / record["run_id"] / "report.md"
+        try:
+            if path.is_symlink() or not path.is_file():
+                return ""
+            with path.open() as source:
+                return source.read(128 * 1024)
+        except (OSError, UnicodeError):
+            return ""
+
+    def active_id(self):
+        if self.pending.exists():
+            return "release pending recovery"
+        if not self.active.is_file():
+            return "none"
+        try:
+            return json.loads(self.active.with_suffix(".json").read_text()).get("run_id") or "legacy"
+        except (OSError, ValueError, AttributeError):
+            return "legacy"
+
+
+class Experiments(ExperimentReader):
     """One directory per run. Only a completed manifest makes a checkpoint eligible for promotion."""
 
     def __init__(self, data, family, filename, validate):
+        super().__init__(data, family, filename)
         self.validate = validate
-        self.root = data.root / "experiments" / family
-        self.active = data.models / filename
 
     @contextmanager
     def run(self, record):
@@ -55,35 +106,6 @@ class Experiments:
         finally:
             record["finished"] = now()
             DataDir.write_atomic(manifest, json.dumps(record, indent=2))
-
-    def read(self, run_id):
-        if not re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{8}", run_id):
-            raise ValueError(f"invalid run ID: {run_id}")
-        folder = self.root / run_id
-        manifest = folder / "manifest.json"
-        if folder.is_symlink() or manifest.is_symlink():
-            raise ValueError("expected a local run directory and manifest")
-        record = json.loads(manifest.read_text())
-        if not isinstance(record, dict) or record.get("schema") != 1 or record.get("run_id") != run_id:
-            raise ValueError(f"invalid experiment: {run_id}")
-        return record
-
-    def records(self):
-        for path in sorted(self.root.glob("*/manifest.json"), reverse=True):
-            try:
-                yield self.read(path.parent.name)
-            except (OSError, ValueError):
-                yield {"run_id": path.parent.name, "status": "unreadable"}
-
-    def active_id(self):
-        if self.pending.exists():
-            return "release pending recovery"
-        if not self.active.is_file():
-            return "none"
-        try:
-            return json.loads(self.active.with_suffix(".json").read_text()).get("run_id") or "legacy"
-        except (OSError, ValueError, AttributeError):
-            return "legacy"
 
     def check_export(self, path):
         if path.suffix != ".pt":
@@ -144,10 +166,6 @@ class Experiments:
     @property
     def previous(self):
         return self.active.with_suffix(".previous.json")
-
-    @property
-    def pending(self):
-        return self.active.with_suffix(".pending.json")
 
     def _recover(self):
         """The atomic checkpoint rename is the commit point. Repair a crash on either side of it."""

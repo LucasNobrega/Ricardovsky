@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Analytics · Ricardovsky</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/analytics.css">
+</head>
+<body>
+  <header class="top">
+    <nav class="nav" aria-label="Main">
+      <span class="brand">Ricardovsky</span>
+      <a href="/">Home</a>
+      <a href="/label">Strokes</a>
+      <a href="/training">Racket</a>
+      <a href="/analytics" aria-current="page">Analytics</a>
+    </nav>
+    <p class="status" role="status" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="status-text">Checking server…</span>
+    </p>
+  </header>
+
+  <main class="analytics">
+    <div class="row">
+      <h1>Analytics</h1>
+      <div class="row">
+        <span id="updated" class="muted"></span>
+        <button id="refresh" type="button">Refresh</button>
+      </div>
+    </div>
+    <p id="notice" role="status">Loading analytics…</p>
+    <div id="dashboard" hidden>
+      <div class="row tools">
+        <nav aria-label="Analytics views" class="switch">
+          <a href="#dataset" id="show-data" aria-current="page">Dataset</a>
+          <a href="#experiments" id="show-runs">Experiments</a>
+        </nav>
+        <div class="row" id="filters">
+          <label id="split-control">Split
+            <select id="partition">
+              <option value="">Train + validation</option>
+              <option value="train">Training</option>
+              <option value="validation">Validation</option>
+            </select>
+          </label>
+          <label>Camera
+            <select id="camera">
+              <option value="">All views</option>
+              <option value="behind">High baseline</option>
+              <option value="court">Court level</option>
+              <option value="side">Side</option>
+              <option value="missing">Unspecified</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <section id="data-view" aria-label="Dataset">
+        <p id="scope" class="muted"></p>
+        <div class="panel empty" id="no-data" hidden>
+          <h2>No recordings yet</h2>
+          <p>Upload a tennis video and label a stroke to start exploring the dataset.</p>
+          <a href="/">Open video library →</a>
+        </div>
+        <div id="metrics">
+          <div class="stats" id="totals"></div>
+          <div class="columns">
+            <section class="panel">
+              <div class="row"><h2>Stroke distribution</h2><span class="muted">Count · share</span></div>
+              <div id="classes" class="bars"></div>
+              <p id="balance" class="hint"></p>
+            </section>
+            <section class="panel">
+              <h2>Contact annotation</h2>
+              <div class="ring-wrap">
+                <div class="ring" id="ring"><div><strong id="timed-pct"></strong>Timed</div></div>
+                <div id="mix"></div>
+              </div>
+              <p class="hint">Only timed contacts support frame-level timing checks. Live intervals still count for detection.</p>
+            </section>
+          </div>
+          <div class="columns">
+            <section class="panel">
+              <h2>Recording diversity</h2>
+              <div class="bars" id="views"></div>
+              <p id="diversity" class="hint"></p>
+            </section>
+            <section class="panel focus">
+              <h2>What to label next</h2>
+              <p class="hint" id="pool-note"></p>
+              <ul id="priorities"></ul>
+            </section>
+          </div>
+          <section class="panel">
+            <div class="row">
+              <h2>Recording review</h2>
+              <label>Show
+                <select id="issue">
+                  <option value="all">All recordings</option>
+                  <option value="unlabelled">No stroke labels</option>
+                  <option value="unknown">Unknown strokes</option>
+                  <option value="metadata">Missing metadata</option>
+                  <option value="intervals">Live labels only</option>
+                </select>
+              </label>
+            </div>
+            <div class="scroll">
+              <table class="review-table" aria-label="Recording review">
+                <thead><tr><th>Recording</th><th>Camera</th><th>FPS</th><th>Labels</th><th>Timed</th><th>Reviewed</th><th>Check</th></tr></thead>
+                <tbody id="recordings"></tbody>
+              </table>
+            </div>
+            <div class="row pager"><span id="page-info" class="muted"></span>
+              <div><button id="prev">Previous</button> <button id="next">Next</button></div>
+            </div>
+          </section>
+        </div>
+        <section class="panel" id="splits">
+          <h2>Dataset split</h2>
+          <div id="split-bars"></div>
+          <p class="hint" id="split-note"></p>
+        </section>
+      </section>
+      <section id="run-view" aria-label="Experiments" hidden>
+        <p id="run-note" class="muted"></p>
+        <div class="panel empty" id="no-runs" hidden>
+          <h2>No completed experiments in this view</h2>
+          <p>Saved stroke experiments appear here when training finishes. Refresh to read the latest results.</p>
+        </div>
+        <div id="comparison">
+          <section class="panel">
+            <div class="selectors">
+              <label>Experiment<select id="run"></select></label>
+              <label>Compare with<select id="baseline"></select></label>
+            </div>
+            <p class="hint" id="settings"></p>
+            <p id="comparison-note" role="status"></p>
+            <div class="scroll"><table aria-label="Frame accuracy and per-class F1" id="frame-scores"></table></div>
+            <p class="hint">Per-class F1 is scored frame by frame. A dash means the metric was unavailable.</p>
+          </section>
+          <section class="panel">
+            <h2>Stroke detection</h2>
+            <p class="hint">Events match within ±150 ms of a timed contact or inside a live interval. Joint F1 also requires the correct stroke type.</p>
+            <div class="scroll"><table aria-label="Stroke detection results" id="event-scores"></table></div>
+            <p class="hint" id="no-events"></p>
+          </section>
+          <section class="panel">
+            <div class="row"><h2>Confusion matrix</h2><label>Method <select id="method"></select></label></div>
+            <p class="hint" id="matrix-note"></p>
+            <div class="scroll"><table aria-label="Matched timed contacts by actual and predicted class" id="matrix"></table></div>
+          </section>
+        </div>
+        <details class="panel"><summary>Run history</summary><div class="scroll"><table aria-label="Run history" id="history"></table></div></details>
+      </section>
+    </div>
+  </main>
+  <footer class="foot"><span id="version"></span></footer>
+  <script type="module" src="/static/js/analytics.js"></script>
+</body>
+</html>

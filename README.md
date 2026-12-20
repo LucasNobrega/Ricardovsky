@@ -8,7 +8,7 @@ Ricardovsky is a local tennis video analysis app. Start with a recording from
 behind the baseline. Follow the player, ball and racket through a swing, then
 step through the original frames to check what the software detected.
 
-[Local setup](docs/guide.md#setup) · [Architecture](docs/architecture.md) · [Model experiments](docs/mlops.md) · [Roadmap](docs/roadmap.md)
+[Local setup](docs/guide.md#setup) · [Architecture](docs/architecture.md) · [Analytics](docs/guide.md#analytics) · [Model experiments](docs/mlops.md) · [Roadmap](docs/roadmap.md)
 
 ## Review a forehand
 
@@ -24,6 +24,16 @@ step through the original frames to check what the software detected.
 A swing towards the net can look slow from behind. Racket speed is an estimate
 and depends on visible keypoints, perspective and scale. See the
 [motion model](docs/tld/0029-motion-model.md) for assumptions.
+
+## Explore the training data
+
+The [Analytics dashboard](docs/guide.md#analytics) shows which strokes are missing from the training set and where two experiments disagree. The final test footage stays out of the review list.
+
+| [Dataset overview](docs/screenshots/analytics-dataset.png) | [Experiment comparison](docs/screenshots/analytics-experiments.png) |
+|---|---|
+| ![Stroke distribution, contact timing and recording diversity](docs/screenshots/analytics-dataset.png) | ![Per-class F1, event scores and a contact confusion matrix](docs/screenshots/analytics-experiments.png) |
+
+*Dashboard previews use synthetic data. [View the mobile layout](docs/screenshots/analytics-mobile.png).*
 
 ## How the analysis works
 

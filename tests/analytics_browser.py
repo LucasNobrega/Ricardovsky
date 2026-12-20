@@ -1,0 +1,70 @@
+"""CI browser checks against the web container. Only synthetic recording and experiment data."""
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+URL = "http://localhost:8000/analytics"
+TYPES = ["serve", "forehand", "backhand", "forehand_slice", "backhand_slice", "unknown"]
+
+
+def sample():
+    videos = []
+    for i in range(12):
+        counts = {"serve": 6, "forehand": 14, "backhand": 8, "forehand_slice": 1, "backhand_slice": 2} if i < 10 else {}
+        videos.append({"id": i + 1, "filename": f"Practice · Court {i + 1}.mp4", "camera": ["behind", "side", "court"][i % 3],
+                       "player_id": (i % 4 + 1 if i < 9 else 5), "duration_s": 320, "hand": "left" if i % 4 == 0 else "right", "fps": 60,
+                       "split": "train" if i < 9 else "validation", "reviewed": 180, "counts": counts,
+                       "timed": 22 if counts else 0, "total": sum(counts.values()), "racket_frames": 16})
+    parts = {role: {"videos": n, "players": {"train": 4, "validation": 1, "test": 2}[role], "reviewed": 180 * n} for role, n in [("train", 9), ("validation", 3), ("test", 3)]}
+    scores = {"precision": 0.82, "recall": 0.78, "f1": 0.8, "joint_f1": 0.71, "matches": 54, "labels": 69, "predictions": 66,
+              "matrix": [[(i + 1) * 2 if i == j else int(j == 1) for j in range(6)] for i in range(6)]}
+    runs = [{"id": f"20261221T15000{i}Z-17aa7ec3", "status": "completed", "steps": 3000, "seed": 7, "cues": False,
+             "speed": 8, "accuracy": 0.81 + i / 100, "train": 0.92, "frames": 1200, "comparison": "x" if i < 2 else "y",
+             "scope": "validation", "events": {"hybrid": scores}, "f1": {t: 0.91 - j * 0.06 + (j % 3 - 1) * i / 100 for j, t in enumerate(TYPES)}} for i in range(3)]
+    return {"state": "frozen", "videos": videos, "partitions": parts, "library": 15, "classes": TYPES, "runs": runs, "limit": 50}
+
+
+def check(browser):
+    page = browser.new_page(viewport={"width": 1366, "height": 950})
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(URL)
+    expect(page.locator("#no-data")).to_be_visible()
+    payload = sample()
+    page.route("**/api/analytics", lambda route: route.fulfill(json=payload))
+    page.locator("#refresh").click()
+    expect(page.locator("#totals")).to_contain_text("310")
+    expect(page.locator("#priorities")).to_contain_text("9 forehand slice labels")
+    page.screenshot(path="analytics-preview/dataset.png", full_page=True)
+    page.screenshot(path="analytics-preview/overview.png")
+    page.locator("#next").click()
+    expect(page.locator("#recordings tr")).to_have_count(2)
+    page.select_option("#camera", "side")
+    expect(page.locator("#recordings tr")).to_have_count(4)
+    page.select_option("#partition", "train")
+    expect(page.locator("#recordings tr")).to_have_count(3)
+    page.set_viewport_size({"width": 375, "height": 800})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert page.locator(".review-table").evaluate("table => table.scrollWidth <= table.parentNode.clientWidth")
+    page.screenshot(path="analytics-preview/mobile.png", full_page=True)
+    page.locator("#show-runs").click()
+    page.select_option("#baseline", index=1)
+    expect(page.locator("#frame-scores")).to_contain_text("Difference")
+    expect(page.locator("#matrix tbody tr")).to_have_count(6)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.set_viewport_size({"width": 1366, "height": 950})
+    page.screenshot(path="analytics-preview/experiments.png", full_page=True)
+    page.select_option("#baseline", index=2)
+    expect(page.locator("#comparison-note")).to_contain_text("Differences are hidden")
+    payload["runs"][0]["events"] = {}
+    page.locator("#refresh").click()
+    expect(page.locator("#matrix-note")).to_contain_text("no saved confusion matrix")
+    assert not errors, errors
+
+
+if __name__ == "__main__":
+    Path("analytics-preview").mkdir(exist_ok=True)
+    with sync_playwright() as tools:
+        chrome = tools.chromium.launch(channel="chrome", headless=True)
+        check(chrome)
+        chrome.close()

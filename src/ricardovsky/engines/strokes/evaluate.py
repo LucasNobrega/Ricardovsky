@@ -60,6 +60,9 @@ class StrokeEvaluator:
         self.videos = [allocate(w) for video in videos for w in windows(video)]
         self.skipped = sum(len(v["spans"]) for v in self.videos)
         self.pairs = [(v, v["pred"][i], v["labels"][j]) for v in self.videos for i, j in match(v["pred"], v["labels"], 0.15)]
+        self.confusion = {a: dict.fromkeys(TYPES, 0) for a in TYPES}
+        for _, p, lab in self.pairs:
+            self.confusion[lab["type"]][p["type"]] += 1
         self.live_pairs = [(v, v["live"][i], v["spans"][j]) for v in self.videos for i, j in inside(v["live"], v["spans"])]
         self.predicted = sum(len(v["pred"]) + len(v["live"]) for v in self.videos)
         self.ignored = sum(len(v["pred"]) for v in videos) - self.predicted
@@ -69,7 +72,7 @@ class StrokeEvaluator:
         pairs = self.pairs + self.live_pairs
         correct = sum(p["type"] == lab["type"] for _, p, lab in pairs)
         precision, recall, f1 = prf(len(pairs), self.predicted, labels)
-        return {"labels": labels, "predictions": self.predicted, "outside": self.ignored,
+        return {"timed_confusion": self.confusion, "labels": labels, "predictions": self.predicted, "outside": self.ignored,
                 "matches": len(pairs), "correct_type": correct, "precision": precision, "recall": recall, "f1": f1,
                 "joint_f1": prf(correct, self.predicted, labels)[2]}
 
@@ -122,25 +125,23 @@ class StrokeEvaluator:
         return f"| {name} | {tol_name} | {p:.2f} | {r:.2f} | {f:.2f} | {mae} | {tp} |"
 
     def classification(self):
-        conf = {(a, b): 0 for a in TYPES for b in TYPES}  # (label, predicted)
-        for _, p, lab in self.pairs:
-            conf[lab["type"], p["type"]] += 1
+        conf = self.confusion
         lines = ["## Classification (contacts matched at ±0.15 s)", "", "| Class | P | R | F1 | Labels |", "|---|---|---|---|---|"]
         f1s = []
         for t in TYPES:
-            tp, n_pred, n_true = conf[t, t], sum(conf[a, t] for a in TYPES), sum(conf[t, b] for b in TYPES)
+            tp, n_pred, n_true = conf[t][t], sum(conf[a][t] for a in TYPES), sum(conf[t][b] for b in TYPES)
             p, r, f = prf(tp, n_pred, n_true)
             if n_true:
                 f1s.append(f)
             lines.append(f"| {t} | {p:.2f} | {r:.2f} | {f:.2f} | {n_true} |")
         macro = sum(f1s) / len(f1s) if f1s else 0.0
-        e2e = prf(sum(conf[t, t] for t in TYPES), sum(len(v["pred"]) for v in self.timed()),
+        e2e = prf(sum(conf[t][t] for t in TYPES), sum(len(v["pred"]) for v in self.timed()),
                   sum(len(v["labels"]) for v in self.timed()))[2]
         return [*lines, "", (f"Macro-F1 over the {len(f1s)} classes with labels: {macro:.2f}. "
                              f"End to end (right time and right class): F1 {e2e:.2f}."), "",
                 "Confusion matrix (rows: label, columns: predicted):", "",
                 "| | " + " | ".join(TYPES) + " |", "|---" * (len(TYPES) + 1) + "|",
-                *[f"| {a} | " + " | ".join(str(conf[a, b]) for b in TYPES) + " |" for a in TYPES], ""]
+                *[f"| {a} | " + " | ".join(str(conf[a][b]) for b in TYPES) + " |" for a in TYPES], ""]
 
     def spans(self):
         """Labels without a contact (live labelling, TLD-0030), on the videos that have them: a prediction counts when

@@ -35,6 +35,8 @@ At each weekly review, attach a demo, test result or benchmark to the relevant [
 
 ## Data science opportunities
 
+[Analytics](guide.md#analytics) now shows class balance, recording diversity, review gaps and comparable experiment results. Use it to prioritise new training footage. The next evidence milestone is a benchmark on independently recorded phone sessions.
+
 **First establish the ground truth.** Inventory videos, source matches, players, sessions, cameras, frame rates, handedness, class counts and fully labelled time ranges. Record permission for analysis, training and public display separately. Use pseudonymous IDs and keep raw footage private by default. Have a second reviewer label a sample independently. Report type agreement and median contact disagreement in frames and milliseconds before choosing a timing tolerance.
 
 | Question | Experiment | Decision it informs |
