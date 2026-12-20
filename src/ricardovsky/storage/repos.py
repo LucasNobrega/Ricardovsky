@@ -22,7 +22,7 @@ class Repo:
 class VideoRepo(Repo):
     """videos and players (TLD-0002)."""
 
-    SQL = """SELECT v.id, v.filename, p.name AS player, p.hand, v.played_on, v.tournament,
+    SQL = """SELECT v.id, v.filename, p.name AS player, p.hand, v.played_on, v.tournament, v.camera,
         v.fps, v.duration_s, v.width, v.height, v.picks,
         b.id AS best_set_id, (SELECT count(*) FROM strokes s WHERE s.set_id = b.id) AS stroke_count  -- the best set's (TLD-0012)
         FROM videos v LEFT JOIN players p ON p.id = v.player_id
@@ -70,11 +70,15 @@ class VideoRepo(Repo):
     def set_hand(self, pid, hand):
         self.con.execute("UPDATE players SET hand = ? WHERE id = ?", (hand, pid))
 
-    COLUMNS = ("played_on", "tournament", "player_id")
+    COLUMNS = ("played_on", "tournament", "camera", "player_id")
 
     def update(self, vid, cols):
         assert set(cols) <= set(self.COLUMNS), cols  # column names come from the fixed tuple
         self.con.execute(f"UPDATE videos SET {', '.join(f'{k} = ?' for k in cols)} WHERE id = ?", (*cols.values(), vid))
+
+    def cameras(self):
+        """{filename: camera or None}; the DB must be at schema 9."""
+        return dict(self.con.execute("SELECT filename, camera FROM videos").fetchall())
 
     def by_filename(self, filename):
         """(id, the player's hand or None) of the video with that file, for the worker."""

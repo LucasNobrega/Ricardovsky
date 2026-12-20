@@ -38,7 +38,7 @@ def test_api():
     with TestClient(app) as c:
         # empty data dir: schema created, latest version, no videos
         assert DATA.is_dir()
-        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.migrations) == 8
+        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.migrations) == 9
         assert c.get("/api/videos").json() == []
 
         # the two pages (TLD-0005)
@@ -67,6 +67,11 @@ def test_api():
         assert (r.json()["player"], r.json()["hand"], r.json()["played_on"]) == ("Test Player", "right", "2013-03-17")
         r = c.patch(f"/api/videos/{vid}", json={"tournament": "Test Open"})
         assert r.json()["tournament"] == "Test Open" and r.json()["player"] == "Test Player"  # partial update
+        r = c.patch(f"/api/videos/{vid}", json={"camera": "side"})  # the camera's view: set, kept, cleared
+        assert r.json()["camera"] == "side" and r.json()["tournament"] == "Test Open"
+        assert c.get("/api/videos").json()[0]["camera"] == "side"
+        assert c.patch(f"/api/videos/{vid}", json={"camera": None}).json()["camera"] is None
+        assert c.patch(f"/api/videos/{vid}", json={"camera": "top"}).status_code == 422  # the request's own check
         for bad in ({"played_on": "17/03/2013"}, {"hand": "both"}):
             r = c.patch(f"/api/videos/{vid}", json=bad)
             assert r.status_code == 422 and isinstance(r.json()["detail"], str), r.text
