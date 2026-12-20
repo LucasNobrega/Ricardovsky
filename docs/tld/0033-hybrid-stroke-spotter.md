@@ -66,6 +66,19 @@ Each net is trained on the other two labelled videos and scored on the held-out 
 - **Recommendation:** switch the default to `hybrid` once `make train-strokes` has run on all the labels. Without weights it falls back to fusion's types, so the switch is safe either way.
 - **The usual caveat:** 3 broadcast videos and 2 players. More labelled videos will tell whether 96% holds.
 
+### Speed training (#69, 2026-12-20)
+Half the training crops are played at a random speed, up to 8× slower or faster (`make train-strokes ARGS="--speed 1"` turns it off). The test holds out Indian Wells and the slow-motion serve compilation; training is on Ferrer, Serve 2022 and two Roddick slow-motion clips, so almost no slow motion.
+
+| Held out | Spotter | No speed training | Speed training |
+|---|---|---|---|
+| Indian Wells (normal speed) | learned: finds the stroke (F1) | 0.60 | **0.74** |
+| | hybrid, fusion | 0.91 | 0.91 |
+| Slow-motion serves (40 live labels) | learned: finds / right type | 0.55 / 31 of 39 | **0.57 / 35 of 40** |
+| | hybrid: right type | 33 of 37 | 31 of 37 |
+| | fusion: right type | 19 of 37 | 19 of 37 |
+
+It's kept on: it helps the net on both speeds and costs nothing at normal speed. The slow-motion gaps are 2–4 strokes of 40, so the larger runs with more slow-motion videos in training are the real test. On slow motion, fusion's timing still finds the serves (0.60) because a serve's arm is fast even slowed down, but it names only half of them; the net names nearly all.
+
 ## Acceptance criteria
 - [x] The held-out runs (Ferrer, Indian Wells): hybrid's stroke F1 equals fusion's, since the strokes are the same, and its right-type share is at least fusion's. The numbers are written here.
 - [x] A unit test: fusion's strokes with a fake net. The class is the net's; with no weights, it's fusion's.

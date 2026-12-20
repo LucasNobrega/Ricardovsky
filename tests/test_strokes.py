@@ -105,6 +105,10 @@ def test_evaluate():
     r = evaluate([{"name": "b.mp4", "fps": 25, "pred": pred,
                    "labels": [{"type": "serve", "start_s": 0.5, "contact_s": None, "end_s": 1.5}]}])
     assert "| b.mp4 | 0.50 | 1.00 | 0.67 | 1/1 | 1 |" in r, r
+    # a live-only video stays out of the contact table: its predictions are no false contacts of another video
+    r = evaluate([{"name": "a.mp4", "fps": 25, "labels": labels[:2], "pred": pred},
+                  {"name": "b.mp4", "fps": 25, "pred": pred, "labels": [{"type": "serve", "start_s": 0.5, "contact_s": None, "end_s": 1.5}]}])
+    assert "| **all** | ±0.15 s | 1.00 | 1.00 | 1.00 |" in r and "| b.mp4 | ±0.15 s" not in r, r
 
 
 def forehand_swing():
