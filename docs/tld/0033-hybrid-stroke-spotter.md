@@ -1,6 +1,6 @@
 # TLD-0033: Hybrid stroke spotter: fusion's when, the net's what
 
-**Status:** Approved · step 1 implemented, step 2 open · **Date:** 2026-12-20 · **PR:** —
+**Status:** Approved · step 1 implemented, step 2 open · **Date:** 2026-12-20 · **PR:** [#70](https://github.com/LucasNobrega/Ricardovsky/pull/70)
 
 ## Goal
 Use each spotter for what it is good at. Results of [TLD-0031](0031-learned-stroke-spotter.md), on a video neither was tuned or trained on:
