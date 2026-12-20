@@ -52,6 +52,8 @@ make train-racket ARGS="--weights racket-best.pt"  # score Kaggle's weights agai
 
 The worker runs the jobs queued from the Pipeline panel (body pose, court, ball, strokes). It runs in the host `.venv` (the app container has no torch and Docker here has no GPU) and shares `data/ricardovsky.db` with the app. `make deploy` starts the app, which migrates the DB, then installs and restarts the worker as the systemd user service `ricardovsky-worker`: it restarts after a crash, and `make down` stops it. A deploy restarts it, so a job running at that moment fails and needs a Retry. Where it runs is `[worker] host` in `ricardovsky.toml`; only `"local"` (this PC) for now ([TLD-0013](tld/0013-managed-worker.md)). A user service starts at login; to start it at boot like the app, run once `sudo loginctl enable-linger $USER`. Only one worker runs per `data/`, so stop the service (`systemctl --user stop ricardovsky-worker`) before `make worker` ([TLD-0007](tld/0007-video-pipeline-runs.md)).
 
+The **Pipeline** panel shows how long each completed step ran, excluding queue time. A speed of **2.00× real time** means the step processed a 10-second clip in 5 seconds. Speed uses the full clip duration even when a step samples frames.
+
 The JSON format and the near-player rule are described in [docs/architecture.md](architecture.md#pipeline). In the rendered video, blue is the player's left side, orange the right side, and the green dots are the raw detections before smoothing.
 
 ## Analytics

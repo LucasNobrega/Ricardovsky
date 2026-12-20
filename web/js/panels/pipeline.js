@@ -1,6 +1,7 @@
 // PipelinePanel (TLD-0007): Run, Cancel and progress for each step; the host worker runs the jobs, the page polls only
 // while one is active. A strokes run adds a stroke set (TLD-0012). onDone[step]() reloads what a finished job wrote.
 import { $, say } from "../common.js";
+import { timing } from "../pipeline-timing.js";
 
 const ACTIVE = ["queued", "running", "cancelling"];
 const STEPS = { pose: "Body pose", court: "Court", objects: "Ball and racket", strokes: "Strokes" }; // jobs.step -> name; the #<step>-state/-run/-cancel/-progress ids
@@ -77,7 +78,7 @@ export class PipelinePanel {
       queued: "queued",
       running: `${Math.round(100 * j.progress)} %`,
       cancelling: "cancelling…",
-      done: `✓ ${j.finished_at ? stamp(j.finished_at) : ""}${j.message ? ` · ${j.message}` : ""}`,
+      done: `✓ ${[j.finished_at && stamp(j.finished_at), timing(j, v.duration_s), j.message].filter(Boolean).join(" · ")}`,
       failed: `failed: ${j.message || "unknown error"}`,
       cancelled: "cancelled",
     }[j.status];

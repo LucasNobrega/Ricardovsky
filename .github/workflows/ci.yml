@@ -57,6 +57,7 @@ jobs:
       - run: python -m tests.test_motion
       - run: node tests/test_live.mjs
       - run: node tests/test_search.mjs
+      - run: node tests/test_pipeline.mjs
 
   web:
     runs-on: ubuntu-latest
