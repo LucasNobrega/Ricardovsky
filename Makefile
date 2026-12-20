@@ -52,6 +52,7 @@ test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 	node tests/test_live.mjs
 	node tests/test_search.mjs
 	node tests/test_pipeline.mjs
+	node tests/test_stroke_review.mjs
 	$(PY) -m tests.test_pose
 	$(PY) -m tests.test_people
 	$(PY) -m tests.test_worker
