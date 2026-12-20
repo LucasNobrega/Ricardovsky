@@ -146,12 +146,26 @@ class StrokeRepo(Repo):
         return [dict(r) for r in self.con.execute("""SELECT s.start_s, s.end_s, s.contact_s FROM strokes s
             JOIN stroke_sets t ON t.id = s.set_id WHERE t.video_id = ?""", (vid,))]
 
+    # A best automatic set never becomes training truth. Match labelled() even for empty manual sets.
+    MANUAL = """(SELECT id FROM stroke_sets s WHERE s.video_id = v.id AND s.source = 'manual'
+                 ORDER BY s.is_best DESC, s.id DESC LIMIT 1)"""
+
+    def inventory(self, names):
+        """Aggregate at the database boundary. Only the allowed recordings participate in the joins."""
+        allowed = json.dumps(list(names)) if names is not None else None
+        return self.con.execute(f"""
+            SELECT v.id, v.filename, v.duration_s, v.fps, v.camera, v.player_id, p.hand, t.type,
+                   count(t.id) AS n, count(t.contact_s) AS timed
+            FROM videos v LEFT JOIN players p ON p.id = v.player_id
+            LEFT JOIN strokes t ON t.set_id = {self.MANUAL}
+            WHERE ? IS NULL OR v.filename IN (SELECT value FROM json_each(?))
+            GROUP BY v.id, t.type ORDER BY v.filename""", (allowed, allowed))
+
     def labelled(self, names=None):
         """Each video with its truth, for scoring: the best set if it is manual, else the newest manual set; a video
         with explicit reviewed coverage can also be a negative example with zero labels (TLD-0037)."""
         out = []
-        for v in self.con.execute("""SELECT v.filename, v.fps, p.hand, (SELECT id FROM stroke_sets s WHERE s.video_id = v.id
-                AND s.source = 'manual' ORDER BY s.is_best DESC, s.id DESC LIMIT 1) AS truth
+        for v in self.con.execute(f"""SELECT v.filename, v.fps, p.hand, {self.MANUAL} AS truth
                 FROM videos v LEFT JOIN players p ON p.id = v.player_id ORDER BY v.filename""").fetchall():
             if names is not None and v["filename"] not in names:
                 continue

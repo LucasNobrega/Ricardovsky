@@ -46,6 +46,7 @@ status: ## container state + health
 test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 	$(APP_PY) -m ruff check .
 	$(APP_PY) -m tests.test_api
+	$(APP_PY) -m tests.test_analytics
 	$(APP_PY) -m tests.test_config
 	$(APP_PY) -m tests.test_motion
 	node tests/test_live.mjs

@@ -235,3 +235,12 @@ kbd { font-family: ui-monospace, monospace; font-size: 0.85em; padding: 0 0.3rem
 .counts th:first-child, .counts td:first-child { text-align: left; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .training-side .help dl { grid-template-columns: 8.5rem 1fr; font-size: 0.85rem; }
 .training-side .help dt { font-family: var(--font); }
+
+/* Keep the shared navigation reachable when the analysis tools wrap. */
+@media (max-width: 730px) {
+  .top, .nav { flex-wrap: wrap; gap: 0.65rem; }
+  .top { padding: 0.75rem 1rem; }
+  .brand { flex-basis: 100%; }
+  .nav { flex: 1 1 100%; }
+  .status { margin-left: 0; font-size: 0.8rem; }
+}

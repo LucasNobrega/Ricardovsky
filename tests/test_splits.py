@@ -34,6 +34,7 @@ class Coverage(unittest.TestCase):
         original = deepcopy(self.clip)
         score = StrokeEvaluator([self.clip])
         self.assertEqual(score.overall()["joint_f1"], 1)
+        self.assertEqual(score.overall()["timed_confusion"]["serve"]["serve"], 1)
         self.assertEqual(score.ignored, 1)
         self.assertEqual(len(score.pairs), 1)
         self.assertEqual(len(score.live_pairs), 1)

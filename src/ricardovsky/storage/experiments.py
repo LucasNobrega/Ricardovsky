@@ -25,36 +25,16 @@ def now():
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-class Experiments:
-    """One directory per run. Only a completed manifest makes a checkpoint eligible for promotion."""
+class ExperimentReader:
+    """Manifest-only view shared with the API. No checkpoint reads or release operations."""
 
-    def __init__(self, data, family, filename, validate):
-        self.validate = validate
+    def __init__(self, data, family, filename):
         self.root = data.root / "experiments" / family
         self.active = data.models / filename
 
-    @contextmanager
-    def run(self, record):
-        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-        folder = self.root / f"{stamp}-{secrets.token_hex(4)}"
-        folder.mkdir(parents=True)
-        record.update(schema=1, run_id=folder.name, started=now(), status="running")
-        manifest = folder / "manifest.json"
-        DataDir.write_atomic(manifest, json.dumps(record, indent=2))
-        try:
-            yield folder
-            pending = folder / (self.active.name + ".part")
-            checkpoint = pending.read_bytes()
-            if not checkpoint:
-                raise ValueError("empty checkpoint")
-            pending.replace(folder / self.active.name)
-            record.update(sha256=digest(checkpoint), status="completed")
-        except BaseException as exc:
-            record.update(status="failed", error=f"{type(exc).__name__}: {exc}")
-            raise
-        finally:
-            record["finished"] = now()
-            DataDir.write_atomic(manifest, json.dumps(record, indent=2))
+    @property
+    def pending(self):
+        return self.active.with_suffix(".pending.json")
 
     def read(self, run_id):
         if not re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{8}", run_id):
@@ -84,6 +64,37 @@ class Experiments:
             return json.loads(self.active.with_suffix(".json").read_text()).get("run_id") or "legacy"
         except (OSError, ValueError, AttributeError):
             return "legacy"
+
+
+class Experiments(ExperimentReader):
+    """One directory per run. Only a completed manifest makes a checkpoint eligible for promotion."""
+
+    def __init__(self, data, family, filename, validate):
+        super().__init__(data, family, filename)
+        self.validate = validate
+
+    @contextmanager
+    def run(self, record):
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        folder = self.root / f"{stamp}-{secrets.token_hex(4)}"
+        folder.mkdir(parents=True)
+        record.update(schema=1, run_id=folder.name, started=now(), status="running")
+        manifest = folder / "manifest.json"
+        DataDir.write_atomic(manifest, json.dumps(record, indent=2))
+        try:
+            yield folder
+            pending = folder / (self.active.name + ".part")
+            checkpoint = pending.read_bytes()
+            if not checkpoint:
+                raise ValueError("empty checkpoint")
+            pending.replace(folder / self.active.name)
+            record.update(sha256=digest(checkpoint), status="completed")
+        except BaseException as exc:
+            record.update(status="failed", error=f"{type(exc).__name__}: {exc}")
+            raise
+        finally:
+            record["finished"] = now()
+            DataDir.write_atomic(manifest, json.dumps(record, indent=2))
 
     def check_export(self, path):
         if path.suffix != ".pt":
@@ -144,10 +155,6 @@ class Experiments:
     @property
     def previous(self):
         return self.active.with_suffix(".previous.json")
-
-    @property
-    def pending(self):
-        return self.active.with_suffix(".pending.json")
 
     def _recover(self):
         """The atomic checkpoint rename is the commit point. Repair a crash on either side of it."""
