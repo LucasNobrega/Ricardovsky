@@ -18,6 +18,8 @@ from ricardovsky.engines.strokes.learned import (
 PAD_S = 2.0  # a video is trained from its first label's start to its last label's end, this much either side: outside
 # the stretch the owner labelled, a stroke may simply not be labelled yet, and must not be taught as none
 CROP = 256  # frames per training crop (~10 s at 25 fps)
+SPEED = 8.0  # each crop played up to this many times slower or faster (#69): a slow-motion stroke is the same stroke
+SPEED_P = 0.5  # the share of crops played at another speed; the rest as filmed
 
 
 def example(pose, hand, labels):
@@ -31,6 +33,20 @@ def example(pose, hand, labels):
     return (x[a:e], y[a:e]) if e - a > 2 * len(DILATIONS) else None
 
 
+def stretch(x, y, k):
+    """The crop as if played k times slower (k < 1: faster): the joints' positions and seen flags between frames, the
+    motion taken again from them (it shrinks k times), the targets from the nearest frame."""
+    n, m = len(x), max(round(len(x) * k), 2)
+    t = np.linspace(0, n - 1, m)
+    i0 = np.floor(t).astype(int)
+    i1, w = np.minimum(i0 + 1, n - 1), (t - i0)[:, None, None]
+    f = x.reshape(n, 17, 5)
+    seen = f[i0, :, 2] * f[i1, :, 2]  # seen on both sides, else unseen
+    pos = (f[i0, :, :2] * (1 - w) + f[i1, :, :2] * w) * seen[..., None]
+    d = np.diff(pos, axis=0, prepend=pos[:1]) * (seen * np.roll(seen, 1, axis=0))[..., None]
+    return np.concatenate([pos, seen[..., None], d], 2).reshape(m, -1).astype(np.float32), y[np.round(t).astype(int)]
+
+
 def class_weights(ys):
     """Inverse frequency, so the rare slices count (none is most frames); 0 for a class never seen."""
     counts = np.bincount(np.concatenate([y[y >= 0] for y in ys]), minlength=len(CLASSES)).astype(float)
@@ -38,9 +54,10 @@ def class_weights(ys):
     return np.minimum(w, 50.0).astype(np.float32)  # capped: a class seen a handful of times would swamp the loss
 
 
-def train(examples, steps=3000, width=64, batch=16, lr=2e-3, seed=0, log=None):
-    """The net trained on [(features, targets)]: Adam over random crops, the loss weighted per class and blind to the
-    ignored edges. Returns the net."""
+def train(examples, steps=3000, width=64, batch=16, lr=2e-3, seed=0, log=None, speed=SPEED):
+    """The net trained on [(features, targets)]: Adam over random crops, each played at a random speed between 1/speed
+    and speed times (log-uniform; SPEED_P of them, speed 1: off), the loss weighted per class and blind to the ignored
+    edges. Returns the net."""
     import torch
 
     torch.manual_seed(seed)
@@ -54,8 +71,11 @@ def train(examples, steps=3000, width=64, batch=16, lr=2e-3, seed=0, log=None):
         xs, ys = [], []
         for i in rng.choices(range(len(examples)), weights=sizes, k=batch):  # longer videos give more crops
             x, y = examples[i]
-            a = rng.randrange(max(len(x) - CROP, 0) + 1)
-            xc, yc = x[a:a + CROP], y[a:a + CROP]
+            k = speed ** rng.uniform(-1, 1) if speed > 1 and rng.random() < SPEED_P else 1.0
+            span = round(CROP / k)  # the source frames that make CROP frames at that speed
+            a = rng.randrange(max(len(x) - span, 0) + 1)
+            xc, yc = stretch(x[a:a + span], y[a:a + span], k) if k != 1 else (x[a:a + span], y[a:a + span])
+            xc, yc = xc[:CROP], yc[:CROP]
             pad = CROP - len(xc)
             xs.append(np.pad(xc, ((0, pad), (0, 0))))
             ys.append(np.pad(yc, (0, pad), constant_values=-100))

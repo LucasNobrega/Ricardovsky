@@ -10,7 +10,7 @@ from ricardovsky.engines.strokes.learned import (
     features,
     targets,
 )
-from ricardovsky.engines.strokes.train import example, frame_scores, train
+from ricardovsky.engines.strokes.train import example, frame_scores, stretch, train
 
 FPS, SWING_S = 30, 0.6
 REST = {0: (0, -1.4), 1: (-0.1, -1.45), 2: (0.1, -1.45), 3: (-0.2, -1.4), 4: (0.2, -1.4), 5: (-0.4, -1), 6: (0.4, -1),
@@ -75,6 +75,27 @@ def test_spotter():
         assert lab["start_s"] <= s["contact_s"] <= lab["end_s"], (s, lab)
 
 
+def test_stretch():
+    """A swing played 4 times slower: the same positions, a quarter of the motion, four times the frames."""
+    rng = np.random.default_rng(3)
+    pose, labels = sequence([(1.0, "forehand")], rng)
+    x = features(pose, "right")
+    y = targets(labels, len(x))
+    same, _ = stretch(x, y, 1.0)
+    assert np.allclose(same, x, atol=1e-5)
+    slow, ys = stretch(x, y, 4.0)
+    assert len(slow) == 4 * len(x) and (ys == 2).sum() >= 4 * (y == 2).sum() - 4
+    f, g = x.reshape(len(x), 17, 5), slow.reshape(len(slow), 17, 5)
+    t = np.arange(1, len(x) - 1) * (len(slow) - 1) / (len(x) - 1)  # where each source frame lands
+    # to the nearest output frame: off by up to 1/8 of a source frame, and the wrist moves up to 1.3 torso lengths in one
+    assert np.allclose(g[np.round(t).astype(int), :, :2], f[1:-1, :, :2], atol=0.1)
+    moving = np.abs(f[1:, :, 3:]).sum() / (len(x) - 1), np.abs(g[1:, :, 3:]).sum() / (len(slow) - 1)
+    assert abs(moving[1] / moving[0] - 0.25) < 0.05, moving  # motion per frame: a quarter
+    # a hole stays a hole: an unseen joint is 0, 0, unseen
+    x[10:12, :5] = 0
+    assert (stretch(x, y, 4.0)[0][40:44, :5] == 0).all()
+
+
 def test_hybrid():
     """Fusion's strokes, the net's type; fusion's type without weights."""
     import torch
@@ -99,6 +120,7 @@ def test_hybrid():
 
 if __name__ == "__main__":
     test_features()
+    test_stretch()
     test_hybrid()
     test_spotter()
     print("test_learned: ok")

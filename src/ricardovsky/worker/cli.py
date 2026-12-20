@@ -128,6 +128,7 @@ def train_strokes(args):
     p.add_argument("--test-camera", choices=["behind", "court", "side"],
                    help="hold out every video with this camera (Details): a view the model never trained on")
     p.add_argument("--steps", type=int, default=3000)
+    p.add_argument("--speed", type=float, default=8.0, help="crops played up to this many times slower or faster (1: off, #69)")
     p.add_argument("-o", "--out", help="the weights (default: data/models/strokes-tcn.pt)")
     a = p.parse_args(args)
     from ricardovsky.engines.strokes.evaluate import evaluate
@@ -153,9 +154,9 @@ def train_strokes(args):
                               or "none"))
     if not sets["train"]:
         sys.exit("no labelled video with a pose file to train on")
-    net = train([ex for ex, _ in sets["train"].values()], steps=a.steps, log=lambda m: print(m, flush=True))
+    net = train([ex for ex, _ in sets["train"].values()], steps=a.steps, log=lambda m: print(m, flush=True), speed=a.speed)
     record = {"videos": {k: sorted(v) for k, v in sets.items()}, "cameras": {f: cams.get(f) for vs in sets.values() for f in vs},
-              "steps": a.steps,
+              "steps": a.steps, "speed": a.speed,
               "commit": subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True).stdout.strip() or None,
               "train": frame_scores(net, [ex for ex, _ in sets["train"].values()])}
     print("train, per frame:", record["train"])
