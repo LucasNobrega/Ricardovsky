@@ -1,0 +1,74 @@
+"""The learned stroke spotter (TLD-0031) on synthetic poses: trained on sequences of two made-up swings, it finds both
+in an unseen sequence, each with its type. CPU, a few seconds: python -m tests.test_learned"""
+import numpy as np
+
+from ricardovsky.engines.strokes.learned import LearnedStrokeSpotter, features, targets
+from ricardovsky.engines.strokes.train import example, frame_scores, train
+
+FPS, SWING_S = 30, 0.6
+REST = {0: (0, -1.4), 1: (-0.1, -1.45), 2: (0.1, -1.45), 3: (-0.2, -1.4), 4: (0.2, -1.4), 5: (-0.4, -1), 6: (0.4, -1),
+        7: (-0.5, -0.5), 8: (0.5, -0.5), 9: (-0.5, 0), 10: (0.5, 0), 11: (-0.3, 0), 12: (0.3, 0), 13: (-0.3, 0.9),
+        14: (0.3, 0.9), 15: (-0.3, 1.8), 16: (0.3, 1.8)}  # a right-hander from behind, torso lengths, y down
+
+
+def body(kind, u, rng):
+    """The 17 joints at phase u in [0, 1] of a swing (kind None: standing), with a little noise."""
+    j = {k: np.array(v, float) for k, v in REST.items()}
+    if kind == "forehand":  # the racket wrist from far behind on the right, across, high, to the left
+        j[10] = np.array([1.5 - 2.3 * u, -0.6 - 0.3 * np.sin(np.pi * u)])
+        j[8] = (j[6] + j[10]) / 2
+    elif kind == "backhand":  # both wrists together from the left to the right
+        j[9] = j[10] = np.array([-1.2 + 2.4 * u, -0.5 + 0.1 * np.cos(np.pi * u)])
+        j[7], j[8] = (j[5] + j[9]) / 2, (j[6] + j[10]) / 2
+    return [[640 + 100 * x + rng.normal(0, 1.5), 500 + 100 * y + rng.normal(0, 1.5)] for x, y in (j[k] for k in range(17))]
+
+
+def sequence(plan, rng):
+    """A pose file and its labels from plan [(rest seconds, swing kind)]."""
+    smooth, labels = [], []
+    for rest, kind in plan:
+        smooth += [body(None, 0, rng) for _ in range(round(rest * FPS))]
+        start = len(smooth) / FPS
+        n = round(SWING_S * FPS)
+        smooth += [body(kind, i / (n - 1), rng) for i in range(n)]
+        labels.append({"type": kind, "start_s": start - 0.1, "end_s": start + SWING_S + 0.1, "contact_s": None})
+    smooth += [body(None, 0, rng) for _ in range(FPS)]
+    return {"smooth": smooth, "fps": FPS, "width": 1280, "height": 720, "id_switches": []}, labels
+
+
+def test_features():
+    rng = np.random.default_rng(0)
+    pose, labels = sequence([(1.0, "forehand")], rng)
+    x = features(pose, "right")
+    assert x.shape == (round(len(pose["smooth"]) / FPS * 25), 85) and np.isfinite(x).all()
+    # zoom and place drop out: the same body twice as big and elsewhere gives the same features
+    big = {**pose, "smooth": [[[2 * a + 100, 2 * b - 300] for a, b in f] for f in pose["smooth"]]}
+    assert np.allclose(features(big, "right"), x, atol=1e-4)
+    # a left-hander's mirror is the right-hander
+    mirror = {**pose, "smooth": [[[1280 - f[k][0], f[k][1]] for k in [0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15]]
+                                  for f in pose["smooth"]]}
+    assert np.allclose(features(mirror, "left"), x, atol=1e-4)
+    gone = {**pose, "smooth": [[None if k == 11 else pt for k, pt in enumerate(f)] for f in pose["smooth"]]}
+    assert (features(gone, "right") == 0).all()  # no hip: every joint unseen (0), not a raw pixel position
+    y = targets(labels, len(x))
+    assert set(np.unique(y)) == {-100, 0, 2} and (y == 2).sum() > 5  # forehand = class 2; the edges ignored
+
+
+def test_spotter():
+    rng = np.random.default_rng(1)
+    plans = [[(rng.uniform(0.8, 2.0), ["forehand", "backhand"][rng.integers(2)]) for _ in range(6)] for _ in range(24)]
+    examples = [example(pose, "right", labels) for pose, labels in (sequence(plan, rng) for plan in plans)]
+    net = train(examples, steps=300, batch=8, width=32)
+    pose, labels = sequence([(2.0, "forehand"), (2.0, "backhand")], np.random.default_rng(99))
+    held = frame_scores(net, [example(pose, "right", labels)])
+    assert held["accuracy"] > 0.9, held
+    found = LearnedStrokeSpotter(net=net).detect(pose, "right")
+    assert [s["type"] for s in found] == ["forehand", "backhand"], found
+    for s, lab in zip(found, labels):  # the contact inside the swing, at the wrist's fastest
+        assert lab["start_s"] <= s["contact_s"] <= lab["end_s"], (s, lab)
+
+
+if __name__ == "__main__":
+    test_features()
+    test_spotter()
+    print("test_learned: ok")

@@ -100,6 +100,11 @@ def test_evaluate():
     assert "| unknown | 1 |" in r  # overhead counts as Unknown
     assert "| a.mp4 | ±0.15 s | 1.00 | 0.67 | 0.80 | 75 ms | 2 |" in r, r
     assert "| backhand | 0 | 1 | 0 | 0 | 0 | 0 |" in r  # the confusion matrix row
+    # a live label (no contact, TLD-0030) matches a prediction whose contact is inside it; none here
+    assert "| a.mp4 | 0.00 | 0.00 | 0.00 | 0/0 | 1 |" in r, r
+    r = evaluate([{"name": "b.mp4", "fps": 25, "pred": pred,
+                   "labels": [{"type": "serve", "start_s": 0.5, "contact_s": None, "end_s": 1.5}]}])
+    assert "| b.mp4 | 0.50 | 1.00 | 0.67 | 1/1 | 1 |" in r, r
 
 
 def forehand_swing():

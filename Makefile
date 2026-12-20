@@ -13,7 +13,7 @@ COMPOSE := RICARDOVSKY_HOST_PORT=$(PORT) RICARDOVSKY_HOST_DATA=$(DATA) RICARDOVS
 PY ?= .venv/bin/python
 APP_PY ?= .venv-app/bin/python
 
-.PHONY: deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket train-racket eval-racket
+.PHONY: deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket train-racket eval-racket train-strokes
 
 deploy: ## build and start the web app, wait until healthy, then (re)start the worker service
 	mkdir -p $(DATA) $(VIDEOS)  # else docker creates them as root and the app can't write the DB or uploads
@@ -55,6 +55,7 @@ test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 	$(PY) -m tests.test_court
 	$(PY) -m tests.test_objects
 	$(PY) -m tests.test_racket_dataset
+	$(PY) -m tests.test_learned
 
 pose: ## pose of the near player: make pose VIDEO=data/clip.mp4 -> data/poses/clip.mp4.json (host .venv, GPU)
 	@test -n "$(VIDEO)" || { echo "usage: make pose VIDEO=data/<clip>"; exit 1; }
@@ -66,6 +67,9 @@ dataset-racket: ## our racket labels (Training data page) as a YOLO set in data/
 
 train-racket: ## racket keypoints (TLD-0011, 0027): fine-tune on RacketVision + racket-own, promote only if better on our test (host .venv, GPU, hours)
 	$(PY) -m ricardovsky.worker train-racket
+
+train-strokes: ## the learned stroke spotter (TLD-0031) on the labelled videos; ARGS="--test VIDEO" holds one out and scores it (host .venv, minutes)
+	$(PY) -m ricardovsky.worker train-strokes $(ARGS)
 
 eval-racket: ## racket tracking (TLD-0028) on RacketVision's test clips vs their labels (host .venv; GPU once, to cache); ARGS="--tracker interp"
 	$(PY) -m ricardovsky.worker eval-racket $(ARGS)

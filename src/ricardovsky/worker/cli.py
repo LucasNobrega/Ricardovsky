@@ -7,6 +7,7 @@ usage: make worker   (python -m ricardovsky.worker [--model yolo26m-pose.pt]; [p
        make eval-strokes (python -m ricardovsky.worker eval-strokes [-o REPORT.md] [--spotter rules|fusion]: stroke spotting vs the labels, DB read-only)
        make dataset-racket (python -m ricardovsky.worker dataset-racket: our racket labels as a dataset, TLD-0027)
        make train-racket (python -m ricardovsky.worker train-racket: racket keypoints fine-tuned on RacketVision, TLD-0011)
+       make train-strokes (python -m ricardovsky.worker train-strokes [--test VIDEO]: the learned stroke spotter, TLD-0031)
        make eval-racket (python -m ricardovsky.worker eval-racket [-o REPORT.md] [--tracker held|interp|none] [--wide N]:
                      racket tracking vs RacketVision's test labels, TLD-0028; the first run caches detections, GPU)
        make deploy   (python -m ricardovsky.worker service: installs and restarts the worker as a systemd user service, TLD-0013)
@@ -77,7 +78,7 @@ def eval_strokes(args):
     (TLD-0010, TLD-0016); --spotter scores another spotter than [strokes] spotter."""
     p = argparse.ArgumentParser(prog="python -m ricardovsky.worker eval-strokes", description=eval_strokes.__doc__)
     p.add_argument("-o", "--out", help="also write the report here (markdown)")
-    p.add_argument("--spotter", help="the spotter to score instead of [strokes] spotter (rules, fusion)")
+    p.add_argument("--spotter", help="the spotter to score instead of [strokes] spotter (rules, fusion, learned)")
     a = p.parse_args(args)
     from dataclasses import asdict
 
@@ -96,15 +97,17 @@ def eval_strokes(args):
         DATA.write_atomic(Path(a.out), report)
 
 
-def predictions(spotter):
+def predictions(spotter, only=None):
     """[{name, fps, labels, pred, far}] of every labelled video with a pose file (far: far-half strokes dropped, as the
-    strokes step drops them), and the labelled ones without one."""
+    strokes step drops them), and the labelled ones without one; only: these filenames."""
     from ricardovsky.domain.movement import court_track, near_only
 
     videos, missing = [], []
     with CTX.db.session(read_only=True) as s:  # read-only: labels never change here
         labelled = [(v, s.court.shots_of(v["filename"])) for v in s.strokes.labelled()]
     for v, shots in labelled:
+        if only is not None and v["filename"] not in only:
+            continue
         path = DATA.pose_path(v["filename"])
         if not path.is_file():
             missing.append(v["filename"])
@@ -114,6 +117,50 @@ def predictions(spotter):
         pred, far = near_only(spotter.detect(pose, v["hand"] or "right", objects), court_track(pose, shots), pose["fps"])
         videos.append({"name": v["filename"], "fps": v["fps"], "labels": v["labels"], "pred": pred, "far": far})
     return videos, missing
+
+
+@command("train-strokes")
+def train_strokes(args):
+    """Train the learned stroke spotter (TLD-0031) on every labelled video with a pose file, CPU or GPU, minutes;
+    --test VIDEO holds a video out and scores it per frame, and as strokes next to fusion."""
+    p = argparse.ArgumentParser(prog="python -m ricardovsky.worker train-strokes", description=train_strokes.__doc__)
+    p.add_argument("--test", action="append", default=[], metavar="VIDEO", help="a video filename to hold out (repeat it)")
+    p.add_argument("--steps", type=int, default=3000)
+    p.add_argument("-o", "--out", help="the weights (default: data/models/strokes-tcn.pt)")
+    a = p.parse_args(args)
+    from ricardovsky.engines.strokes.evaluate import evaluate
+    from ricardovsky.engines.strokes.learned import FILE, LearnedStrokeSpotter
+    from ricardovsky.engines.strokes.train import example, frame_scores, save, train
+
+    out = Path(a.out) if a.out else DATA.models / FILE
+
+    with CTX.db.session(read_only=True) as s:
+        labelled = s.strokes.labelled()
+    sets = {"train": {}, "test": {}}
+    for v in labelled:
+        path = DATA.pose_path(v["filename"])
+        ex = path.is_file() and example(json.loads(path.read_text()), v["hand"] or "right", v["labels"])
+        if ex:
+            sets["test" if v["filename"] in a.test else "train"][v["filename"]] = (ex, len(v["labels"]))
+    for split, vs in sets.items():
+        print(f"{split}: " + (", ".join(f"{name} ({n} strokes)" for name, (_, n) in vs.items()) or "none"))
+    if not sets["train"]:
+        sys.exit("no labelled video with a pose file to train on")
+    net = train([ex for ex, _ in sets["train"].values()], steps=a.steps, log=lambda m: print(m, flush=True))
+    record = {"videos": {k: sorted(v) for k, v in sets.items()}, "steps": a.steps,
+              "commit": subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True).stdout.strip() or None,
+              "train": frame_scores(net, [ex for ex, _ in sets["train"].values()])}
+    print("train, per frame:", record["train"])
+    if sets["test"]:
+        record["test"] = frame_scores(net, [ex for ex, _ in sets["test"].values()])
+        print("test, per frame:", record["test"])
+        for spotter in (LearnedStrokeSpotter(net=net), engines(lambda: CTX.engines("strokes", spotter="fusion"))["spotter"]):
+            videos, _ = predictions(spotter, set(sets["test"]))
+            print(f"\n# {type(spotter).__name__} on the held-out videos\n\n" + evaluate(videos))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    save(net, out, 64, record)
+    out.with_suffix(".json").write_text(json.dumps(record, indent=1))
+    print("->", out)
 
 
 def unit(checkout, python, config=None):
