@@ -201,19 +201,19 @@
         <ol id="steps" class="steps" hidden>
           <li><span class="n" aria-hidden="true">1</span><span class="step-name">Video</span>
             <span id="step-video"></span></li>
-          <li><span class="n" aria-hidden="true">2</span><span class="step-name">Court</span>
+          <li><span class="n" aria-hidden="true">2</span><span class="step-name">Body pose</span>
+            <span class="step-state">
+              <progress id="pose-progress" max="1" value="0" aria-label="Body pose progress" hidden></progress>
+              <span id="pose-state"></span>
+              <button type="button" id="pose-run" title="Uses the court, when Court has run before it and found one, to tell the near player from the far one; works without it">Run</button>
+              <button type="button" id="pose-cancel" hidden>Cancel</button>
+            </span></li>
+          <li><span class="n" aria-hidden="true">3</span><span class="step-name">Court</span>
             <span class="step-state">
               <progress id="court-progress" max="1" value="0" aria-label="Court progress" hidden></progress>
               <span id="court-state"></span>
               <button type="button" id="court-run">Run</button>
               <button type="button" id="court-cancel" hidden>Cancel</button>
-            </span></li>
-          <li><span class="n" aria-hidden="true">3</span><span class="step-name">Body pose</span>
-            <span class="step-state">
-              <progress id="pose-progress" max="1" value="0" aria-label="Body pose progress" hidden></progress>
-              <span id="pose-state"></span>
-              <button type="button" id="pose-run" title="Reads the court, when Court has run, to tell the near player from the far one">Run</button>
-              <button type="button" id="pose-cancel" hidden>Cancel</button>
             </span></li>
           <li><span class="n" aria-hidden="true">4</span><span class="step-name">Ball and racket</span>
             <span class="step-state">

@@ -81,7 +81,13 @@ class PoseStep(Step):
         return (f"{seen}/{len(raw)} frames, {len(doc['id_switches'])} id switches"
                 + (f", from {n} pick{'s' * (n != 1)}" if n else "")
                 + (f"; far player in {far} frames" if doc["far"] else "")
-                + ("" if court else "; no court yet: run Court, then this, to tell the near player from the far one"))
+                + court_note(shots))
+
+
+def court_note(shots):
+    """The pose step's word on the court, which is optional: a hint only when Court never ran on the video. Run and
+    found nothing (a side view, a close-up) is said once, by the Court step."""
+    return "" if shots else "; Court not run (optional: Court, then Body pose, tells the near player from the far one)"
 
 
 class StrokesStep(Step):

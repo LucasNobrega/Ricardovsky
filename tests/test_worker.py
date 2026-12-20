@@ -172,6 +172,14 @@ def test_strokes_step_adds_an_auto_set():
     assert not db.connect().execute("SELECT 1 FROM stroke_sets WHERE video_id = ?", (VIDEO["a.mp4"],)).fetchone()
 
 
+def test_court_is_optional_for_pose():
+    """The pose step hints at Court only when it never ran: a court run that found nothing is no reason to nag."""
+    from ricardovsky.worker.steps import court_note
+
+    assert court_note([]).startswith("; Court not run (optional")
+    assert court_note([(0, 10, None)]) == "" and court_note([(0, 10, [[0, 0]] * 4)]) == ""
+
+
 def test_court_step_keeps_edited_shots():
     """TLD-0014: the court step stores a shot per camera shot; a re-run replaces the auto ones and keeps the edited."""
     import cv2
