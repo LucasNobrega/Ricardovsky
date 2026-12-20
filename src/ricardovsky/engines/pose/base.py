@@ -12,9 +12,10 @@ class PoseEstimator(Strategy, ABC):
     Params = PoseParams
 
     @abstractmethod
-    def track(self, video, progress=None):
-        """(boxes {track id: {frame: (cx, cy, w, h)}}, keypoints {(track id, frame): (17, 3) x, y, conf}, frames
-        decoded), in source pixels. progress(frames decoded so far) after every frame; an exception it raises stops it."""
+    def track(self, video, progress=None, stride=1):
+        """(boxes {track id: {sample: (cx, cy, w, h)}}, keypoints {(track id, sample): (17, 3) x, y, conf}, samples),
+        in source pixels; sample i is frame i * stride. progress(frames read so far) after every sample; an exception it
+        raises stops it."""
 
     @abstractmethod
     def version(self):

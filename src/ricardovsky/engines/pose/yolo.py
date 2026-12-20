@@ -1,4 +1,4 @@
-"""YOLO pose + BoT-SORT on every frame. The torch/ultralytics boundary: imported only when a run starts."""
+"""YOLO pose + BoT-SORT on every stride-th frame. The torch/ultralytics boundary: imported only when a run starts."""
 from ricardovsky.engines.pose.base import PoseEstimator
 from ricardovsky.registry import register
 
@@ -12,15 +12,16 @@ class YoloPoseEstimator(PoseEstimator):
 
         return ultralytics.__version__
 
-    def track(self, video, progress=None):
+    def track(self, video, progress=None, stride=1):
         from ultralytics import YOLO
 
         boxes, kp = {}, {}
         n = -1
-        results = YOLO(self.params.model).track(video, stream=True, persist=True, tracker=self.params.tracker, verbose=False)
+        results = YOLO(self.params.model).track(video, stream=True, persist=True, tracker=self.params.tracker, verbose=False,
+                                                vid_stride=stride)
         for n, r in enumerate(results):
             if progress:
-                progress(n + 1)
+                progress((n + 1) * stride)
             if r.boxes.id is None:
                 continue
             for tid, box, k in zip(r.boxes.id.int().tolist(), r.boxes.xywh.tolist(), r.keypoints.data.cpu().numpy()):

@@ -208,6 +208,38 @@ def test_engines_import_no_project_package():
 
 
 
+def test_stride():
+    """A 60 fps video is posed on every 2nd frame: the stitcher sees samples, the frames between are filled by the
+    smoother, a pick and an id switch land on the right frames; at 30 fps every frame is posed."""
+    from ricardovsky.engines.pose.params import PoseParams
+    from ricardovsky.engines.pose.pipeline import PosePipeline
+
+    class Fake:
+        params = PoseParams(players="near")
+
+        def version(self):
+            return "fake"
+
+        def track(self, video, progress=None, stride=1):
+            self.stride, n = stride, 60 // stride  # 1 s of video
+            kp = {(1 if i < n // 2 else 2, i): np.array([[100 + i * stride, 300, 0.9]] * 17) for i in range(n)}
+            boxes = {t: {i: (100 + i * stride, 300, 100, 200) for (u, i) in kp if u == t} for t in (1, 2)}
+            return boxes, kp, n
+
+    for fps, k in ((60.0, 2), (30.0, 1)):
+        est = Fake()
+        pipe = PosePipeline(est, HeightStitcher(est.params), SavitzkyGolaySmoother(est.params))
+        pipe.probe = lambda v, fps=fps: (fps, 60, 1280, 720)
+        doc, raw, sm, _ = pipe.run("v.mp4", picks={"near": [(31, 100 + 31, 300)]})
+        assert est.stride == k and doc["params"]["stride"] == k and doc["frames"] == len(raw) == 60
+        assert np.isnan(raw[1::2, 0, 0]).all() == (k == 2) and not np.isnan(raw[::2, 0, 0]).any()
+        # the frames between samples are filled, but not across the id switch (29) nor after the last sample (59)
+        assert list(np.flatnonzero(np.isnan(sm[:, 0, 0]))) == ([29, 59] if k == 2 else []), sm[:, 0, 0]
+        ok = ~np.isnan(sm[:, 0, 0])
+        assert np.allclose(sm[ok, 0, 0], 100 + np.flatnonzero(ok), atol=1), sm[:5, 0, 0]
+        assert doc["id_switches"] == [30], doc["id_switches"]  # id 2 from sample 15 = frame 30, the pick's id
+
+
 def test_app_side_never_imports_engines():
     """TLD-0015: the API and what it stands on (config, app, storage/, domain/) never load engines/ or the worker at
     module level, so the image needs no torch (app.py builds the worker's engines inside its methods)."""

@@ -26,15 +26,32 @@ class PosePipeline:
         Returns (keypoints file as a dict, raw (frames, 17, 3), smoothed (frames, 17, 2), frame count in the metadata)."""
         fps, meta_frames, width, height = self.probe(video)
         tick = progress and (lambda n: progress(min(n / max(meta_frames, 1), 0.99)))
-        boxes, kp, frames = self.estimator.track(video, tick)
+        self.k = k = self.stride(fps)
+        boxes, kp, samples = self.estimator.track(video, tick, stride=k)
+        # the frames: the last sample is frame (samples - 1) k; the metadata's count when it agrees, else up to k - 1
+        # trailing frames stay unseen
+        frames = meta_frames if (samples - 1) * k < meta_frames <= samples * k else samples * k
         picks = picks or {}
-        raw, switches = self.player(boxes, kp, frames, fps, ground, "near", picks.get("near", ()))
+
+        def player(half):
+            """The stitcher runs on the samples (its seconds at fps / k), its result spread to the frames."""
+            g = ground and (lambda fs, pts: ground([f * k for f in fs], pts))
+            pk = [(round(f / k), x, y) for f, x, y in picks.get(half, ())]
+            raw, switches = self.player(boxes, kp, samples, fps / k, g, half, pk)
+            out = np.full((frames, len(NAMES), 3), np.nan)
+            out[::k] = raw[:len(out[::k])]
+            return out, [s * k for s in switches]
+        raw, switches = player("near")
         sm = self.smoother.smooth(raw, fps, cuts=switches)
         far = None
         if self.params.players == "both" and ground:
-            far_raw, far_switches = self.player(boxes, kp, frames, fps, ground, "far", picks.get("far", ()))
+            far_raw, far_switches = player("far")
             far = far_raw, self.smoother.smooth(far_raw, fps, cuts=far_switches), far_switches
         return contract(video, fps, width, height, raw, sm, self.record(), switches, far), raw, sm, meta_frames
+
+    def stride(self, fps):
+        """Pose on every k-th frame: a 60 fps video at max_fps 30 takes half the time; 1 below 1.5 x max_fps."""
+        return max(1, round(fps / self.params.max_fps)) if self.params.max_fps else 1
 
     @staticmethod
     def probe(video):
@@ -58,5 +75,5 @@ class PosePipeline:
     def record(self):
         commit = subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True,
                                 cwd=os.path.dirname(os.path.abspath(__file__))).stdout.strip() or None
-        return {**asdict(self.params), "model": os.path.basename(self.params.model),
+        return {**asdict(self.params), "stride": self.k, "model": os.path.basename(self.params.model),
                 "ultralytics": self.estimator.version(), "commit": commit}
