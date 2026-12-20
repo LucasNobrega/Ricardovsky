@@ -75,10 +75,11 @@ class PoseStep(Step):
                                            picks=picks)
         doc["params"]["court"], doc["params"]["picks"] = court, picks
         self.write(self.data.pose_path(filename), doc, progress)
-        seen = int((~np.isnan(raw[:, 0, 0])).sum())  # frames with the stitched player, as make pose prints
-        far = doc["far"] and sum(any(p is not None for p in f) for f in doc["far"]["raw"])
+        k = doc["params"]["stride"]
+        seen = int((~np.isnan(raw[::k, 0, 0])).sum())  # posed frames with the stitched player, as make pose prints
+        far = doc["far"] and sum(any(p is not None for p in f) for f in doc["far"]["raw"][::k])
         n = len(picks["near"]) + len(picks["far"])
-        return (f"{seen}/{len(raw)} frames, {len(doc['id_switches'])} id switches"
+        return (f"{seen}/{len(raw[::k])} frames{f' (posed 1 in {k}, the rest filled in)' * (k > 1)}, {len(doc['id_switches'])} id switches"
                 + (f", from {n} pick{'s' * (n != 1)}" if n else "")
                 + (f"; far player in {far} frames" if doc["far"] else "")
                 + court_note(shots))

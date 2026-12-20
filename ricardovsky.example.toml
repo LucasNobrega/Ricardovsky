@@ -42,6 +42,7 @@ max_wait_s = 0.5                         # stitch: longest wait between two trac
 min_height = 0.5                         # stitch: a re-seed after a cut is at least this share of the first seed's height
 min_seed_s = 1.0                         # stitch: shortest track that can seed, seconds
 max_overlap_s = 0.5                      # stitch: longest overlap at a cross-fade, seconds
+max_fps = 30.0                           # pose on every k-th frame above this rate (a 60 fps video: every 2nd, half the time); the smoother fills between; 0 = every frame
 players = "both"                         # "both": the far player too, as a second track (needs Court first); "near": only the near player
 
 [worker]

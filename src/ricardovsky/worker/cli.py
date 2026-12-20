@@ -47,8 +47,9 @@ def pose_once(args):
     p.add_argument("--conf", type=float, help="min keypoint confidence to trust (default: [pose] conf)")
     p.add_argument("--max-gap", type=float, dest="max_gap_s", help="longest gap to fill, seconds")
     p.add_argument("--window", type=float, dest="window_s", help="smoothing window, seconds")
+    p.add_argument("--max-fps", type=float, dest="max_fps", help="pose on every k-th frame above this rate, 0: every frame")
     a = p.parse_args(args)
-    flags = {k: getattr(a, k) for k in ("model", "conf", "max_gap_s", "window_s") if getattr(a, k) is not None}
+    flags = {k: getattr(a, k) for k in ("model", "conf", "max_gap_s", "window_s", "max_fps") if getattr(a, k) is not None}
     pipeline = engines(lambda: CTX.pose(**flags))  # a flag beats the file; PoseParams checks it again
     from ricardovsky.engines.pose import render
 
@@ -62,9 +63,9 @@ def pose_once(args):
 
 def summary(doc, raw, sm, meta_frames, out):
     """What make pose prints: frames, the player's coverage, id switches, per-joint coverage."""
-    fps, switches = doc["fps"], doc["id_switches"]
-    print(f"{len(raw)} frames decoded ({meta_frames} in metadata), {fps:.3f} fps, "
-          f"{(~np.isnan(raw[:, 0, 0])).sum()} with the player -> {out}")
+    fps, switches, k = doc["fps"], doc["id_switches"], doc["params"]["stride"]
+    print(f"{len(raw)} frames ({meta_frames} in metadata), {fps:.3f} fps, posed 1 in {k}: "
+          f"{(~np.isnan(raw[::k, 0, 0])).sum()} of {len(raw[::k])} with the player -> {out}")
     if len(raw) != meta_frames:
         print("WARNING: decoded frame count != metadata; the overlay may drift")
     print(f"id switches: {len(switches)}", switches)
