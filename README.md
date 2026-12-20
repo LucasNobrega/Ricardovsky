@@ -36,7 +36,8 @@ make worker                                      # the worker in the foreground,
 make pose VIDEO=data/match.mp4                   # -> data/poses/match.mp4.json (near player's keypoints; no DB, so no court: the far player comes from the Body pose job)
 make eval-strokes                                # stroke spotting vs your labels: a markdown report (ARGS="--spotter rules": v1)
 make eval-racket                                 # racket tracking vs RacketVision's test labels (ARGS="--tracker interp"; GPU once)
-make train-racket                                # racket keypoints (TLD-0011): fine-tune on RacketVision tennis (GPU, up to 8 h)
+make dataset-racket                              # the Training data page's racket labels as a dataset, split by video (TLD-0027)
+make train-racket                                # racket keypoints (TLD-0011): fine-tune on RacketVision tennis + ours (GPU, up to 8 h); kept only if better on our test
 .venv/bin/python -m ricardovsky.worker pose match.mp4 -o out.json --render out.mp4   # same, plus a video with the skeleton burned in
 .venv/bin/python -m tests.test_pose             # stitching, smoothing and JSON contract self-check
 .venv/bin/python -m tests.test_worker           # worker: claim, cancel, crash recovery, atomic write (no GPU)

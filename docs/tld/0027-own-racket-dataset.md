@@ -1,6 +1,6 @@
 # TLD-0027: Our racket labels into training, export, split, promote
 
-**Status:** Draft · **Date:** 2026-12-20 · **PR:** —
+**Status:** Implemented (the real run waits for 300+ labelled frames) · **Date:** 2026-12-20 · **PR:** —
 
 ## Goal
 The racket model is trained on RacketVision's broadcast clips alone. The owner's footage (practice courts, court-level and phone cameras) looks different, and the handle keypoint is right only 41 % of the time. This ticket turns the labels from the Training data page ([TLD-0026](0026-training-data-page.md)) into a dataset, trains on both sets, and replaces the model only when it does better on our own footage. It's the loop in [mlops.md](../mlops.md), first for the racket. Roadmap: the tools track, feeding phase 10 (strokes v2).
@@ -49,22 +49,29 @@ promote(): new PCK on racket-own/test > current's -> move the current to .prev.p
 - **Training time:** 8 h on the GTX 1060 for 40 epochs, and the worker can't use the GPU meanwhile. The training command says so, and it refuses to start while a worker job is running.
 - **Copyright:** exported frames are broadcast footage and stay in `data/`; the manifest has filenames and counts only.
 
+## Changes made while building it
+- **It all lives in `engines/racket/train.py`:** `RacketExport`, `both_yaml()`, `better()` and `promote()` sit next to `RacketTrainer`, which they feed.
+- **The new and the current model are both scored on both test sets** at the end of `make train-racket`, so `better()` compares like with like. The current model was never scored on our test set before.
+- **`[labelling] min_test_rackets` (100):** below it, RacketVision's test set decides, as the risk above asks.
+- **`make dataset-racket` checks the DB is at version 8** itself. The worker's `SCHEMA_VERSION` stays 7, since the worker's jobs don't read labels.
+- **Training refuses to start while a worker job is running** (`JobRepo.running()`).
+
 ## Acceptance criteria
-- [ ] `tests/test_racket_dataset.py` (new, synthetic clip, temp DB):
+- [x] `tests/test_racket_dataset.py` (new, synthetic clip, temp DB, in CI's engine job):
   - two videos' labels export to YOLO files with the right normalised numbers;
   - a null point writes `0 0 0`; a `done []` frame writes an empty label file; a skipped frame writes nothing;
   - a video's frames all land in one split, and the split doesn't change when more labels are added;
   - the manifest's counts match.
-- [ ] `promote()`: the better model is kept, the worse one is reported and dropped, `.prev.pt` is written. Tested with fake metrics.
+- [x] `better()` and `promote()`: the better model is kept, the worse one is reported and dropped, `.prev.pt` is written. Tested with fake metrics.
 - [ ] A real run once the owner has 300+ labelled frames: PCK and box recall on both test sets, before and after, in the PR.
 
 ## Rollout and rollback
 `make dataset-racket`, then `make train-racket`. Promotion replaces the weights; `.prev.pt` is the rollback (copy it back). A Ball and racket re-run brings the model to a video.
 
 ## Tasks
-- [ ] `RacketExport` and `make dataset-racket`, with tests
-- [ ] training on both sets, both test sets scored, `promote()`, the `.json`, with tests
-- [ ] docs: mlops.md, architecture, README
+- [x] `RacketExport` and `make dataset-racket`, with tests
+- [x] training on both sets, both test sets scored, `promote()`, the `.json`, with tests
+- [x] docs: mlops.md, architecture, README
 
 ## Skills
 | Task | Skill(s) | Agent / branch |

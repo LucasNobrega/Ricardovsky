@@ -13,7 +13,7 @@ COMPOSE := RICARDOVSKY_HOST_PORT=$(PORT) RICARDOVSKY_HOST_DATA=$(DATA) RICARDOVS
 PY ?= .venv/bin/python
 APP_PY ?= .venv-app/bin/python
 
-.PHONY: deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes train-racket eval-racket
+.PHONY: deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket train-racket eval-racket
 
 deploy: ## build and start the web app, wait until healthy, then (re)start the worker service
 	mkdir -p $(DATA) $(VIDEOS)  # else docker creates them as root and the app can't write the DB or uploads
@@ -54,13 +54,17 @@ test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 	$(PY) -m tests.test_strokes
 	$(PY) -m tests.test_court
 	$(PY) -m tests.test_objects
+	$(PY) -m tests.test_racket_dataset
 
 pose: ## pose of the near player: make pose VIDEO=data/clip.mp4 -> data/poses/clip.mp4.json (host .venv, GPU)
 	@test -n "$(VIDEO)" || { echo "usage: make pose VIDEO=data/<clip>"; exit 1; }
 	mkdir -p $(DATA)/poses
 	$(PY) -m ricardovsky.worker pose $(VIDEO) -o $(DATA)/poses/$(notdir $(VIDEO)).json
 
-train-racket: ## racket keypoints (TLD-0011): fine-tune YOLO26-pose on RacketVision tennis in data/datasets/ (host .venv, GPU, hours)
+dataset-racket: ## our racket labels (Training data page) as a YOLO set in data/datasets/racket-own/, split by video (TLD-0027)
+	$(PY) -m ricardovsky.worker dataset-racket
+
+train-racket: ## racket keypoints (TLD-0011, 0027): fine-tune on RacketVision + racket-own, promote only if better on our test (host .venv, GPU, hours)
 	$(PY) -m ricardovsky.worker train-racket
 
 eval-racket: ## racket tracking (TLD-0028) on RacketVision's test clips vs their labels (host .venv; GPU once, to cache); ARGS="--tracker interp"

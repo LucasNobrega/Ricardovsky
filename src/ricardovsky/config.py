@@ -18,6 +18,7 @@ DEFAULTS = {
            "live_lag_s": 0.2},
     "pose": {},
     "worker": {"host": "local"},
+    "labelling": {"racket_test": [], "min_test_rackets": 100},
     "court": {},
     "ball": {},
     "racket": {},
@@ -44,6 +45,8 @@ RULES = {  # setting -> (check, what was expected)
                           "a non-empty list of positive numbers"),
     "ui.skeleton_scale": (lambda v: v > 0, "> 0"),
     "ui.live_lag_s": (lambda v: v >= 0, ">= 0"),
+    "labelling.racket_test": (lambda v: all(isinstance(f, str) and f for f in v), "a list of video filenames"),
+    "labelling.min_test_rackets": (lambda v: v >= 0, ">= 0"),
     "worker.host": (lambda v: v == "local", '"local" (another machine comes with TLD-0013 phase 2)'),
 }
 
@@ -156,6 +159,12 @@ class Worker:
 
 
 @dataclass(frozen=True)
+class Labelling:
+    racket_test: list  # the videos whose racket labels are the test set (TLD-0027); [] = a stable hash picks ~20 %
+    min_test_rackets: int  # our test set decides a promotion from this many rackets; below, RacketVision's does
+
+
+@dataclass(frozen=True)
 class Settings:
     """The checked settings, one typed section each. The engine sections stay dicts (see ENGINES)."""
     server: Server
@@ -163,6 +172,7 @@ class Settings:
     upload: Upload
     ui: Ui
     worker: Worker
+    labelling: Labelling
     pose: dict
     sources: dict  # "section.key" -> the file or env var that set it
     engines: dict  # section -> its table as set, e.g. {"court": {"detector": "line_fit", "min_score": 0.8}}
@@ -170,7 +180,8 @@ class Settings:
     @classmethod
     def read(cls, path=None, env=None):
         cfg = read(path, env)
-        return cls(Server(**cfg["server"]), Paths(**cfg["paths"]), Upload(**cfg["upload"]), Ui(**cfg["ui"]), Worker(**cfg["worker"]), cfg["pose"], cfg["sources"],
+        return cls(Server(**cfg["server"]), Paths(**cfg["paths"]), Upload(**cfg["upload"]), Ui(**cfg["ui"]), Worker(**cfg["worker"]),
+                   Labelling(**cfg["labelling"]), cfg["pose"], cfg["sources"],
                    {section: cfg[section] for section in ENGINES})
 
     def page(self):

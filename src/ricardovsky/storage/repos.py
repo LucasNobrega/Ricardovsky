@@ -237,6 +237,10 @@ class JobRepo(Repo):
             f" finished_at = iif(status = 'queued', {NOW}, NULL)"
             " WHERE id = ? AND status IN ('queued', 'running', 'cancelling')", (jid,)).rowcount)
 
+    def running(self):
+        """How many jobs a worker is running now."""
+        return self.con.execute("SELECT count(*) FROM jobs WHERE status IN ('running', 'cancelling')").fetchone()[0]
+
     def recover(self):
         """Jobs a dead worker left behind."""
         self.con.execute(f"UPDATE jobs SET status = 'failed', message = 'worker restarted', finished_at = {NOW} WHERE status = 'running'")
@@ -286,6 +290,12 @@ class LabelRepo(Repo):
     def frames(self, task, vid):
         """{frame: status} of the video's labelled and skipped frames."""
         return dict(self.con.execute("SELECT frame, status FROM labels WHERE task = ? AND video_id = ?", (task, vid)).fetchall())
+
+    def done(self, task):
+        """Every done frame of the task, for the export (TLD-0027): [{filename, frame, objects}]."""
+        return [{**dict(r), "objects": json.loads(r["objects"])} for r in self.con.execute(
+            """SELECT v.filename, l.frame, l.objects FROM labels l JOIN videos v ON v.id = l.video_id
+            WHERE l.task = ? AND l.status = 'done' ORDER BY v.filename, l.frame""", (task,))]
 
     def stats(self, task):
         """Per video with labels: frames done (with objects, and empty), skipped, and the objects."""

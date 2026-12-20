@@ -5,6 +5,7 @@ usage: make worker   (python -m ricardovsky.worker [--model yolo26m-pose.pt]; [p
        at start; a bad name or value stops the worker.
        make pose     (python -m ricardovsky.worker pose VIDEO [-o OUT] [--render MP4] [--model ...]: one run, no DB, no queue)
        make eval-strokes (python -m ricardovsky.worker eval-strokes [-o REPORT.md] [--spotter rules|fusion]: stroke spotting vs the labels, DB read-only)
+       make dataset-racket (python -m ricardovsky.worker dataset-racket: our racket labels as a dataset, TLD-0027)
        make train-racket (python -m ricardovsky.worker train-racket: racket keypoints fine-tuned on RacketVision, TLD-0011)
        make eval-racket (python -m ricardovsky.worker eval-racket [-o REPORT.md] [--tracker held|interp|none] [--wide N]:
                      racket tracking vs RacketVision's test labels, TLD-0028; the first run caches detections, GPU)
@@ -166,32 +167,76 @@ def settings():
     return engines(lambda: CTX.pose()).params
 
 
+@command("dataset-racket")
+def dataset_racket(args):
+    """Our racket labels (the Training data page, TLD-0026) as a YOLO pose set in data/datasets/racket-own/, split by
+    video; [labelling] racket_test names the test videos (TLD-0027). Rewritten whole each time."""
+    argparse.ArgumentParser(prog="python -m ricardovsky.worker dataset-racket", description=dataset_racket.__doc__).parse_args(args)
+    from ricardovsky.engines.racket.train import RacketExport
+
+    if CTX.db.version() < 8:
+        sys.exit("the DB has no labels table yet: start the app once (make deploy) so it migrates the DB")
+    with CTX.db.session(read_only=True) as s:
+        rows = s.labels.done("racket")
+    m = RacketExport(DATA.video_path, CTX.settings.labelling.racket_test).write(rows, DATA.root / "datasets" / "racket-own")
+    for name, v in m["videos"].items():
+        print(f"{v['split']:5} {name}: {v['frames']} frames, {v['objects']} rackets" + (f", {v['missing']} not decoded" if v["missing"] else ""))
+    print(f"frames {m['frames']}, rackets {m['objects']} -> {DATA.root / 'datasets' / 'racket-own'}")
+
+
 @command("train-racket")
 def train_racket(args):
-    """Fine-tune YOLO26-pose on RacketVision's tennis rackets, score it on the test split, keep it for the objects step."""
+    """Fine-tune YOLO26-pose on RacketVision's tennis rackets, and on ours when make dataset-racket made them
+    (TLD-0027); score the new and the current model on both test sets, and keep the new one only if it does better."""
     p = argparse.ArgumentParser(prog="python -m ricardovsky.worker train-racket", description=train_racket.__doc__)
     p.add_argument("--rv", default=str(DATA.root / "datasets" / "racketvision" / "tennis"),
                    help="RacketVision's tennis/ dir: info/*_coco.json and videos/ (default: data/datasets/racketvision/tennis)")
     p.add_argument("--epochs", type=int, default=40)
     p.add_argument("--hours", type=float, default=8.0, help="stop after this long at most (default 8)")
     a = p.parse_args(args)
-    import shutil
-
-    from ricardovsky.engines.racket.train import RacketTrainer
+    from ricardovsky.engines.racket.train import (
+        RacketTrainer,
+        better,
+        both_yaml,
+        promote,
+    )
     from ricardovsky.engines.racket.yolo import YoloRacketDetector
 
-    t = RacketTrainer(a.rv, DATA.root / "datasets" / "racket-yolo")
+    with CTX.db.session(read_only=True) as s:
+        if s.jobs.running():
+            sys.exit("a worker job is running: training needs the GPU for hours, start it when the worker is idle")
+    t, own = RacketTrainer(a.rv, DATA.root / "datasets" / "racket-yolo"), DATA.root / "datasets" / "racket-own"
     if not (t.out / "data.yaml").is_file():
         t.fetch()
         print("frames:", t.prepare(), flush=True)
-    best = t.train(epochs=a.epochs, hours=a.hours, project=str(DATA.models / "racket-runs"))
-    score, per, recall, n = t.pck(best)
-    print(f"test: PCK@0.1 {score:.3f} {per}, box recall {recall:.3f} over {n} rackets")
-    out = DATA.models / YoloRacketDetector.FILE
-    shutil.copy(best, out)
-    out.with_suffix(".json").write_text(json.dumps({"pck": score, "per_keypoint": per, "box_recall": recall,
-                                                    "rackets": n, "epochs": a.epochs, "hours": a.hours}))
-    print("->", out)
+    has_own = (own / "manifest.json").is_file()
+    data = both_yaml([t.out, own], own.parent / "racket-both.yaml") if has_own else None
+    best = t.train(epochs=a.epochs, hours=a.hours, project=str(DATA.models / "racket-runs"), data=data)
+    tests = {"racketvision": t.out, **({"own": own} if has_own and (own / "images" / "test").is_dir() else {})}
+
+    def scores(weights):
+        out = {}
+        for name, root in tests.items():
+            pck, per, recall, n = t.pck(weights, root=root)
+            out[name] = {"pck": pck, "per_keypoint": per, "box_recall": recall, "rackets": n}
+            print(f"  {name} test: PCK@0.1 {pck:.3f} {per}, box recall {recall:.3f} over {n} rackets", flush=True)
+        return out
+
+    current = DATA.models / YoloRacketDetector.FILE
+    print("new model:")
+    new = scores(best)
+    print("current model:")
+    cur = scores(current) if current.is_file() else None
+    ok, why = better(new, cur, CTX.settings.labelling.min_test_rackets)
+    commit = subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True).stdout.strip()
+    datasets = [{"name": "racketvision"}] + ([{"name": "racket-own", **{k: v for k, v in json.loads((own / "manifest.json").read_text()).items()
+                                                                       if k in ("frames", "objects", "hash")}}] if has_own else [])
+    record = {"datasets": datasets, "commit": commit or None, "training": {"base": "yolo26s-pose.pt", "imgsz": 960, "epochs": a.epochs,
+              "batch": 8, "hours": a.hours}, "metrics": new, "weights": str(best)}
+    if ok:
+        print(f"promoted ({why}) ->", promote(DATA.models, YoloRacketDetector.FILE, best, record))
+    else:
+        print(f"kept the current model ({why}); the new weights stay in {best}")
 
 
 @command("eval-racket")
