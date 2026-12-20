@@ -4,6 +4,7 @@ import errno
 import json
 import logging
 import os
+import random
 import time
 from pathlib import Path
 
@@ -13,6 +14,7 @@ import cv2
 from ricardovsky.domain import court as model
 from ricardovsky.domain.errors import Conflict, Invalid, NoSpace, NotFound, TooLarge
 from ricardovsky.domain.geometry import Court, Net, framing, glides
+from ricardovsky.domain.labelling import TASKS, candidates, check, guess, task, windows
 from ricardovsky.domain.motion import stroke_motion
 from ricardovsky.domain.movement import ankles, stroke_stats, track_of, video_stats
 
@@ -361,9 +363,101 @@ class JobService(Service):
         return job
 
 
+class LabelService(Service):
+    """Training data (TLD-0026): frames of the videos labelled per task, the frame images, and which frame next."""
+
+    @staticmethod
+    def tasks():
+        return {k: {"label": t.label, "points": t.points, "point_labels": t.point_labels} for k, t in TASKS.items()}
+
+    @staticmethod
+    def inside(video, n):
+        frames = round(video["fps"] * video["duration_s"])
+        if not 0 <= n < frames:
+            raise Invalid(f"frame {n}: the video has frames 0 to {frames - 1}")
+
+    def image(self, vid, n):
+        """Frame n as a JPEG (quality 90, source pixels), decoded with OpenCV: the decode the export uses, so the label
+        describes the picture the model is trained on. A <video> seek can land a frame off."""
+        with self.session() as s:
+            self.inside(s.videos.get(vid), n)
+        cap = cv2.VideoCapture(str(self.app.api.videos.file(vid)))
+        try:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, n)
+            ok, img = cap.read()
+        finally:
+            cap.release()
+        if not ok:
+            raise NotFound(f"frame {n} could not be decoded")
+        return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()
+
+    def frame(self, name, vid, n):
+        """The frame to label: the video's size and fps, the frame's label if any, and the model's guess."""
+        task(name)
+        with self.session() as s:
+            video = s.videos.get(vid)
+            self.inside(video, n)
+            label = s.labels.get(name, vid, n)
+        return {"video_id": vid, "filename": video["filename"], "frame": n, "fps": video["fps"],
+                "width": video["width"], "height": video["height"], "label": label, "guess": self.guess(name, video, n)}
+
+    def guess(self, name, video, n):
+        """The near racket the objects step found at that frame; [] for another task or without an objects file.
+        ponytail: the objects file is read for every frame; keep it by mtime if that shows."""
+        if name != "racket":
+            return []
+        try:
+            racket = json.loads(self.app.api.videos.objects_file(video["id"]).read_text()).get("racket") or []
+        except NotFound:
+            return []
+        return guess(racket[n] if n < len(racket) else None, video["width"], video["height"])
+
+    def next(self, name, vid=None, mode="random", pending=None):
+        """A random frame still to label (domain/labelling.candidates); mode "strokes": near a stroke. Without a video,
+        the video is drawn first, weighted towards the least labelled. pending: (video, frame) shown but not saved
+        yet, counted as labelled (the page fetches the next frame while you label). 404 when none is left."""
+        task(name)
+        choices = []
+        with self.session() as s:
+            videos = [s.videos.get(vid)] if vid is not None else s.videos.all()
+            for v in videos:
+                if not self.app.data.video_path(v["filename"]).is_file():
+                    continue
+                taken = s.labels.frames(name, v["id"])
+                if pending and pending[0] == v["id"]:
+                    taken[pending[1]] = "done"
+                wins = windows(s.strokes.of_video(v["id"]), v["fps"]) if mode == "strokes" else None
+                c = candidates(round(v["fps"] * v["duration_s"]), v["fps"], taken, wins)
+                if len(c):
+                    choices.append((v, c, 1 / (1 + sum(x == "done" for x in taken.values()))))
+        if not choices:
+            raise NotFound("no frame left to label" + (" near a stroke" if mode == "strokes" else ""))
+        rng = random.SystemRandom()
+        v, c, _ = rng.choices(choices, [w for *_, w in choices])[0]
+        return self.frame(name, v["id"], int(rng.choice(c)))
+
+    def put(self, name, vid, n, status, objects, source):
+        """The frame's label, replacing any: done with its objects (none: nothing to label), or skipped (unsure)."""
+        task(name)
+        objects = objects if status == "done" else []
+        with self.session() as s:
+            video = s.videos.get(vid)
+            self.inside(video, n)
+            check(name, objects, video["width"], video["height"])
+            s.labels.put(name, vid, n, status, objects, source)
+            return s.labels.get(name, vid, n)
+
+    def stats(self, name):
+        """Per video with labels: {video_id, filename, done, empty, skipped, objects}."""
+        task(name)
+        with self.session() as s:
+            names = {v["id"]: v["filename"] for v in s.videos.all()}
+            return [{**r, "filename": names[r["video_id"]]} for r in s.labels.stats(name)]
+
+
 class Services:
     """The API's services over one App."""
 
     def __init__(self, app):
         self.videos, self.uploads, self.strokes = VideoService(app), UploadService(app), StrokeService(app)
-        self.court, self.jobs = CourtService(app), JobService(app)
+        self.court, self.jobs, self.labels = CourtService(app), JobService(app), LabelService(app)

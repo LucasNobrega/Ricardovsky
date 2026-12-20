@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ricardovsky · Training data</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <nav class="nav" aria-label="Main">
+      <span class="brand">Ricardovsky</span>
+      <a href="/">Home</a>
+      <a href="/label">Labelling</a>
+      <a href="/training" aria-current="page">Training data</a>
+    </nav>
+    <p class="status" role="status" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="status-text">Checking server…</span>
+    </p>
+  </header>
+
+  <main class="training">
+    <section class="frame-view" aria-label="The frame to label">
+      <p id="frame-info" class="hint">Loading…</p>
+      <div id="canvas-box" class="canvas-box">
+        <canvas id="frame" role="img" aria-label="The frame, each racket boxed with its points"></canvas>
+      </div>
+      <p id="place-hint" class="hint" aria-live="polite"></p>
+    </section>
+
+    <aside class="panel training-side" aria-labelledby="training-h">
+      <h2 id="training-h">Training data</h2>
+      <label for="task">Task</label>
+      <select id="task"></select>
+      <label for="video">Video</label>
+      <select id="video"><option value="">All videos (the least labelled first)</option></select>
+      <label for="mode">Frames</label>
+      <select id="mode">
+        <option value="random">Anywhere</option>
+        <option value="strokes">Around strokes (the racket fastest)</option>
+      </select>
+      <div class="actions">
+        <button type="button" id="save" aria-keyshortcuts="N">Save, next (N)</button>
+        <button type="button" id="none" aria-keyshortcuts="0">None here (0)</button>
+        <button type="button" id="skip" aria-keyshortcuts="S">Skip (S)</button>
+      </div>
+      <p id="msg" class="hint" role="status" aria-live="polite"></p>
+      <p class="hint"><strong>Label every racket in the frame, or skip it:</strong> a racket left out is taught as
+        background.</p>
+      <details class="help" open>
+        <summary>Keys and mouse</summary>
+        <dl>
+          <dt>Drag on empty space</dt><dd>A new box, then click its points in order</dd>
+          <dt>Drag a box, corner, point</dt><dd>Move it</dd>
+          <dt>N or Space</dt><dd>Save the frame, next</dd>
+          <dt>0</dt><dd>Save: nothing to label here</dd>
+          <dt>S</dt><dd>Skip (unsure: never used)</dd>
+          <dt>Z</dt><dd>Undo; on an untouched frame, back to the previous one</dd>
+          <dt>Delete</dt><dd>Remove the selected racket</dd>
+          <dt>1 to 5</dt><dd>Place that point of the selected racket again</dd>
+          <dt>H</dt><dd>The next point is hidden (placed where it would be)</dd>
+          <dt>Esc</dt><dd>Stop placing: the rest stay out</dd>
+          <dt>Wheel</dt><dd>Zoom at the cursor</dd>
+        </dl>
+        <p class="hint">A dashed racket is the model's guess: N accepts it as it is.</p>
+      </details>
+      <h3 class="counts-h">Labelled</h3>
+      <p id="totals" class="hint"></p>
+      <table class="counts">
+        <thead><tr><th scope="col">Video</th><th scope="col">Frames</th><th scope="col">None</th><th scope="col">Skipped</th><th scope="col">Rackets</th></tr></thead>
+        <tbody id="counts"></tbody>
+      </table>
+    </aside>
+  </main>
+  <script type="module" src="/static/js/training.js"></script>
+</body>
+</html>

@@ -126,6 +126,11 @@ class StrokeRepo(Repo):
     def delete_set(self, set_id):
         self.con.execute("DELETE FROM stroke_sets WHERE id = ?", (set_id,))  # its strokes: ON DELETE CASCADE
 
+    def of_video(self, vid):
+        """Every stroke of the video, in any set: [{start_s, end_s, contact_s}]."""
+        return [dict(r) for r in self.con.execute("""SELECT s.start_s, s.end_s, s.contact_s FROM strokes s
+            JOIN stroke_sets t ON t.id = s.set_id WHERE t.video_id = ?""", (vid,))]
+
     def labelled(self):
         """Each video with its truth, for scoring: the best set if it is manual, else the newest manual set; a video
         with neither, or with an empty one, is left out (TLD-0012). [{filename, fps, hand, labels}]"""
@@ -258,8 +263,40 @@ class JobRepo(Repo):
         self.con.execute(f"UPDATE jobs SET status = 'cancelled', finished_at = {NOW} WHERE id = ? AND status = 'cancelling'", (jid,))
 
 
+class LabelRepo(Repo):
+    """labels (TLD-0026): one row per labelled frame of a task."""
+
+    SQL = "SELECT video_id, frame, status, objects, source, updated_at FROM labels"
+
+    @staticmethod
+    def as_label(row):
+        return {**dict(row), "objects": json.loads(row["objects"])}
+
+    def get(self, task, vid, frame):
+        """The frame's label, or None."""
+        row = self.con.execute(self.SQL + " WHERE task = ? AND video_id = ? AND frame = ?", (task, vid, frame)).fetchone()
+        return row and self.as_label(row)
+
+    def put(self, task, vid, frame, status, objects, source):
+        """The frame's label, replacing the one there was: a frame is written whole."""
+        self.con.execute(f"""INSERT INTO labels (task, video_id, frame, status, objects, source) VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (task, video_id, frame) DO UPDATE SET status = excluded.status, objects = excluded.objects,
+            source = excluded.source, updated_at = {NOW}""", (task, vid, frame, status, json.dumps(objects), source))
+
+    def frames(self, task, vid):
+        """{frame: status} of the video's labelled and skipped frames."""
+        return dict(self.con.execute("SELECT frame, status FROM labels WHERE task = ? AND video_id = ?", (task, vid)).fetchall())
+
+    def stats(self, task):
+        """Per video with labels: frames done (with objects, and empty), skipped, and the objects."""
+        return [dict(r) for r in self.con.execute("""SELECT video_id, sum(status = 'done' AND objects != '[]') AS done,
+            sum(status = 'done' AND objects = '[]') AS empty, sum(status = 'skipped') AS skipped,
+            sum(json_array_length(objects)) AS objects FROM labels WHERE task = ? GROUP BY video_id""", (task,))]
+
+
 class Repos:
     """The repositories of one session, sharing its connection and its transaction."""
 
     def __init__(self, con):
         self.videos, self.strokes, self.court, self.jobs = VideoRepo(con), StrokeRepo(con), CourtRepo(con), JobRepo(con)
+        self.labels = LabelRepo(con)
