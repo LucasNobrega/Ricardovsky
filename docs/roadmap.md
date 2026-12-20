@@ -181,7 +181,7 @@ Use the [evaluation protocol](#data-science-opportunities) for all phases. Histo
 |---|---|---|
 | sprint / top speed, average and median speed, distance, court coverage heatmap | B | 4 ✅, 8 (median) |
 | steps per point and to reach the ball | B | 8 (needs the ball's hits, 5) |
-| split step: timing ✅, width | B | 8 |
+| split step: timing ✅, width ✅ (metres with a court, hip widths without) | B | 8 |
 | split step against the opponent's hit; reaction time | B (BB better) | 8 from the ball's hits; 7 for the opponent's body |
 | when the stroke begins and ends | B | 3 ✅, 10 (better) |
 | stroke class, contact moment | B | 3 ✅, 10 |
@@ -240,7 +240,7 @@ Exit: both players tracked on the owner's match video, with identity kept across
 
 ### 8 · Movement v2 🔜 planned
 It finishes the footwork list in 2D, from data that exists:
-- split-step width (the feet apart at landing), reaction time (from the opponent's hit to the first move), split-step timing against the opponent's hit;
+- split-step width (the feet apart at landing) ✅: metres through the court, hip widths without one; reaction time (from the opponent's hit to the first move), split-step timing against the opponent's hit;
 - steps from the opponent's hit to the contact, per stroke and averaged; median and average speed;
 - **a view without the video:** the skeleton over a plain court drawing, and the court map replaying the movement.
 

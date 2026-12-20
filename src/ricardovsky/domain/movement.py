@@ -15,6 +15,7 @@ SPEED_S = 0.2  # speed: displacement over this window, centred
 MAX_SPEED = 7.0  # m/s: faster is the track jumping (pose errors, someone else), not a tennis player
 STEP_S, STEP_SPEED, STEP_MIN = 0.1, 1.0, 0.2  # a step: an ankle faster than STEP_SPEED m/s that covers STEP_MIN m or more
 SPLIT_MIN_S, SPLIT_MAX_S, SPLIT_DIP = 0.3, 1.5, 0.03  # split step: the hips' dip, torso lengths, in this window (v1's)
+SPLIT_WIDTH_S = 0.04  # split-step width: the median over this either side of the landing (a frame or two)
 STANCES = [(30, "open"), (60, "semi-open"), (105, "neutral"), (math.inf, "closed")]  # upper bound in degrees, band
 
 
@@ -142,7 +143,13 @@ def stance(left, right, forehand, hand):
 
 
 def split_step(smooth, c, fps):
-    """Seconds from the split step's landing to contact frame c: the hips' lowest point (largest image y, torso
+    """Seconds from the split step's landing to contact frame c; None without one."""
+    f = landing(smooth, c, fps)
+    return None if f is None else round((c - f) / fps, 2)
+
+
+def landing(smooth, c, fps):
+    """The split step's landing frame before contact frame c: the hips' lowest point (largest image y, torso
     lengths) SPLIT_MAX_S to SPLIT_MIN_S before c, SPLIT_DIP below both sides of the window; None without one."""
     lo, hi, y, torso = max(c - round(SPLIT_MAX_S * fps), 0), c - round(SPLIT_MIN_S * fps), [], []
     for j in smooth[lo:max(hi, lo)]:
@@ -156,13 +163,31 @@ def split_step(smooth, c, fps):
     y = np.array(y) / max(float(np.median(torso)), 1.0)  # one torso for the window: the dip itself stretches it
     i = int(np.argmax(y))
     if 0 < i < len(y) - 1 and y[i] - max(y[:i].min(), y[i + 1:].min()) >= SPLIT_DIP:
-        return round((c - lo - i) / fps, 2)
+        return lo + i
     return None
+
+
+def split_width(a, smooth, f, fps):
+    """(metres, hip widths): the feet apart at the split step's landing frame f, the median over SPLIT_WIDTH_S either
+    side: in court metres where the court places both ankles, and as a share of the hip width in the picture, which
+    needs no court (side views). Either None when unseen."""
+    k = max(1, round(SPLIT_WIDTH_S * fps))
+    near = range(max(f - k, 0), min(f + k + 1, len(smooth)))
+    metres = [np.linalg.norm(a[g, 0] - a[g, 1]) for g in near if np.isfinite(a[g]).all()]
+    hips = []
+    for g in near:
+        j = smooth[g]
+        if j and all(j[i] for i in (L_HIP, R_HIP, L_ANK, R_ANK)):
+            hip = np.linalg.norm(np.subtract(j[L_HIP], j[R_HIP]))
+            if hip > 1:
+                hips.append(np.linalg.norm(np.subtract(j[L_ANK], j[R_ANK])) / hip)
+    return (round(float(np.median(metres)), 2) if metres else None, round(float(np.median(hips)), 1) if hips else None)
 
 
 def stroke_stats(a, shot, smooth, fps, strokes, hand):
     """Per stroke {id, contact [x, y] m, stance, stance_deg, base_m (between the ankles), moved_m and top_speed from
-    start to contact (to the end without one), split_s (none for a serve)}, each None when unseen."""
+    start to contact (to the end without one), split_s (none for a serve), split_width_m and split_width_hips (the feet
+    apart at the split step's landing, in metres with a court and in hip widths)}, each None when unseen."""
     mid, last = midpoint(a), len(a) - 1
     v = speed(mid, shot, fps)
 
@@ -176,7 +201,11 @@ def stroke_stats(a, shot, smooth, fps, strokes, hand):
         row = {"id": s["id"], "contact": None, "stance": None, "stance_deg": None, "base_m": None,
                "moved_m": round(float(np.nansum(run)) / fps, 1) if np.isfinite(run).any() else None,
                "top_speed": round(float(np.nanmax(run)), 1) if np.isfinite(run).any() else None,
-               "split_s": None if c is None or s["type"] == "serve" else split_step(smooth, c, fps)}
+               "split_s": None, "split_width_m": None, "split_width_hips": None}
+        f = None if c is None or s["type"] == "serve" else landing(smooth, c, fps)
+        if f is not None:
+            row["split_s"] = round((c - f) / fps, 2)
+            row["split_width_m"], row["split_width_hips"] = split_width(a, smooth, f, fps)
         if c is not None and np.isfinite(mid[c, 0]):
             row["contact"] = mid[c].round(2).tolist()
         if c is not None and np.isfinite(a[c]).all():

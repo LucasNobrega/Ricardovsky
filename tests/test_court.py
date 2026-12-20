@@ -161,6 +161,7 @@ def test_movement_stats():
     from ricardovsky.domain.movement import (
         speed,
         split_step,
+        split_width,
         stance,
         steps,
         stroke_stats,
@@ -193,6 +194,15 @@ def test_movement_stats():
         p[f][5], p[f][6], p[f][11], p[f][12] = [600, 300], [680, 300], [610, 430 + dip], [670, 430 + dip]
     assert split_step(p, 50, fps) == 0.48  # landed 12 frames before contact
     assert split_step([[None] * 17] * n, 50, fps) is None
+    # its width: the ankles 0.9 m apart on the court, 150 px in the picture against 60 px of hips; no court: no metres
+    w = np.full((n, 2, 2), np.nan)
+    w[30:46] = [[-0.45, -12], [0.45, -12]]
+    for f in range(n):
+        p[f][15], p[f][16] = [565, 560], [715, 560]
+    assert split_width(w, p, 38, fps) == (0.9, 2.5)
+    assert split_width(np.full((n, 2, 2), np.nan), p, 38, fps) == (None, 2.5)
+    [row] = stroke_stats(w, shot, p, fps, [{"id": 1, "type": "forehand", "start_s": 1.6, "contact_s": 2.0, "end_s": 2.4}], "right")
+    assert (row["split_s"], row["split_width_m"], row["split_width_hips"]) == (0.48, 0.9, 2.5), row
 
     for (left, right), fh, hand, band in [
             (((-0.5, 0), (0.5, 0)), True, "right", "open"), (((0, 0.8), (0, 0)), True, "right", "neutral"),

@@ -245,7 +245,7 @@ def check_court(c, vid):
     sets = c.get(f"/api/videos/{vid}/stroke-sets").json()
     strokes = c.get(f"/api/stroke-sets/{sets[0]['id']}/strokes").json()
     moves = c.get(f"/api/stroke-sets/{sets[0]['id']}/movement").json()
-    assert [m["id"] for m in moves] == [s["id"] for s in strokes] and strokes and {"stance", "split_s"} <= moves[0].keys(), moves
+    assert [m["id"] for m in moves] == [s["id"] for s in strokes] and strokes and {"stance", "split_s", "split_width_m", "split_width_hips"} <= moves[0].keys(), moves
     assert c.get("/api/stroke-sets/999/movement").status_code == 404
     motion = c.get(f"/api/stroke-sets/{sets[0]['id']}/motion").json()  # TLD-0029: the body unseen, no objects file
     assert [m["id"] for m in motion] == [s["id"] for s in strokes] and motion[0]["head_speed"] is None, motion
