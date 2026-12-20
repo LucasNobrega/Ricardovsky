@@ -158,7 +158,7 @@ export class StrokeEditor {
     this.reset();
     this.say(`${wasEditing ? "Updated" : "Saved"} ${typeInfo(body.type)[1]} ${fmt(body.start_s)}–${fmt(body.end_s)}.`);
     await this.store.load();
-    if (!wasEditing) $("stroke-list").scrollTop = 0; // the new stroke is the top row
+    if (!wasEditing && !$("stroke-chronological").checked && !$("stroke-filter").value) $("stroke-list").scrollTop = 0;
   }
 }
 
@@ -300,6 +300,7 @@ export class StrokeList {
       if (sel && $("loop").checked && !v.paused && t >= sel.end_s) player.seekFrame(player.frameOf(sel.start_s));
     });
     $("stroke-filter").onchange = () => this.renderList();
+    $("stroke-chronological").onchange = () => this.renderList();
     this.panes();
   }
 
@@ -335,7 +336,8 @@ export class StrokeList {
   renderList() {
     const { strokes, setId } = this.store;
     const filter = $("stroke-filter");
-    const { counts, selected, rows } = reviewList(strokes, setId === this.listSetId ? filter.value : "");
+    const { counts, selected, rows } = reviewList(strokes,
+      setId === this.listSetId ? filter.value : "", $("stroke-chronological").checked);
     this.listSetId = setId;
     filter.replaceChildren(new Option(`All types (${strokes.length})`, ""),
       ...TYPES.filter(([type]) => counts.has(type)).map(([type, label]) => new Option(`${label} (${counts.get(type)})`, type)));
