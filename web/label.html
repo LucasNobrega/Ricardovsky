@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Labelling · Ricardovsky</title>
+  <title>Strokes · Ricardovsky</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -11,22 +11,30 @@
     <nav class="nav" aria-label="Main">
       <span class="brand">Ricardovsky</span>
       <a href="/">Home</a>
-      <a href="/label" aria-current="page">Labelling</a>
-      <a href="/training">Training data</a>
+      <a href="/label" aria-current="page">Strokes</a>
+      <a href="/training">Racket</a>
     </nav>
-    <label class="inline">Video <select id="video-select"></select></label>
     <p class="status" role="status" aria-live="polite">
       <span class="dot" aria-hidden="true"></span>
       <span id="status-text">Checking server…</span>
     </p>
   </header>
+  <div class="subbar">
+    <div class="video-search">
+      <label for="video-search" class="sr-only">Video</label>
+      <input type="search" id="video-search" role="combobox" aria-expanded="false" aria-controls="video-results"
+        aria-autocomplete="list" aria-keyshortcuts="/" autocomplete="off" spellcheck="false"
+        placeholder="Search videos: player, tournament, year… ( / )">
+      <ul id="video-results" role="listbox" aria-label="Videos" hidden></ul>
+    </div>
+  </div>
 
   <main class="layout">
-    <h1 class="sr-only">Labelling</h1>
+    <h1 class="sr-only">Strokes</h1>
 
     <section class="panel viewer" aria-labelledby="viewer-h">
       <h2 id="viewer-h" class="sr-only">Viewer</h2>
-      <p id="viewer-msg" class="stage-msg" role="alert">Pick a video from the Video menu above.</p>
+      <p id="viewer-msg" class="stage-msg" role="alert">Search for a video above.</p>
       <div id="player" hidden>
         <div class="stage">
           <video id="video" preload="auto" playsinline disableremoteplayback></video>
@@ -102,6 +110,7 @@
         <details class="help">
           <summary>Keyboard shortcuts</summary>
           <dl>
+            <dt>/</dt><dd>Search for a video</dd>
             <dt>Space</dt><dd>Play / pause</dd>
             <dt>, and .</dt><dd>Previous / next frame</dd>
             <dt>← and →</dt><dd>Back / forward 1 s</dd>
