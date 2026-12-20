@@ -2,7 +2,14 @@
 in an unseen sequence, each with its type. CPU, a few seconds: python -m tests.test_learned"""
 import numpy as np
 
-from ricardovsky.engines.strokes.learned import LearnedStrokeSpotter, features, targets
+from ricardovsky.engines.strokes.fusion import FusionStrokeSpotter
+from ricardovsky.engines.strokes.learned import (
+    CLASSES,
+    HybridStrokeSpotter,
+    LearnedStrokeSpotter,
+    features,
+    targets,
+)
 from ricardovsky.engines.strokes.train import example, frame_scores, train
 
 FPS, SWING_S = 30, 0.6
@@ -68,7 +75,30 @@ def test_spotter():
         assert lab["start_s"] <= s["contact_s"] <= lab["end_s"], (s, lab)
 
 
+def test_hybrid():
+    """Fusion's strokes, the net's type; fusion's type without weights."""
+    import torch
+
+    from tests.test_strokes import forehand_swing
+    from tests.test_strokes import pose as doc
+
+    class Slice(torch.nn.Module):  # a net that says backhand_slice everywhere
+        def forward(self, x):
+            out = torch.zeros(1, len(CLASSES), x.shape[2])
+            out[0, CLASSES.index("backhand_slice")] = 5
+            return out
+
+    pose = doc(forehand_swing())
+    fusion = FusionStrokeSpotter().detect(pose)
+    assert [s["type"] for s in fusion] == ["forehand"], fusion
+    got = HybridStrokeSpotter(net=Slice()).detect(pose)
+    assert [(s["type"], s["type_from"]) for s in got] == [("backhand_slice", "net")], got
+    assert [s["contact_s"] for s in got] == [s["contact_s"] for s in fusion]
+    assert [(s["type"], s["type_from"]) for s in HybridStrokeSpotter().detect(pose)] == [("forehand", "rules")]
+
+
 if __name__ == "__main__":
     test_features()
+    test_hybrid()
     test_spotter()
     print("test_learned: ok")

@@ -78,7 +78,7 @@ def eval_strokes(args):
     (TLD-0010, TLD-0016); --spotter scores another spotter than [strokes] spotter."""
     p = argparse.ArgumentParser(prog="python -m ricardovsky.worker eval-strokes", description=eval_strokes.__doc__)
     p.add_argument("-o", "--out", help="also write the report here (markdown)")
-    p.add_argument("--spotter", help="the spotter to score instead of [strokes] spotter (rules, fusion, learned)")
+    p.add_argument("--spotter", help="the spotter to score instead of [strokes] spotter (rules, fusion, learned, hybrid)")
     a = p.parse_args(args)
     from dataclasses import asdict
 
@@ -122,14 +122,14 @@ def predictions(spotter, only=None):
 @command("train-strokes")
 def train_strokes(args):
     """Train the learned stroke spotter (TLD-0031) on every labelled video with a pose file, CPU or GPU, minutes;
-    --test VIDEO holds a video out and scores it per frame, and as strokes next to fusion."""
+    --test VIDEO holds a video out and scores it per frame, and as strokes: learned, hybrid (TLD-0033) and fusion."""
     p = argparse.ArgumentParser(prog="python -m ricardovsky.worker train-strokes", description=train_strokes.__doc__)
     p.add_argument("--test", action="append", default=[], metavar="VIDEO", help="a video filename to hold out (repeat it)")
     p.add_argument("--steps", type=int, default=3000)
     p.add_argument("-o", "--out", help="the weights (default: data/models/strokes-tcn.pt)")
     a = p.parse_args(args)
     from ricardovsky.engines.strokes.evaluate import evaluate
-    from ricardovsky.engines.strokes.learned import FILE, LearnedStrokeSpotter
+    from ricardovsky.engines.strokes.learned import FILE
     from ricardovsky.engines.strokes.train import example, frame_scores, save, train
 
     out = Path(a.out) if a.out else DATA.models / FILE
@@ -154,7 +154,9 @@ def train_strokes(args):
     if sets["test"]:
         record["test"] = frame_scores(net, [ex for ex, _ in sets["test"].values()])
         print("test, per frame:", record["test"])
-        for spotter in (LearnedStrokeSpotter(net=net), engines(lambda: CTX.engines("strokes", spotter="fusion"))["spotter"]):
+        for name in ("learned", "hybrid", "fusion"):  # with [strokes]' settings; the two nets the one just trained
+            spotter = engines(lambda n=name: CTX.engines("strokes", spotter=n))["spotter"]
+            spotter.net = net if name != "fusion" else None
             videos, _ = predictions(spotter, set(sets["test"]))
             print(f"\n# {type(spotter).__name__} on the held-out videos\n\n" + evaluate(videos))
     out.parent.mkdir(parents=True, exist_ok=True)
