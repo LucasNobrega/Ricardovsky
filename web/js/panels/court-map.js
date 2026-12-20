@@ -40,7 +40,11 @@ export class CourtMap {
     if (v.id !== this.video.id) return; // another video was selected meanwhile
     if (!r) return say($("court-map-msg"), "No body pose yet: run Body pose.");
     const seen = r.track.filter(Boolean), far = seen.filter(([, y]) => y > 0).length;
-    if (!seen.length) return say($("court-map-msg"), "No feet on a court yet: run Court, or place the court of a shot.");
+    if (!seen.length) { // no court: no map, but each stroke's split step still reads in hip widths
+      say($("court-map-msg"), "No feet on a court yet: run Court, or place the court of a shot.");
+      this.data = r;
+      return this.loadMoves();
+    }
     say($("court-map-msg"), `Feet on the court in ${seen.length} of ${r.track.length} frames ` +
       `(${Math.round((100 * seen.length) / r.track.length)}%)` +
       (far ? `; ${far} on the far half: the far player, whose strokes the Strokes step skips.` : "."));
@@ -69,7 +73,7 @@ export class CourtMap {
 
   stats() { // the video's numbers, and the split steps of the set shown
     if (!this.data) return;
-    const s = this.data.stats, z = s.zones_s, rows = [
+    const s = this.data.stats, z = s.zones_s, rows = !this.base ? [] : [ // no court: the split steps only
       ["Tracked", `${s.seconds.toFixed(1)} s`],
       ["Covered", `${m(s.distance_m)}, top speed ${s.top_speed == null ? "—" : `${s.top_speed.toFixed(1)} m/s`}`],
       ["Foot moves", `${s.steps} (rough)`],
@@ -82,9 +86,12 @@ export class CourtMap {
     });
     const split = rallies.filter((r) => r.split_s != null);
     if (rallies.length) {
-      const mean = split.reduce((t, r) => t + r.split_s, 0) / (split.length || 1);
+      const mean = (xs) => xs.reduce((t, x) => t + x, 0) / xs.length;
+      const m = split.map((r) => r.split_width_m).filter((x) => x != null);
+      const h = split.map((r) => r.split_width_hips).filter((x) => x != null);
       rows.push(["Split steps", `before ${split.length} of ${rallies.length} strokes` +
-        (split.length ? `, landing ${mean.toFixed(2)} s before contact on average` : "")]);
+        (split.length ? `, landing ${mean(split.map((r) => r.split_s)).toFixed(2)} s before contact on average` : "") +
+        (m.length ? `, feet ${mean(m).toFixed(2)} m apart` : h.length ? `, feet ${mean(h).toFixed(1)}× hip width apart` : "")]);
     }
     $("move-stats").replaceChildren(...rows.flatMap(([k, val]) => [
       Object.assign(document.createElement("dt"), { textContent: k }),
@@ -133,15 +140,17 @@ export class CourtMap {
   }
 
   draw(frame = this.player.shown) {
-    if (!this.base) return;
-    const g = this.canvas.getContext("2d"), t = frame / this.data.fps;
-    g.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    g.drawImage(this.base, 0, 0);
+    if (!this.data) return;
+    const t = frame / this.data.fps;
     const s = this.store.strokes.find((x) => x.start_s <= t && t <= x.end_s) || null;
     if (s !== this.shownStroke) { // the text changes with the stroke, not every frame
       this.shownStroke = s;
       this.strokeText(s);
     }
+    if (!this.base) return; // no court: the text only
+    const g = this.canvas.getContext("2d");
+    g.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    g.drawImage(this.base, 0, 0);
     if (s) this.path(g, s);
     const p = this.data.track[frame];
     if (p) this.dot(g, p, 4, token("--text"));
@@ -186,7 +195,11 @@ export class CourtMap {
     if (r.stance) parts.push(`${r.stance} stance (${r.stance_deg}°)`);
     if (r.base_m != null) parts.push(`feet ${r.base_m.toFixed(2)} m apart`);
     if (r.moved_m != null) parts.push(`moved ${m(r.moved_m)} from the start, top ${r.top_speed.toFixed(1)} m/s`);
-    if (r.split_s != null) parts.push(`split step ${r.split_s.toFixed(2)} s before contact`);
+    if (r.split_s != null) {
+      const wide = r.split_width_m != null ? `, feet ${r.split_width_m.toFixed(2)} m apart`
+        : r.split_width_hips != null ? `, feet ${r.split_width_hips.toFixed(1)}× hip width apart` : "";
+      parts.push(`split step ${r.split_s.toFixed(2)} s before contact${wide}`);
+    }
     $("move-stroke").textContent = `${typeInfo(s.type)[1]} at ${s.start_s.toFixed(2)} s: ${parts.join(" · ") || "feet not seen"}.`;
   }
 }
