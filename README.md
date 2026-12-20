@@ -8,6 +8,8 @@ Where the project stands and what comes next: [docs/roadmap.md](docs/roadmap.md)
 
 Architecture: [docs/architecture.md](docs/architecture.md).
 
+[Engineering and product evaluation · 20 December 2026](docs/evaluation-2026-12-20.md)
+
 | Directory | What | Runs in |
 |---|---|---|
 | `web/` | the two pages (vanilla JS, no build step) | the browser |
