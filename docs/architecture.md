@@ -146,12 +146,13 @@ make deploy                     # the app, then the worker service that runs the
 make pose VIDEO=data/clip.mp4   # -> data/poses/clip.mp4.json; prints frame count, id switches, coverage per joint
 ```
 
-`PosePipeline.run()` runs in four steps (track, stitch, smooth, contract; each stage the implementation `[pose]` names):
+`PosePipeline.run()` runs in five steps (track, stitch, smooth, who is who, contract; each stage the implementation `[pose]` names):
 
 1. **Detect and track** (`detect.py`). YOLO26m-pose (COCO-17 keypoints) plus BoT-SORT (`botsort.yaml`) on every k-th frame, which gives boxes and keypoints per tracker id. k = round(fps / `max_fps`) (30 by default, so 2 for a 60 fps video, 1 for 30 or 25; `max_fps = 0` is every frame); the stitch runs on those samples at fps / k, and its result is spread back to the frames, NaN between samples, which the smoother fills ([TLD-0034](tld/0034-pose-stride.md)).
 2. **Stitch the near player** (`stitch.py`). Seed with the id that has the biggest summed box area. When that id ends, continue with the first id that starts within 0.5 s and whose box centre is within one box-width of the last box. The same rule runs backwards from the seed's first frame. Anything else is left as a gap, because a gap is better than a jump to another person. Edited footage cuts between camera shots and the player reappears elsewhere, so when a chain stops, the biggest unused id that shares no frame with the chosen ones, lasts at least 1 s and is at least half the first seed's height starts a new chain (the far player and ball kids are much smaller). The frames where the id changed, both same-shot bridges and new chains after a cut, are listed in `id_switches`. With the video's court (the pose step reads it once Court has run), an id whose feet (the box's bottom centre) stand on the far half in most of its frames is never seeded or chained, so a close-up of the far player after a cut is not followed ([TLD-0019](tld/0019-near-player-by-court.md), #18). With the court and `[pose] players = "both"` (the default), the same stitch runs a second time among the ids on the far half only, which gives the far player ([TLD-0022](tld/0022-both-players.md)); it is smoothed the same way, between its own `id_switches`. `players = "near"` skips it.
 3. **Smooth** (`smooth.py`). Points below `conf` are dropped, gaps up to `max_gap_s` are filled linearly, and each contiguous run gets a Savitzky-Golay filter (`window_s`, `polyorder`). The filter is zero-lag, and longer gaps stay gaps. Each segment between two `id_switches` is smoothed on its own, so nothing is interpolated or blended across a camera cut.
-4. **Write** (`contract.py`). The output is the keypoints file below; `python -m ricardovsky.worker pose VIDEO --render out.mp4` (`render.py`) also burns the skeleton into a video for debugging.
+4. **Who is who** (`people.py`, [TLD-0035](tld/0035-one-person-across-changeovers.md), only when both players are tracked). Each track's segments (its seen frames between `id_switches`) get a look: the shirt's (shoulders to hips) and the shorts' (hips to knees) HSV histograms on up to 6 frames. A near and a far segment that overlap in time are linked, being two people, and each linked group is sorted into person 0 and 1 by the closer mean looks, repeated until stable. Person 0 is the first near segment's. Players change ends every odd game, so the near track is not always the same person.
+5. **Write** (`contract.py`). The output is the keypoints file below; `python -m ricardovsky.worker pose VIDEO --render out.mp4` (`render.py`) also burns the skeleton into a video for debugging.
 
 **File contract v1** (`data/poses/<video filename>.json`, local only like the rest of `data/`):
 
@@ -165,6 +166,7 @@ make pose VIDEO=data/clip.mp4   # -> data/poses/clip.mp4.json; prints frame coun
 | `raw` | per frame, 17 × `[x, y, conf]` or `null` (not seen, or below `conf`) |
 | `smooth` | per frame, 17 × `[x, y]` or `null` |
 | `far` | the far player ([TLD-0022](tld/0022-both-players.md)): `{id_switches, raw, smooth}` as above, or `null` (not tracked, or no court). Added to v1: the other keys are unchanged, and `raw`/`smooth` stay the near player's |
+| `people` | on the near track and on `far`, when both are tracked ([TLD-0035](tld/0035-one-person-across-changeovers.md)): `[[first_frame, last_frame, person]]`, one per segment, person 0 or 1, the same person across both tracks. Added to v1 |
 
 Points are in source pixels (x right, y down, origin top-left). Frame `i` is shown from `i/fps` to `(i+1)/fps`.
 

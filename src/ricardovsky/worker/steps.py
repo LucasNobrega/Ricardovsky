@@ -82,7 +82,14 @@ class PoseStep(Step):
         return (f"{seen}/{len(raw[::k])} frames{f' (posed 1 in {k}, the rest filled in)' * (k > 1)}, {len(doc['id_switches'])} id switches"
                 + (f", from {n} pick{'s' * (n != 1)}" if n else "")
                 + (f"; far player in {far} frames" if doc["far"] else "")
+                + (f"; near half: person 1 in {share(doc['people']):.0%} of frames (TLD-0035)" if doc.get("people") else "")
                 + court_note(shots))
+
+
+def share(people):
+    """The share of a track's frames that are person 1."""
+    n = [b - a + 1 for a, b, _ in people]
+    return sum(m for m, (*_, p) in zip(n, people) if p) / max(sum(n), 1)
 
 
 def court_note(shots):
