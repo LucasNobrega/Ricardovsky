@@ -40,6 +40,8 @@ make train-strokes ARGS="--test-camera side"     # ... every video with that Cam
 make eval-racket                                 # racket tracking vs RacketVision's test labels (ARGS="--tracker interp"; GPU once)
 make dataset-racket                              # the Racket page's labels as a dataset, split by video (TLD-0027)
 make train-racket                                # racket keypoints (TLD-0011): fine-tune on RacketVision tennis + ours (GPU, up to 8 h); kept only if better on our test
+make kaggle-racket                               # ... or on a free Kaggle GPU: the set as data/kaggle/racket-data.zip; kaggle/train_racket.py says how
+make train-racket ARGS="--weights racket-best.pt"  # score Kaggle's weights against the current model, promote only if better
 .venv/bin/python -m ricardovsky.worker pose match.mp4 -o out.json --render out.mp4   # same, plus a video with the skeleton burned in
 .venv/bin/python -m tests.test_pose             # stitching, smoothing and JSON contract self-check
 .venv/bin/python -m tests.test_worker           # worker: claim, cancel, crash recovery, atomic write (no GPU)
