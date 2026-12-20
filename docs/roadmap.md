@@ -1,8 +1,74 @@
 # Roadmap
 
-**Ricardovsky: record your tennis, get a coach's eye on it.** A player records a practice or a match on a phone, or on two phones, and uploads it. Ricardovsky finds the court, the ball, both players' bodies and rackets, and recognises every stroke. The player can correct any of it. It then shows them how they move, how they swing, how their match went, and how they compare with a reference player. In the long term it gives conclusions and concrete tips.
+**Next outcome — a club player can find and review their own forehands from one phone recording without help.** We should prove that experience before expanding into coaching, match adjudication or 3D reconstruction.
 
-Updated 2026-12-19. Each phase ships as TLDs and PRs ([index](tld/README.md)); open questions live in [GitHub issues](https://github.com/LucasNobrega/Ricardovsky/issues).
+[Delivery plan](#delivery-plan) · [Data science](#data-science-opportunities) · [Release criteria](#release-criteria) · [Technical progress](#progress) · [Long-term phases](#phases)
+
+## Current assessment
+
+20 December 2026 · Based on the [engineering review](evaluation-2026-12-20.md) and the implementation through [player identity step 1](tld/0035-one-person-across-changeovers.md). The dates and targets below are proposals. The numbered phases retain their design history and dependencies.
+
+| Area | What works today | What limits the next release |
+|---|---|---|
+| Player experience | Upload, camera check, playback, overlays, editable labels and multiple stroke sets | Users need to understand processing steps. The home page still foregrounds manual labelling. A short path to replay and a session summary are missing. |
+| Vision | Court fitting, both pose tracks, appearance grouping, ball and racket tracking, 2D motion | Person selection across changeovers is incomplete. Occlusion, interpolation and camera movement can distort derived measurements. |
+| Evidence | Rules, fusion, temporal and hybrid baselines with per-video comparisons | Broadcast results cover few players. Mixed annotations and repeated use of test sets can bias comparisons. |
+| Operations | Local web app, persistent jobs, cancellation, recovery, migrations and CI | Holdout training can overwrite inference weights. Hardware cost, browser workflows and multi-user access need testing. |
+| Presentation | Source, design records and a worked model comparison | A visitor still needs a cleared, playable example to judge results without a GPU. |
+
+## Delivery plan
+
+Proposed eight-week cycle, 4 January–28 February 2027. Assume one part-time developer. Each week has one primary deliverable. Begin recruiting volunteers in week 1 and collect footage throughout. If permission or labels arrive late, keep the demo local, report the shortfall and move the pilot date. Keep the evaluation criteria fixed.
+
+| Week | Lead responsibility | Deliverable and acceptance check |
+|---|---|---|
+| 1 · 4–10 Jan | Engineering | **Protect experiments.** Give runs unique output directories and manifests with code, input hashes, split, configuration, seed, hardware and metrics. A holdout run must leave the active checkpoint checksum unchanged. Test explicit promotion and rollback. |
+| 2 · 11–17 Jan | Data science | **Freeze the evaluation protocol.** Inventory labels, group related clips, mark coverage and test partial and mixed annotations. Publish split counts and verify zero source, session or player overlap across partitions. |
+| 3 · 18–24 Jan | Product | **Show one rally.** Record a short walkthrough on cleared footage with original frames, overlays, one missed detection and its correction. Test a precomputed read-only replay without a GPU, write access or a live worker. |
+| 4 · 25–31 Jan | Vision | **Baseline on phones.** Target five players with two sessions each for the first diagnostic sample. Compare fusion and hybrid on the same covered intervals. Publish failures, support counts, timing, memory and cost per video minute. Keep final test players sealed. |
+| 5 · 1–7 Feb | Engineering | **Fix the biggest observed error.** Choose one cause by frequency and player impact, such as wrong identity or late contact. Add a regression clip or synthetic fixture, rerun validation and document gains and regressions. |
+| 6 · 8–14 Feb | Product | **Make review self-service.** Guide upload, camera check, player selection and analysis. Show stroke counts and a replay list by type. Test an empty result, a failed job, a correction and a return visit in the browser. |
+| 7 · 15–21 Feb | Operations | **Rehearse a private pilot.** Run the access, deletion, recovery and capacity checks below. Use supervised local sessions if remote access is unready. |
+| 8 · 22–28 Feb | Product | **Observe five first-time players.** Record unassisted completions, time to first useful replay, corrections and failure reasons. Publish a decision to expand, repeat or narrow the pilot. |
+
+At each weekly review, attach a demo, test result or benchmark to the relevant [issue](https://github.com/LucasNobrega/Ricardovsky/issues). Record the remaining risk and choose one next action. If capacity falls short, defer new metrics and visual polish first. Keep data integrity, permissions and access controls in scope.
+
+## Data science opportunities
+
+**First establish the ground truth.** Inventory videos, source matches, players, sessions, cameras, frame rates, handedness, class counts and fully labelled time ranges. Record permission for analysis, training and public display separately. Use pseudonymous IDs and keep raw footage private by default. Have a second reviewer label a sample independently. Report type agreement and median contact disagreement in frames and milliseconds before choosing a timing tolerance.
+
+| Question | Experiment | Decision it informs |
+|---|---|---|
+| Does the hybrid help club players? | Compare rules, fusion, learned and hybrid per session. Report detection precision/recall, matched-type macro-F1, confusion matrices and joint time-and-type F1. | Change the default only if joint F1 improves on validation without a meaningful recall loss. Define the acceptable loss before running. |
+| Do timing cues help? | Train with and without fusion contact peaks, ball turns and wrist speed on identical splits and seeds. Compare timing errors, detection F1 and runtime, including clips with missing ball tracks. | Retain the extra inputs only if improvements repeat across players. |
+| Which recordings fail? | Break down misses and false positives by camera height, angle, device, lighting, surface, FPS, level and handedness. Compare broadcast and phone footage separately. | Improve capture guidance or target new data before changing the model. |
+| Where does error enter the pipeline? | Replace one predicted input at a time with reviewed court, pose, ball or racket labels. Compare downstream contact error and stroke F1 on identical clips. | Prioritise the component whose correction recovers the most missed or mistimed strokes. |
+| Which labels are worth collecting? | Compare uncertainty sampling, fusion/network disagreement and random selection at equal annotation time. Keep evaluation clips out of the pool. | Adopt active learning only if validation gains per annotator hour improve over random sampling. |
+| When should a measurement be hidden? | Separate observed, interpolated and corrected points. Compare confidence bands to actual errors and plot error against retained coverage. Check 2D speed against synchronised reference footage. | Decide when to show a value, warn or withhold it. Defer absolute speed claims without reference data. |
+| Is the session useful? | Track time from upload and separately from analysis completion to first replay, edits per ten predictions and voluntary repeat use with consent. | Distinguish slow inference from confusing navigation. Prioritise the larger source of abandonment. |
+
+**Scoring rules.** Use separate training, validation and final test groups. Any racket dataset repeatedly used for promotion belongs in validation. Freeze a fresh test set before model selection. Score predictions only inside reviewed ranges. Match once per event, separate exact contacts (report ±150 ms and frame error) from live intervals, and include fully reviewed negative footage. Report denominators, per-player results and paired differences. With sufficient independent players, bootstrap by player for uncertainty intervals. Avoid treating neighbouring frames as independent samples.
+
+**Collection after the pilot.** Aim for 20–30 players, 50–100 sessions, 3,000–5,000 strokes, at least five courts and three devices. Seek underrepresented classes, left-handers, varied skill levels, indoor and outdoor light, and 25–60 FPS. These are recruitment targets. Use learning curves and uncertainty to decide whether more data is needed.
+
+**Component benchmarks.** Track court reprojection error, player identity switches per changeover, pose and racket keypoint accuracy, ball recall and localisation, bounce timing and position, and movement distance error. For training decisions, pair each component score with the effect on the player-facing result.
+
+## Release criteria
+
+| Decision | Evidence required |
+|---|---|
+| Publish a portfolio demo | Document rights for example footage, weights and assets. Use a read-only export with no private metadata, upload route or job controls. Verify playback in a fresh browser. |
+| Invite remote testers | Authenticate users and enforce ownership on video, derived files, labels and jobs. Demonstrate that a second account cannot read, change or cancel another user's work. Test HTTPS, quotas, retention, deletion, restore, worker failure alerts and interrupted-job recovery. |
+| Expand the pilot | Proposed target of at least four of five players finding and replaying their own forehand unaided within two minutes of analysis finishing. Record processing wait separately. Investigate every wrong-player result. Five users provide usability feedback only. |
+| Open public uploads | Require a separate release review of privacy, software and model licences, abuse controls, support capacity and cost. Measure queue delay, throughput, peak RAM/VRAM, disk growth and failure rate on target hardware before setting limits. |
+
+**Engineering follow-up.** Pin reproducible CPU and GPU environments and test a clean installation. Add browser coverage alongside the existing Python and JavaScript checks. Extract training and promotion from the worker CLI as their tests are added. Replace global application lookups where they impede experiment isolation. Keep the single-worker SQLite design until measurements justify a change.
+
+**Deferred beyond this cycle.** Full match scoring, new footwork metrics, multi-camera reconstruction, wearables, automated coaching and academy accounts. A basic replay list can ship independently of full phase 15 reports. Revisit the order after the pilot.
+
+## Long-term vision
+
+A player records practice on one or more phones, reviews movement and technique, corrects detections and compares sessions over time. Future coaching suggestions depend on validated measurements and evidence that the advice helps.
 
 ## Who it is for
 
@@ -41,12 +107,12 @@ flowchart LR
     P5["5 · Ball + racket 2D"]:::now
   end
   subgraph core["Product core: 2D, one camera"]
-    P6["6 · Real footage"]:::next
-    P7["7 · Both players"]:::next
-    P8["8 · Movement v2"]:::next
+    P6["6 · Real footage"]:::now
+    P7["7 · Both players"]:::now
+    P8["8 · Movement v2"]:::later
     P9["9 · Rallies + match stats"]:::later
-    P10["10 · Strokes v2: fusion"]:::later
-    P11["11 · Swing metrics 2D"]:::later
+    P10["10 · Strokes v2: fusion"]:::now
+    P11["11 · Swing metrics 2D"]:::done
   end
   subgraph depth["Depth: several cameras, 3D"]
     P12["12 · Sessions: several videos"]:::later
@@ -80,11 +146,10 @@ flowchart LR
 
   classDef done fill:#1f6f43,stroke:#3fd27f,color:#fff
   classDef now fill:#7a5a00,stroke:#f6c945,color:#fff
-  classDef next fill:#22476b,stroke:#5aa8f0,color:#fff
   classDef later fill:#2b313c,stroke:#6e7787,color:#e8ebf0
 ```
 
-**You are here:** the foundation is almost done. Body pose, the web app, strokes v1 and the court are in. The ball is in, and the racket's weights finish training tonight. **Next comes the product core:** run it on real player footage instead of broadcast (6), track both players (7) and finish the movement metrics (8). These three need nothing new, and they turn the analysis into something a club player would recognise.
+Green indicates implemented features, amber indicates active work and grey indicates future scope. Implementation status does not establish measurement accuracy. See the [delivery plan](#delivery-plan) for scheduling.
 
 ## Progress
 
@@ -94,12 +159,12 @@ flowchart LR
 | 2 · Web app | ✅ done | — | CI/CD, SQLite, library, player, labelling, upload, pipeline jobs, settings, worker service, videos on their own disk | TLD-[0001](tld/0001-ci-cd.md)–[0005](tld/0005-home-and-labelling-pages.md), [0007](tld/0007-video-pipeline-runs.md)–[0009](tld/0009-architecture-and-code-structure.md), [0013](tld/0013-managed-worker.md), [0015](tld/0015-object-oriented-structure.md), [0020](tld/0020-videos-folder.md) |
 | 3 · Strokes v1 | ✅ done | 1 | contact at wrist-speed peaks, class by rules, `make eval-strokes`, stroke sets | [TLD-0010](tld/0010-automatic-stroke-classification.md), [TLD-0012](tld/0012-stroke-sets.md) |
 | 4 · Court geometry | ✅ done | 1 | court per shot, camera, metres, near/far by court half, corrections, the court following the camera | [TLD-0014](tld/0014-court-geometry.md), [0017](tld/0017-player-on-court.md), [0019](tld/0019-near-player-by-court.md), [0021](tld/0021-court-follows-the-camera.md); left: #27, #22, #28 |
-| 5 · Ball + racket 2D | 🔨 in progress | 4 | ball track and bounces in metres ✅; racket keypoints (weights training) | [TLD-0011](tld/0011-ball-and-racket-tracking.md) |
-| 6 · Real footage | 🔨 in progress | 4 | own recordings as the test set, a capture guide ✅, court-level and phone cameras ✅ (crowds #54), picking the player ✅, skipping dead time ✅, a shaky camera | [TLD-0023](tld/0023-pick-the-player.md), [TLD-0024](tld/0024-trim-dead-time.md), [TLD-0025](tld/0025-capture-guide.md), #49–#53, #22, #28 |
-| 7 · Both players | 🔨 in progress | 1, 4 | the far player's pose ✅, shown near / far / both; one identity per person across changeovers | [TLD-0022](tld/0022-both-players.md), #43 |
-| 8 · Movement v2 | 🔜 next | 4, 5 | split-step width, steps to the ball, reaction time, median speed, a view without the video | — |
+| 5 · Ball + racket 2D | 🔨 in progress | 4 | ball track and bounces in metres ✅; racket keypoints with trained weights, validation pending | [TLD-0011](tld/0011-ball-and-racket-tracking.md) |
+| 6 · Real footage | 🔨 in progress | 4 | phone recording benchmarks, a capture guide ✅, court-level and phone cameras ✅ (crowds #54), picking the player ✅, skipping dead time ✅, a shaky camera | [TLD-0023](tld/0023-pick-the-player.md), [TLD-0024](tld/0024-trim-dead-time.md), [TLD-0025](tld/0025-capture-guide.md), #49–#53, #22, #28 |
+| 7 · Both players | 🔨 in progress | 1, 4 | the far player's pose ✅, shown near / far / both; appearance grouping implemented, person-specific attribution pending | [TLD-0022](tld/0022-both-players.md), #43 |
+| 8 · Movement v2 | 🔜 planned | 4, 5 | split-step width, steps to the ball, reaction time, median speed, a view without the video | — |
 | 9 · Rallies + match stats | 🔜 planned | 3, 5, 7 | rallies and points from the ball's hits and bounces; serve %, in/out, placement, speeds, coverage | — |
-| 10 · Strokes v2: fusion | 🔨 in progress | 5, 6, labels | precise contact and classes from pose + ball + racket ✅; the racket tracked through the swing ✅; live labelling ✅; a learned spotter on the pose ✅ built, off: it loses to fusion at 210 strokes, names the type better (96% vs 59% on Ferrer); the hybrid ✅ (fusion's strokes, the net's types: 145/151 right on Ferrer); next: the rules' "when" as the net's input, more labelled videos | [TLD-0016](tld/0016-strokes-v2-fusion.md), [TLD-0028](tld/0028-racket-tracking.md), [TLD-0030](tld/0030-live-stroke-labelling.md), [TLD-0031](tld/0031-learned-stroke-spotter.md), [TLD-0033](tld/0033-hybrid-stroke-spotter.md), #40, #19 |
+| 10 · Strokes v2: fusion | 🔨 in progress | 5, 6, labels | precise contact and classes from pose + ball + racket ✅; the racket tracked through the swing ✅; live labelling ✅; a learned spotter on the pose ✅ built, off: it loses to fusion at 210 strokes, names the type better (96% vs 59% on Ferrer); the hybrid ✅ (fusion's strokes, the net's types: 145/151 right on Ferrer); evaluate fusion timing cues as network inputs on new phone footage | [TLD-0016](tld/0016-strokes-v2-fusion.md), [TLD-0028](tld/0028-racket-tracking.md), [TLD-0030](tld/0030-live-stroke-labelling.md), [TLD-0031](tld/0031-learned-stroke-spotter.md), [TLD-0033](tld/0033-hybrid-stroke-spotter.md), #40, #19 |
 | 11 · Swing metrics 2D | ✅ done | 5, 10 | the motion model: the chain's angles and angular speeds, phases, sequencing, racket drop, finish, head speed (in the picture), lag, contact relative to the body | [TLD-0029](tld/0029-motion-model.md) |
 | 12 · Sessions: several videos | 🔜 planned | 4 | videos of one scene grouped, synced by sound, one court frame, fused tracks | — |
 | 13 · Ball in 3D | 🔜 planned | 9 (12 for triangulation) | flight between bounces in 3D; contact height, rising/falling, net clearance, serve speed | — |
@@ -108,9 +173,7 @@ flowchart LR
 | 16 · Platform | 🔜 planned | 6 | accounts, privacy, sharing, phone upload, GPU queue, hosting | #26 |
 | 17 · Wrist sensor: a watch app | 💡 idea | 10 | a Wear OS app (Pixel Watch) that records the racket wrist's accelerometer and gyroscope during practice; synced to the video at each contact; strokes counted and named, wrist speed, contact to the millisecond | — |
 
-Two things run through every phase:
-- **Labels.** Today: 34 strokes from one player, no slices. A number is only trusted with about 30 labels per class across 3+ videos ([TLD-0010](tld/0010-automatic-stroke-classification.md)). From phase 6 on, labels come from real player footage, not broadcast.
-- **Evaluation.** Every model is scored on videos it never saw, and every PR states its gain in numbers. From phase 6 on, the test set is the owner's own recordings.
+Use the [evaluation protocol](#data-science-opportunities) for all phases. Historical counts in design records describe individual experiments.
 
 ## What each measure needs
 
@@ -152,29 +215,30 @@ The court fitted to the lines in each camera shot gives the camera. From it: pos
 
 ### 5 · Ball + racket 2D 🔨
 - **Ball:** a heatmap model (RacketVision's TrackNetV3), outliers dropped, short gaps filled, never across a cut; bounces and hits in court metres ✅.
-- **Racket:** 5 keypoints per racket (YOLO26-pose fine-tuned on RacketVision tennis), the one nearest the racket-hand wrist. The weights finish training on 2026-12-19.
+- **Racket:** 5 keypoints per racket (YOLO26-pose fine-tuned on RacketVision tennis), the one nearest the racket-hand wrist. The overlay requires trained weights. See [racket tracking](tld/0028-racket-tracking.md).
 
-### 6 · Real footage 🔜 next
+### 6 · Real footage 🔨 in progress
 The product's videos are not broadcast. They come from a phone on a fence or tripod, lower and closer, 1080p, sometimes handheld.
-- **The owner's recordings become the test set:** one practice and one match from behind a baseline, and later the same with a side view. They are labelled and measured, and every phase after this reports on them.
-- **A capture guide** on the upload page covers where to put the phone, its height and its framing, and checks the first frames: is the court in view?
+- **Phone recordings.** Start with practice and match footage from behind the baseline. Reserve separate players for final testing.
+
 - **Pick the player** ✅ [TLD-0023](tld/0023-pick-the-player.md) (#49): a click on the near (and far) player, so a coach on the near half is never followed;
 - **Capture guide** ✅ [TLD-0025](tld/0025-capture-guide.md) (#50): How to film on the home page, and a camera check on a few frames after each upload;
 - **Trim dead time** ✅ [TLD-0024](tld/0024-trim-dead-time.md) (#52): the rallies from the ball's track, Skip dead time on the page (the steps still see every frame);
 - **Robustness:** court-level and low cameras (lines from long blobs first, so a crowd doesn't hide the court ✅ #54), a pretrained court-keypoint model where the line fit fails (#22, #28), the far baseline behind the net (#27), and a shaky handheld camera (stabilise on the court lines).
-- **Trim dead time:** cut out the time between points and while picking up balls, for the player's viewing and for the GPU's time.
+- **Future compute saving:** evaluate skipping inactive frames during inference separately from playback.
 
 Exit: court, pose and ball found on most frames of the owner's own videos, with numbers per video.
 
-### 7 · Both players 🔜 next
-Today the pose step follows the near player only, and deliberately ignores the far half ([TLD-0019](tld/0019-near-player-by-court.md)). Opponent metrics and match stats need both.
+### 7 · Both players 🔨 in progress
+The pose step supports both court halves. Linking tracks to a person and using that identity for stroke attribution are separate tasks.
+
 - the far player's skeleton as a second track, picked by the same court-half rule, `[pose] players` to track one or both, the page's Players select to show near, far or both ✅ [TLD-0022](tld/0022-both-players.md);
 - one identity per person for the whole video, across changeovers (#43), from appearance (clothes colour) and the court half ✅ [TLD-0035](tld/0035-one-person-across-changeovers.md) step 1 (tested on a simulated changeover; a match video still to come);
 - the player names the two people once ("me", "opponent") and the stats use those names.
 
 Exit: both players tracked on the owner's match video, with identity kept across every changeover.
 
-### 8 · Movement v2 🔜 next
+### 8 · Movement v2 🔜 planned
 It finishes the footwork list in 2D, from data that exists:
 - split-step width (the feet apart at landing), reaction time (from the opponent's hit to the first move), split-step timing against the opponent's hit;
 - steps from the opponent's hit to the contact, per stroke and averaged; median and average speed;
@@ -186,12 +250,12 @@ Points from the ball's events: a serve starts a point; it ends when the ball bou
 - **match stats:** first and second serve %, aces and double faults, serve placement, rough serve and ball speed (2D, from contact to bounce), where each stroke is hit from and lands, court coverage per player, rally-length distribution, points won by stroke and by rally length;
 - a score sheet the player can correct, which also fixes the point boundaries.
 
-### 10 · Strokes v2: fusion 🔜
-Pose, ball and racket together (TLD-0016 draft, #40): contact is where the ball turns near the racket head, interpolated between frames. The class comes from the racket's and the ball's side and the swing path, with a learned model kept only if it beats the rules on held-out videos. Every correction the player makes is recorded and used to re-fit and retrain (#19).
+### 10 · Strokes v2: fusion 🔨
+[Fusion](tld/0016-strokes-v2-fusion.md) uses ball and pose cues to estimate contact. The [hybrid](tld/0033-hybrid-stroke-spotter.md) uses the temporal network for classification. Evaluate on player-disjoint phone recordings before changing defaults. Track which corrections are eligible for retraining (#19).
 
-### 11 · Swing metrics 2D 🔜
+### 11 · Swing metrics 2D ✅ implemented
 Designed as motion, not frames: the racket tracked as a body held in the hand ([TLD-0028](tld/0028-racket-tracking.md)), and the player as a chain of segments whose angles, angular velocities and sequencing define each stroke's phases and measures ([TLD-0029](tld/0029-motion-model.md)).
-From the racket keypoints over each stroke: racket drop below the ball before the swing, the swing path (low to high), position at the end of the swing, wrist angle (forearm against the racket shaft), and contact distance to the body (rough in 2D). Racket head speed in m/s uses the racket's known length (about 0.69 m) as the scale, so it needs no 3D.
+Racket head speed uses an assumed 0.33 m head length for scale. Perspective and motion towards the net limit accuracy. Validate against independent measurements before using speed for coaching.
 
 ### 12 · Sessions: several videos of one scene 🔜
 A session groups videos filmed at the same time from different places, typically each baseline (BB) or back plus side (BS).
@@ -238,7 +302,7 @@ Alongside the phases, tools that make the next phase cheaper to build. Most of t
 | Tool | Status | Feeds | Tickets |
 |---|---|---|---|
 | Training data page: frames labelled for a model, the racket first (box + 5 points, the current model's guess to correct) | ✅ done | 10, and every trained model | [TLD-0026](tld/0026-training-data-page.md) |
-| Our racket labels into training: export split by video, both test sets, promotion | ✅ done (a real run waits for labels) | 10, 11 | [TLD-0027](tld/0027-own-racket-dataset.md) |
+| Our racket labels into training: export split by video, promotion using two evaluation sets | ✅ done (a real run waits for labels) | 10, 11 | [TLD-0027](tld/0027-own-racket-dataset.md) |
 | Next labelling tasks on the same page: the ball (a point), the court's 14 keypoints (#22), stroke contact frames | 💡 idea | 5, 6, 10 | — |
 
 ## Ideas, not scheduled yet
