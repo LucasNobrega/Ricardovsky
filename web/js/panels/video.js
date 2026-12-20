@@ -3,8 +3,6 @@
 import { $, dmy, say } from "../common.js";
 import { marks, search } from "../search.js";
 
-const MAX = 12; // suggestions shown
-
 export class VideoSwitcher {
   constructor(client, player) {
     this.api = client;
@@ -43,7 +41,7 @@ export class VideoSwitcher {
   }
 
   suggest() {
-    this.hits = search(this.videos, $("video-search").value).slice(0, MAX);
+    this.hits = search(this.videos, $("video-search").value); // all of them: the list scrolls
     this.active = Math.min(this.active, this.hits.length - 1);
     this.draw();
   }
