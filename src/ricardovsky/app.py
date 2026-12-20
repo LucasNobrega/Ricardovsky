@@ -59,6 +59,8 @@ class App:
             where = {**self.table_sources(section, cls.name, own),
                      **{f"{section}.{k}": sources.get(f"{section}.{k}", "override") for k in flat}}
             built[key] = cls(self.params(cls.Params, None, values, where))
+            if hasattr(cls, "models"):  # an engine that loads its own weights from data/models (the learned spotter)
+                built[key].models = self.data.models
         return built
 
     def from_file(self, section, key):

@@ -111,6 +111,7 @@ class LearnedStrokeSpotter(FusionStrokeSpotter):
     """The net's runs for what and when; fusion's contact inside each run (the ball's turn, else the wrist-speed peak)."""
 
     Params = LearnedParams
+    models = None  # the data folder's models/: the composition root (app.py) sets it, engines don't know data/
 
     def __init__(self, params=None, net=None):
         super().__init__(params)
@@ -120,11 +121,9 @@ class LearnedStrokeSpotter(FusionStrokeSpotter):
         if self.net is None:
             import torch
 
-            path = self.params.weights
-            if not path:
-                from ricardovsky.app import App
-
-                path = App.get().data.models / FILE
+            path = self.params.weights or (self.models / FILE if self.models else None)
+            if path is None:
+                raise ValueError("learned spotter: no weights ([strokes] weights, or the app's models folder)")
             saved = torch.load(path, map_location="cpu", weights_only=True)
             self.net = network(saved["width"])
             self.net.load_state_dict(saved["state"])
