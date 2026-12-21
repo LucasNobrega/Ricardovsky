@@ -17,12 +17,12 @@ def shortcuts(page):
     """)
     page.goto(BASE + "/label?video=1")
     page.get_by_text("Keyboard shortcuts · Edit").click()
-    page.locator("#key-mark-start").select_option("n")
+    page.locator("#binding-mark-start").select_option("n")
     page.locator("#key-save").click()
     expect(page.locator("#key-status")).to_contain_text("assigned to both")
     expect(page.locator("#mark-start")).to_have_attribute("aria-keyshortcuts", "Q")
-    page.locator("#key-mark-start").select_option("g")
-    page.locator("#key-hold-forehand").select_option("g")
+    page.locator("#binding-mark-start").select_option("g")
+    page.locator("#binding-hold-forehand").select_option("g")
     page.locator("#key-save").click()
     page.reload()
     expect(page.locator("#mark-start")).to_contain_text("(G)")
@@ -81,7 +81,7 @@ if __name__ == "__main__":
         for check in [shortcuts, racket]:
             tab = browser.new_page()
             errors = []
-            tab.on("pageerror", lambda e: errors.append(str(e)))
+            tab.on("pageerror", errors.append)
             check(tab)
             assert not errors, errors
             tab.close()

@@ -69,7 +69,7 @@ export class Shortcuts {
         $("key-groups").append(section);
       }
       const row = document.createElement("label"), select = document.createElement("select");
-      select.id = "key-" + id;
+      select.id = "binding-" + id;
       for (const value of choices) select.add(new Option(name(value), value));
       row.append(label, select);
       section.append(row);
