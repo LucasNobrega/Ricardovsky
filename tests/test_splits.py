@@ -7,9 +7,16 @@ from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from copy import deepcopy
 from unittest.mock import Mock, patch
 
+import numpy as np
+
 from ricardovsky.app import App
 from ricardovsky.domain.splits import PARTITIONS, partition, ranges, reviewed_labels
-from ricardovsky.engines.racket.train import RacketExport, RacketTrainer, better
+from ricardovsky.engines.racket.train import (
+    FailureCounts,
+    RacketExport,
+    RacketTrainer,
+    better,
+)
 from ricardovsky.engines.racket.yolo import YoloRacketDetector
 from ricardovsky.engines.strokes.evaluate import StrokeEvaluator
 from ricardovsky.engines.strokes.train import reviewed_examples
@@ -29,6 +36,21 @@ class Coverage(unittest.TestCase):
     def setUp(self):
         self.clip = {**recording("a"), "name": "a", "fps": 25, "labels": [shot(1), shot(4), dict(shot(2), contact_s=None)],
                      "pred": [shot(1), shot(2), shot(4)]}
+
+    def test_failure_counts(self):
+        result = Mock(orig_shape=(100, 100))
+        result.boxes.xywh.cpu().numpy.return_value = np.array([[50, 50, 40, 40], [50, 50, 38, 40]])
+        result.boxes.conf.cpu().numpy.return_value = np.array([.9, .4])
+        result.keypoints.xy.cpu().numpy.return_value = np.full((2, 5, 2), 50)
+        gt = np.array([.5, .5, .4, .4] + [.5, .5, 2] * 3 + [.3, .3, 1] + [0, 0, 0])
+        counts = FailureCounts(.1)
+        counts.add(result, [gt])
+        counts.add(result, [])
+        self.assertEqual(counts.rows["small"], [1, 1])
+        self.assertEqual(counts.rows["visible"], [3, 3])
+        self.assertEqual(counts.rows["hidden"], [0, 1])
+        self.assertEqual(counts.rows["low"], [0, 2])
+        self.assertEqual(counts.rows["high"], [1, 2])
 
     def test_mixed(self):
         original = deepcopy(self.clip)

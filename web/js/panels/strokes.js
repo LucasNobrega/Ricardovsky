@@ -214,6 +214,7 @@ export class StrokeSets {
     $("set-select").value = setId ?? "";
     $("set-select").disabled = !sets.length;
     for (const id of ["set-copy", "set-rename", "set-delete"]) $(id).disabled = !cur;
+    $("feedback-hint").hidden = cur?.source !== "auto";
     $("set-best").disabled = !cur || cur.is_best;
     $("compare-select").replaceChildren(new Option("Nothing", ""), ...sets.filter((x) => x !== cur).map(setOption));
     $("compare-select").value = compareId ?? "";

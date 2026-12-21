@@ -22,7 +22,7 @@ class Repo:
 class VideoRepo(Repo):
     """videos and players (TLD-0002)."""
 
-    SQL = """SELECT v.id, v.filename, p.name AS player, p.hand, v.played_on, v.tournament, v.camera, v.player_person,
+    SQL = """SELECT v.id, v.filename, p.name AS player, p.hand, v.played_on, v.tournament, v.camera, v.player_person, v.viewpoint, v.recording, v.slowdown,
         v.fps, v.duration_s, v.width, v.height, v.picks,
         b.id AS best_set_id, (SELECT count(*) FROM strokes s WHERE s.set_id = b.id) AS stroke_count  -- the best set's (TLD-0012)
         FROM videos v LEFT JOIN players p ON p.id = v.player_id
@@ -70,7 +70,7 @@ class VideoRepo(Repo):
     def set_hand(self, pid, hand):
         self.con.execute("UPDATE players SET hand = ? WHERE id = ?", (hand, pid))
 
-    COLUMNS = ("played_on", "tournament", "camera", "player_person", "player_id")
+    COLUMNS = ("played_on", "tournament", "camera", "player_person", "player_id", "viewpoint", "recording", "slowdown")
 
     def update(self, vid, cols):
         assert set(cols) <= set(self.COLUMNS), cols  # column names come from the fixed tuple
@@ -126,8 +126,46 @@ class StrokeRepo(Repo):
         return set_id
 
     def copy_strokes(self, to_set, from_set):
-        self.con.execute("INSERT INTO strokes (set_id, type, start_s, end_s, contact_s, notes)"
-                         " SELECT ?, type, start_s, end_s, contact_s, notes FROM strokes WHERE set_id = ?", (to_set, from_set))
+        # Snapshot the source before it can be renamed or deleted. Further copies inherit the same lineage.
+        self.con.execute("""UPDATE stroke_sets SET origin = (
+            SELECT CASE WHEN source = 'auto' THEN json_object('set_id', id, 'params', json(params)) ELSE origin END
+            FROM stroke_sets WHERE id = ?) WHERE id = ?""", (from_set, to_set))
+        self.con.execute("""INSERT INTO strokes (set_id, type, start_s, end_s, contact_s, notes, origin)
+            SELECT ?, type, start_s, end_s, contact_s, notes,
+                   coalesce(origin, CASE WHEN score IS NOT NULL OR
+                       (SELECT source FROM stroke_sets WHERE id = ?) = 'auto' THEN
+                       json_object('stroke_id', id, 'type', type, 'start_s', start_s, 'end_s', end_s,
+                                   'contact_s', contact_s, 'score', score) END)
+            FROM strokes WHERE set_id = ?""", (to_set, from_set, from_set))
+
+    def snapshot(self, sid):
+        row = self.one(f"stroke {sid}", """SELECT s.id, s.set_id, s.type, s.start_s, s.end_s, s.contact_s,
+            s.score, s.origin, t.source, t.origin AS copied FROM strokes s JOIN stroke_sets t ON t.id=s.set_id
+            WHERE s.id=?""", sid)
+        value = {k: row[k] for k in ("type", "start_s", "end_s", "contact_s")}
+        return row, value
+
+    def feedback(self, row, before, after):
+        if before == after or (row["source"] != "auto" and not row["copied"]):
+            return
+        origin = row["origin"]
+        if before and row["source"] == "auto" and not origin:
+            origin = json.dumps({**before, "stroke_id": row["id"], "score": row["score"]})
+            if after:
+                self.con.execute("UPDATE strokes SET origin=? WHERE id=?", (origin, row["id"]))
+        action = "add" if before is None else "remove" if after is None else "edit"
+        self.con.execute("""INSERT INTO stroke_feedback(set_id,stroke_id,action,origin,old_value,new_value)
+                            VALUES(?,?,?,?,?,?)""", (row["set_id"], row["id"], action, origin,
+                                                    before and json.dumps(before), after and json.dumps(after)))
+
+    def corrections(self, names):
+        """Edit actions in the selected manual set per training video. Labels remain the source of truth."""
+        return self.con.execute(f"""
+            SELECT v.filename, f.action, json_extract(f.old_value,'$.type') AS original,
+                   json_extract(f.new_value,'$.type') AS revised, count(*) AS n
+            FROM videos v JOIN stroke_feedback f ON f.set_id = {self.MANUAL}
+            WHERE v.filename IN (SELECT value FROM json_each(?))
+            GROUP BY v.id, f.action, original, revised ORDER BY n DESC""", (json.dumps(list(names)),))
 
     def clear_best(self, vid):
         self.con.execute("UPDATE stroke_sets SET is_best = 0 WHERE video_id = ? AND is_best", (vid,))
@@ -154,7 +192,7 @@ class StrokeRepo(Repo):
         """Aggregate at the database boundary. Only the allowed recordings participate in the joins."""
         allowed = json.dumps(list(names)) if names is not None else None
         return self.con.execute(f"""
-            SELECT v.id, v.filename, v.duration_s, v.fps, v.camera, v.player_id, p.hand, t.type,
+            SELECT v.id, v.filename, v.duration_s, v.fps, v.camera, v.viewpoint, v.recording, v.slowdown, v.player_id, p.hand, t.type,
                    count(t.id) AS n, count(t.contact_s) AS timed
             FROM videos v LEFT JOIN players p ON p.id = v.player_id
             LEFT JOIN strokes t ON t.set_id = {self.MANUAL}
@@ -182,15 +220,24 @@ class StrokeRepo(Repo):
         return [dict(r) for r in self.con.execute(self.STROKE_SQL + " WHERE set_id = ? ORDER BY start_s", (set_id,))]
 
     def add(self, set_id, fields):
-        return self.con.execute("INSERT INTO strokes (set_id, type, start_s, end_s, contact_s, notes) VALUES (?, ?, ?, ?, ?, ?)",
+        sid = self.con.execute("INSERT INTO strokes (set_id, type, start_s, end_s, contact_s, notes) VALUES (?, ?, ?, ?, ?, ?)",
                                 (set_id, *(fields.get(k) for k in self.FIELDS))).lastrowid
+
+        row, after = self.snapshot(sid)
+        self.feedback(row, None, after)
+        return sid
 
     def update(self, sid, fields):
         assert set(fields) <= set(self.FIELDS), fields
         if fields:
+            row, before = self.snapshot(sid)
             self.con.execute(f"UPDATE strokes SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?", (*fields.values(), sid))
 
+            self.feedback(row, before, self.snapshot(sid)[1])
+
     def delete(self, sid):
+        row, before = self.snapshot(sid)
+        self.feedback(row, before, None)
         self.con.execute("DELETE FROM strokes WHERE id = ?", (sid,))
 
 

@@ -96,6 +96,9 @@ def racket(page):
     page.keyboard.press("n")
     expect(page.locator("#msg")).to_contain_text("Saved 1")
     assert saved[1]["objects"][0]["points"][2][2] == 1, saved[1]
+    page.route("**/api/labelling/racket/next?mode=active*", lambda r: r.fulfill(json={**frame, "reason": "Keypoint uncertainty 93%"}))
+    page.select_option("#mode", "active")
+    expect(page.locator("#frame-info")).to_contain_text("Keypoint uncertainty 93%")
 
 
 if __name__ == "__main__":

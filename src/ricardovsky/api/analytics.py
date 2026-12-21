@@ -6,7 +6,7 @@ from itertools import islice
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from ricardovsky.api.diagnostics import diagnostics, legacy_videos
+from ricardovsky.api.diagnostics import diagnostics, feedback, legacy_videos
 from ricardovsky.app import App
 from ricardovsky.domain.splits import PARTITIONS
 from ricardovsky.storage import coverage, splits
@@ -37,7 +37,7 @@ def inventory(session, plan, staged):
         spec = rows.get(name) or staged.get(name)
         if r["id"] not in videos:
             videos[r["id"]] = {
-                **{k: r[k] for k in ("id", "filename", "camera", "duration_s", "fps", "hand", "player_id")},
+                **{k: r[k] for k in ("id", "filename", "camera", "viewpoint", "recording", "slowdown", "duration_s", "fps", "hand", "player_id")},
                 "split": spec.get("split") if spec else None,
                 "reviewed": sum(b - a for a, b in spec["reviewed"]) if spec else None,
                 "counts": {}, "timed": 0, "total": 0, "racket_frames": 0,
@@ -146,6 +146,7 @@ def snapshot(ctx):
             if plan:
                 splits.check_library(plan["recordings"], library)
             videos = inventory(session, plan, {} if plan else coverage.staged(ctx.data))
+            feedback(session, videos)
     except (ValueError, TypeError, KeyError, OSError):
         # Never show the whole library as a fallback for a broken partition.
         draft = ctx.data.root / "splits" / "recordings.json"

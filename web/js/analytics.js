@@ -61,7 +61,7 @@ function breakdown(rows) {
   $("views").replaceChildren(...Object.entries(cameras).map(([id, name]) =>
     bar(name, rows.filter(v => (v.camera || "missing") === id).length, rows.length, "var(--accent)")));
   const rates = [...new Set(rows.map(v => +v.fps.toFixed(2)))].sort((a, b) => a - b);
-  say($("diversity"), rows.length ? `Frame rates · ${rates.join(", ")} FPS. Player hand by recording · ${rows.filter(v => v.hand === "left").length} left, ${rows.filter(v => v.hand === "right").length} right, ${rows.filter(v => !v.hand).length} unspecified.` : "No videos match the filters.");
+  say($("diversity"), rows.length ? `${rows.filter(v => v.slowdown > 1).length} slow-motion recordings · ${rows.filter(v => !v.slowdown).length} unknown speed. Frame rates · ${rates.join(", ")} FPS. Player hand by recording · ${rows.filter(v => v.hand === "left").length} left, ${rows.filter(v => v.hand === "right").length} right, ${rows.filter(v => !v.hand).length} unspecified.` : "No videos match the filters.");
 }
 
 function link(v) {
@@ -151,7 +151,9 @@ function partitions() {
 
 function renderData() {
   const split = $("partition").value, camera = $("camera").value;
-  const rows = snapshot.videos.filter(v => (!split || v.split === split) && (!camera || (v.camera || "missing") === camera));
+  const rows = snapshot.videos.filter(v => (!split || v.split === split) && (!camera || (v.camera || "missing") === camera)
+    && ["viewpoint", "recording"].every(k => !$(k).value || $(k).value === (v[k] || "missing")));
+  corrections(rows);
   $("no-data").hidden = !!snapshot.library;
   $("metrics").hidden = !snapshot.library;
   say($("scope"), (snapshot.partitions ? "Frozen split · Final test excluded." : "Exploratory · Full library.") +
@@ -180,6 +182,7 @@ async function refresh() {
     page = 0;
     partitions();
     diagnostics();
+    failures(snapshot.diagnostics?.failures || {});
     renderData();
     showRuns(snapshot);
     navigate();
@@ -194,7 +197,7 @@ async function refresh() {
   }
 }
 
-for (const id of ["partition", "camera", "issue"]) $(id).onchange = () => { page = 0; renderData(); };
+for (const id of ["partition", "camera", "viewpoint", "recording", "issue"]) $(id).onchange = () => { page = 0; renderData(); };
 $("prev").onclick = () => { page--; renderData(); };
 $("next").onclick = () => { page++; renderData(); };
 $("refresh").onclick = refresh;
@@ -234,4 +237,45 @@ function diagnostics() {
   else if (racket.largest > val.objects / 2) warn(`One video contributes ${pct(racket.largest, val.objects)} of validation rackets. Check results on independent recordings.`);
   if (val.objects < racket.minimum) warn(`Only ${val.objects} of ${racket.minimum} validation rackets. RacketVision decides promotion below this threshold.`);
   say($("export-note"), `${racket.test_videos} test recordings reserved. Shares exclude test annotations. Export counts may lag current labels.`);
+}
+
+function corrections(rows) {
+  const counts = new Map();
+  const label = id => TYPES.find(([type]) => type === id)?.[1] || "—";
+  for (const row of rows.flatMap(v => v.feedback || [])) {
+    const action = row.action === "add" ? "Added" : row.action === "remove" ? "Removed" :
+      row.original === row.revised ? "Timing" : "Retyped";
+    const key = [action, label(row.original), label(row.revised)].join("|");
+    counts.set(key, (counts.get(key) || 0) + row.n);
+  }
+  const items = [...counts].sort((a, b) => b[1] - a[1]);
+  $("feedback").hidden = !items.length;
+  table("feedback", ["Change", "Before", "After", "Edits"], items.map(([key, n]) => [...key.split("|"), n]));
+  const scope = snapshot.partitions ? "Training only" : "Exploratory";
+  say($("feedback-note"), scope + " · " + (items.length ?
+    "All edit actions on selected manual copies, including repeat edits and footage outside review ranges. Training uses final labels." :
+    "No corrections recorded here. Copy an automatic stroke set, correct it and mark the manual copy as best."));
+}
+
+function failures(results) {
+  const select = $("failure-set"), previous = select.value;
+  const available = Object.keys(results);
+  select.replaceChildren(...available.map(k => new Option(k === "own" ? "Local" : "RacketVision", k)));
+  select.parentElement.hidden = !available.length;
+  $("failures").hidden = !available.length;
+  if (!available.length) return say($("failure-note"), "No matching breakdown saved. Future detector validation runs will record size, visibility and confidence.");
+  select.value = available.includes(previous) ? previous : results.own ? "own" : available[0];
+  const groups = { small: "Box recall · <64 px", medium: "Box recall · 64–127 px", large: "Box recall · ≥128 px",
+    visible: "PCK · visible", hidden: "PCK · hidden", low: "Precision · 0.25–<0.5", mid: "Precision · 0.5–<0.8", high: "Precision · ≥0.8" };
+  const score = pair => pair?.[1] ? pct(...pair) : "—";
+  select.onchange = () => {
+    const { candidate, baseline } = results[select.value];
+    table("failures", ["Metric", "Candidate errors", "Total", "Candidate", "Baseline"],
+      Object.entries(groups).map(([k, label]) => {
+        const pair = candidate?.[k];
+        return [label, pair && pair[1] - pair[0], pair?.[1], score(pair), score(baseline?.[k])];
+      }));
+    say($("failure-note"), "Latest validation comparison across all views. Boxes match once at IoU ≥0.5. Size uses the longer side in exported pixels. PCK@0.1 includes misses. Precision groups predictions by box confidence.");
+  };
+  select.onchange();
 }

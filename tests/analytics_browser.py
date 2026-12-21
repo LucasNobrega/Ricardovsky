@@ -39,6 +39,9 @@ def check(browser):
     payload["diagnostics"].update(groups={"train": 4, "validation": 1, "test": 2},
                                   coverage={"train": {"duration": 2880, "reviewed_videos": 9, "manual": 279},
                                             "validation": {"duration": 960, "reviewed_videos": 3, "manual": 31}})
+    payload["videos"][0].update(viewpoint="front", recording="phone",
+                                feedback=[{"action": "edit", "original": "serve", "revised": "backhand", "n": 2}])
+    payload["diagnostics"]["failures"] = {"own": {"candidate": {"small": [2, 8]}}}
     page.route("**/api/analytics", lambda route: route.fulfill(json=payload))
     page.locator("#refresh").click()
     expect(page.locator("#split-alerts")).to_contain_text("19 of 100")
@@ -46,6 +49,11 @@ def check(browser):
     expect(page.locator("#coverage-table")).to_contain_text("56.3%")
     expect(page.locator("#totals")).to_contain_text("310")
     expect(page.locator("#priorities")).to_contain_text("9 forehand slice labels")
+    expect(page.locator("#feedback")).to_contain_text("Retyped")
+    expect(page.locator("#failures")).to_contain_text("25%")
+    page.select_option("#viewpoint", "front")
+    expect(page.locator("#recordings tr")).to_have_count(1)
+    page.select_option("#viewpoint", "")
     page.screenshot(path="analytics-preview/dataset.png", full_page=True)
     page.screenshot(path="analytics-preview/overview.png")
     page.locator("#next").click()

@@ -14,9 +14,19 @@ import cv2
 from ricardovsky.domain import court as model
 from ricardovsky.domain.errors import Conflict, Invalid, NoSpace, NotFound, TooLarge
 from ricardovsky.domain.geometry import Court, Net, framing, glides
-from ricardovsky.domain.labelling import TASKS, candidates, check, guess, task, windows
+from ricardovsky.domain.labelling import (
+    TASKS,
+    candidates,
+    check,
+    guess,
+    priority,
+    task,
+    windows,
+)
 from ricardovsky.domain.motion import stroke_motion
 from ricardovsky.domain.movement import ankles, stroke_stats, track_of, video_stats
+from ricardovsky.domain.splits import racket_split
+from ricardovsky.storage import splits
 
 log = logging.getLogger("uvicorn.error")
 WORKER_TIMEOUT_S = 10  # the worker touches its heartbeat file every 2 s
@@ -83,7 +93,7 @@ class VideoService(Service):
                 raise Invalid("hand belongs to the player: set a player first")
             if "hand" in f and pid is not None:
                 s.videos.set_hand(pid, f["hand"])
-            s.videos.update(vid, {k: f[k] for k in ("played_on", "tournament", "camera", "player_person") if k in f} | {"player_id": pid})
+            s.videos.update(vid, {k: f[k] for k in ("played_on", "tournament", "camera", "player_person", "viewpoint", "recording", "slowdown") if k in f} | {"player_id": pid})
             return self.view(s.videos.get(vid))
 
     def set_picks(self, vid, picks):
@@ -405,7 +415,7 @@ class LabelService(Service):
             raise NotFound(f"frame {n} could not be decoded")
         return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()
 
-    def frame(self, name, vid, n):
+    def frame(self, name, vid, n, suggestion=None):
         """The frame to label: the video's size and fps, the frame's label if any, and the model's guess."""
         task(name)
         with self.session() as s:
@@ -413,7 +423,8 @@ class LabelService(Service):
             self.inside(video, n)
             label = s.labels.get(name, vid, n)
         return {"video_id": vid, "filename": video["filename"], "frame": n, "fps": video["fps"],
-                "width": video["width"], "height": video["height"], "label": label, "guess": self.guess(name, video, n)}
+                "width": video["width"], "height": video["height"], "label": label,
+                "guess": self.guess(name, video, n) if suggestion is None else suggestion}
 
     def guess(self, name, video, n):
         """The near racket the objects step found at that frame; [] for another task or without an objects file.
@@ -426,6 +437,43 @@ class LabelService(Service):
             return []
         return guess(racket[n] if n < len(racket) else None, video["width"], video["height"])
 
+    def training_pool(self, session):
+        try:
+            plan = splits.load(self.app.data)
+            library = session.videos.recordings()
+            if plan:
+                splits.check_library(plan["recordings"], library)
+                return {n for n, row in plan["recordings"].items() if row["split"] == "train"}
+            reserved = self.app.settings.labelling.racket_test
+            return {n for n in library if racket_split(n, reserved) == "train"}
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise Conflict("Check the dataset split before using active sampling.") from exc
+
+    def pool(self, session, vid, mode):
+        videos = [session.videos.get(vid)] if vid is not None else session.videos.all()
+        if mode != "active":
+            return videos
+        pool = self.training_pool(session)
+        return [v for v in videos if v["filename"] in pool and self.app.data.objects_path(v["filename"]).is_file()]
+
+    def active(self, name, choices, rng):
+        """Sample a lightly labelled training video first. Inspect only its existing track."""
+        while choices:
+            i = rng.choices(range(len(choices)), [w for *_, w in choices])[0]
+            video, eligible, _ = choices.pop(i)
+            try:
+                path = self.app.api.videos.objects_file(video["id"])
+                track = json.loads(path.read_text()).get("racket") or []
+                pick = priority(track, eligible)
+                if pick:
+                    n, reason = pick
+                    suggestion = guess(track[n], video["width"], video["height"])
+            except (NotFound, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+                continue
+            if pick:
+                return {**self.frame(name, video["id"], n, suggestion), "reason": reason}
+        raise NotFound("No eligible training frames with saved racket tracks. Try Anywhere or another training video.")
+
     def next(self, name, vid=None, mode="random", pending=None):
         """A random frame still to label (domain/labelling.candidates); mode "strokes": near a stroke. Without a video,
         the video is drawn first, weighted towards the least labelled. pending: (video, frame) shown but not saved
@@ -433,8 +481,7 @@ class LabelService(Service):
         task(name)
         choices = []
         with self.session() as s:
-            videos = [s.videos.get(vid)] if vid is not None else s.videos.all()
-            for v in videos:
+            for v in self.pool(s, vid, mode):
                 if not self.app.data.video_path(v["filename"]).is_file():
                     continue
                 taken = s.labels.frames(name, v["id"])
@@ -444,6 +491,8 @@ class LabelService(Service):
                 c = candidates(round(v["fps"] * v["duration_s"]), v["fps"], taken, wins)
                 if len(c):
                     choices.append((v, c, 1 / (1 + sum(x == "done" for x in taken.values()))))
+        if mode == "active":
+            return self.active(name, choices, random.SystemRandom())
         if not choices:
             raise NotFound("no frame left to label" + (" near a stroke" if mode == "strokes" else ""))
         rng = random.SystemRandom()

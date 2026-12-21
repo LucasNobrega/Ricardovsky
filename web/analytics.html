@@ -45,6 +45,20 @@
               <option value="validation">Validation</option>
             </select>
           </label>
+          <label>Player view
+            <select id="viewpoint">
+              <option value="">All</option><option value="front">Facing camera</option>
+              <option value="rear">Back to camera</option><option value="side">Side on</option>
+              <option value="mixed">Mixed</option><option value="missing">Unspecified</option>
+            </select>
+          </label>
+          <label>Recording
+            <select id="recording">
+              <option value="">All</option><option value="phone">Phone</option><option value="broadcast">Broadcast</option>
+              <option value="practice">Practice</option><option value="compilation">Compilation</option>
+              <option value="other">Other</option><option value="missing">Unspecified</option>
+            </select>
+          </label>
           <label>Camera
             <select id="camera">
               <option value="">All views</option>
@@ -74,6 +88,18 @@
             <h3>Latest local racket export</h3>
             <div class="scroll"><table id="racket-split" aria-label="Exported racket annotations"></table></div>
             <p class="hint" id="export-note"></p>
+          </section>
+          <section class="panel">
+            <div class="row"><h2>Racket failure analysis</h2>
+              <label>Validation set <select id="failure-set"></select></label>
+            </div>
+            <p id="failure-note" class="hint"></p>
+            <div class="scroll"><table id="failures" aria-label="Racket validation failures"></table></div>
+          </section>
+          <section class="panel">
+            <h2>Stroke corrections</h2>
+            <p id="feedback-note" class="hint"></p>
+            <div class="scroll"><table id="feedback" aria-label="Stroke corrections on copied sets"></table></div>
           </section>
           <div class="columns">
             <section class="panel">

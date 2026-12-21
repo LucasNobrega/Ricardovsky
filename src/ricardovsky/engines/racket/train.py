@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 
 from ricardovsky.domain.labelling import TASKS
+from ricardovsky.domain.splits import racket_split
 
 KEYPOINTS = TASKS["racket"].points  # RacketVision's order: head tip, head base, butt, head sides (TLD-0026 labels them so)
 FLIP = [0, 1, 2, 4, 3]  # a mirrored image swaps the head's left and right
@@ -123,17 +124,23 @@ class RacketTrainer:
                               exist_ok=True, patience=15, fliplr=0.5, mosaic=1.0, close_mosaic=10, workers=4, plots=False)
         return Path(r.save_dir) / "weights" / "best.pt"
 
-    def pck(self, weights, split="test", alpha=0.1, imgsz=960, root=None):
+    def pck(self, weights, split="test", alpha=0.1, imgsz=960, root=None, diagnostics=None):
         """Keypoint accuracy on a split of a YOLO pose set (root, default RacketVision's): for each labelled racket, the
         predicted racket with the best box IoU (>= 0.5); a keypoint is right within alpha x the longer side of its box.
         Returns (pck, per-keypoint pck, box recall, n)."""
         from ultralytics import YOLO
         root, model, score = Path(root or self.out), YOLO(str(weights)), Pck(alpha)
+        failures = FailureCounts(alpha) if diagnostics is not None else None
         for img in sorted((root / "images" / split).glob("*.jpg")):
             lines = (root / "labels" / split / f"{img.stem}.txt").read_text().split("\n")
             gts = [np.array(ln.split()[1:], float) for ln in lines if ln.strip()]
-            if gts:
-                score.add(model.predict(str(img), imgsz=imgsz, verbose=False, conf=0.25)[0], gts)
+            if gts or failures:
+                prediction = model.predict(str(img), imgsz=imgsz, verbose=False, conf=0.25)[0]
+                score.add(prediction, gts)
+                if failures:
+                    failures.add(prediction, gts)
+        if failures:
+            diagnostics.update(failures.rows)
         return score.result()
 
 
@@ -164,10 +171,7 @@ class RacketExport:
         """test: the owner's test videos, else ~20 % of the videos by a stable hash of the name; val: ~10 % of the rest."""
         if self.assignment is not None:
             return self.assignment[filename]
-        h = int(hashlib.sha1(filename.encode()).hexdigest()[:8], 16) % 100
-        if filename in self.test or (not self.test and h < 20):
-            return "test"
-        return "val" if h % 10 == 5 else "train"
+        return racket_split(filename, self.test)
 
     def write(self, rows, out):
         """rows: the done frames [{filename, frame, objects}]; out is rewritten whole. Frames decoded with OpenCV as the
@@ -298,3 +302,40 @@ def box_iou(a, b):
     bx0, by0, bx1, by1 = b[0] - b[2] / 2, b[1] - b[3] / 2, b[0] + b[2] / 2, b[1] + b[3] / 2
     inter = max(0, min(ax1, bx1) - max(ax0, bx0)) * max(0, min(ay1, by1) - max(ay0, by0))
     return inter / (a[2] * a[3] + b[2] * b[3] - inter + 1e-9)
+
+
+class FailureCounts:
+    """Additional one-to-one diagnostics. Keep historical PCK and promotion semantics unchanged."""
+
+    def __init__(self, alpha):
+        self.alpha = alpha
+        self.rows = {k: [0, 0] for k in ("small", "medium", "large", "visible", "hidden", "low", "mid", "high")}
+
+    def count(self, key, correct, total=1):
+        self.rows[key][0] += int(correct)
+        self.rows[key][1] += int(total)
+
+    def add(self, result, truth):
+        h, w = result.orig_shape
+        boxes = result.boxes.xywh.cpu().numpy()
+        labels = [g[:4] * [w, h, w, h] for g in truth]
+        pairs = sorted(((box_iou(a, b), i, j) for i, a in enumerate(labels) for j, b in enumerate(boxes)), reverse=True)
+        matched, used = {}, set()
+        for overlap, i, j in pairs:
+            if overlap >= 0.5 and i not in matched and j not in used:
+                matched[i] = j
+                used.add(j)
+        for j, confidence in enumerate(result.boxes.conf.cpu().numpy()):
+            self.count("low" if confidence < .5 else "mid" if confidence < .8 else "high", j in used)
+        points = result.keypoints.xy.cpu().numpy() if used else None
+        for i, label in enumerate(labels):
+            self.racket(max(label[2:]), truth[i][4:].reshape(5, 3) * [w, h, 1],
+                        points[matched[i]] if i in matched else None)
+
+    def racket(self, size, points, prediction):
+        self.count("small" if size < 64 else "medium" if size < 128 else "large", prediction is not None)
+        right = np.zeros(5, dtype=bool) if prediction is None else (
+            np.linalg.norm(prediction - points[:, :2], axis=1) <= self.alpha * size)
+        for visibility, key in ((1, "hidden"), (2, "visible")):
+            mask = points[:, 2] == visibility
+            self.count(key, (right & mask).sum(), mask.sum())

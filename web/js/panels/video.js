@@ -142,6 +142,7 @@ export class MetadataForm {
     $("m-date").removeAttribute("aria-invalid");
     $("m-tournament").value = v.tournament || "";
     $("m-camera").value = v.camera || "";
+    for (const field of ["viewpoint", "recording", "slowdown"]) $("m-" + field).value = v[field] ?? "";
     $("m-person").value = v.player_person ?? "";
     say($("meta-msg"), "");
   }
@@ -154,6 +155,7 @@ export class MetadataForm {
       $("m-date").focus();
       return say($("meta-msg"), "Not saved: the date must be a real day as dd/mm/yyyy, e.g. 17/03/2013.", true);
     }
+    if (!$("m-slowdown").reportValidity()) return;
     const player = $("m-player").value.trim() || null;
     const body = {
       player,
@@ -161,6 +163,8 @@ export class MetadataForm {
       played_on,
       tournament: $("m-tournament").value.trim() || null,
       camera: $("m-camera").value || null,
+      viewpoint: $("m-viewpoint").value || null, recording: $("m-recording").value || null,
+      slowdown: $("m-slowdown").valueAsNumber || null,
       player_person: $("m-person").value === "" ? null : Number($("m-person").value),
     };
     try {

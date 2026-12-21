@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from ricardovsky.app import App
+from ricardovsky.storage.data_dir import DataDir
 from ricardovsky.storage.experiments import digest
 from ricardovsky.worker import splits
 from ricardovsky.worker.worker import SERVICE, Worker
@@ -345,8 +346,9 @@ def train_racket(args):
     def scores(weights):
         out = {}
         for name, root in validation.items():
-            pck, per, recall, n = t.pck(weights, split="val", root=root)
-            out[name] = {"pck": pck, "per_keypoint": per, "box_recall": recall, "rackets": n}
+            breakdown = {}
+            pck, per, recall, n = t.pck(weights, split="val", root=root, diagnostics=breakdown)
+            out[name] = {"breakdown": breakdown, "pck": pck, "per_keypoint": per, "box_recall": recall, "rackets": n}
             print(f"  {name} validation: PCK@0.1 {pck:.3f} {per}, box recall {recall:.3f} over {n} rackets", flush=True)
         return out
 
@@ -360,6 +362,10 @@ def train_racket(args):
     datasets = [{"name": "racketvision"}] + ([{"name": "racket-own", **{k: v for k, v in json.loads((own / "manifest.json").read_text()).items()
                                                                        if k in ("frames", "objects", "hash", "split_hash")}}] if has_own else [])
     record = {"datasets": datasets, "commit": commit or None, "training": {**training(best), **({"where": "kaggle/train_racket.py"} if a.weights else {})}, "selection_split": "val", "metrics": new, "weights": str(best)}
+    validation_record = {"split_hash": expected, "candidate": new, "baseline": cur,
+                         "export": datasets[-1].get("hash") if has_own else None}
+    DATA.models.mkdir(parents=True, exist_ok=True)
+    DataDir.write_atomic(DATA.models / "racket-validation.json", json.dumps(validation_record))
     if ok:
         record["sha256"] = digest(Path(best).read_bytes())
         print(f"promoted ({why}) ->", promote(DATA.models, YoloRacketDetector.FILE, best, record))

@@ -72,13 +72,16 @@ class FrameEditor {
   }
 
   async next(skipped = 0) {
+    const request = this.request = {};
     if (!skipped) say($("msg"), "");
     let got;
     try {
       got = await (this.pre || this.fetchFrame(this.query()));
+      if (request !== this.request) return;
     } catch (e) {
+      if (request !== this.request) return;
       this.pre = null;
-      return this.show(null, null, e.status === 404 ? "No frame left to label here: pick another video or mode." : `Could not load a frame: ${e.message}`);
+      return this.show(null, null, e.status === 404 && $("mode").value !== "active" ? "No frame left to label here: pick another video or mode." : `Could not load a frame: ${e.message}`);
     }
     if (!got.img) { // past the end of a file replaced by a shorter one (the server has corrected its length), or a bad frame
       this.pre = null;
@@ -106,6 +109,7 @@ class FrameEditor {
     this.source = l ? l.source : f.guess.length ? "guess" : "manual";
     Object.assign(this, { sel: -1, placing: null, undo: [], view: { z: 1, ox: 0, oy: 0 } });
     say($("frame-info"), `${f.filename} · frame ${f.frame} · ${(f.frame / f.fps).toFixed(2)} s` +
+      (f.reason ? " · " + f.reason : "") +
       (l ? ` · already ${l.status === "skipped" ? "skipped" : "labelled"}` : f.guess.length ? " · the model's guess, dashed" : ""));
     this.fit();
     this.hint();
