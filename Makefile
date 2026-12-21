@@ -80,8 +80,8 @@ kaggle-racket: dataset-racket ## the racket training set as data/kaggle/racket-d
 	cd $(DATA)/datasets && zip -0 -r -q ../kaggle/racket-data.zip racket-yolo/images racket-yolo/labels racket-own/images racket-own/labels racket-own/development.json -x "*/test/*" "*.cache"
 	@ls -lh $(DATA)/kaggle/racket-data.zip
 
-train-racket: ## racket keypoints (TLD-0011, 0027): fine-tune on RacketVision + racket-own, promote only if better on validation (host .venv, GPU, hours)
-	$(PY) -m ricardovsky.worker train-racket
+train-racket: ## racket keypoints (TLD-0011, 0027): fine-tune on RacketVision + racket-own, promote only if better on validation (host .venv, GPU, hours) ; ARGS="--weights PATH" scores Kaggle weights instead
+	$(PY) -m ricardovsky.worker train-racket $(ARGS)
 
 experiments compare-experiments promote-model rollback-model: ## inspect or switch stroke runs (ARGS="RUN_ID ...")
 	$(PY) -m ricardovsky.worker $@ $(ARGS)
