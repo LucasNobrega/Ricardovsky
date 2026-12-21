@@ -95,7 +95,7 @@ class Motion:
                     p[f, k] = pt[:2]
         r = np.full((n, 2, 2), np.nan)
         for f, x in enumerate((racket or [])[:n]):
-            if x:
+            if x and not x.get("inferred"):
                 kp = np.asarray(x["kp"], float)
                 for k in (TOP, BOTTOM):
                     if kp[k, 2] >= KP_CONF:

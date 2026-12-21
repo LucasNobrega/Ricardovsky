@@ -73,14 +73,18 @@ def windows(strokes, fps, around_s=AROUND_S):
 def guess(racket, width, height):
     """The objects file's racket at a frame ({box [cx, cy, w, h], kp [[x, y, conf] x 5]} or None) as the racket task's
     objects: the box clipped to the picture, a point unplaced below GUESS_CONF or outside it."""
-    if not racket:
+    if not racket or racket.get("inferred"):
         return []
-    cx, cy, w, h = racket["box"]
+    # Keep the physical handle target independent of the wrist used to draw the grip.
+    cx, cy, w, h = racket.get("box_estimate", racket["box"])
+    points = list(racket["kp"])
+    if "handle_estimate" in racket:
+        points[2] = racket["handle_estimate"]
     x0, y0, x1, y1 = max(cx - w / 2, 0), max(cy - h / 2, 0), min(cx + w / 2, width), min(cy + h / 2, height)
     if not (x0 < x1 and y0 < y1):
         return []
     pts = [[round(x, 1), round(y, 1), 2] if c >= GUESS_CONF and 0 <= x <= width and 0 <= y <= height else None
-           for x, y, c in racket["kp"]]
+           for x, y, c in points]
     return [{"box": [round(v, 1) for v in (x0, y0, x1, y1)], "points": pts}]
 
 

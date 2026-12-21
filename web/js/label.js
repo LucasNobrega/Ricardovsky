@@ -25,7 +25,7 @@ const skeleton = new SkeletonLayer(api, () => switcher.video), court = new Court
 const ball = new BallLayer(objects, player);
 new PlaySkipper(objects, player);
 // layers draw in this order; the racket under the ball on their shared canvas
-const overlay = new Overlay(player).add(new StrokeBadges(store, player), skeleton, court, new RacketLayer(objects), ball);
+const overlay = new Overlay(player).add(new StrokeBadges(store, player), skeleton, court, new RacketLayer(objects, skeleton), ball);
 const editor = new StrokeEditor(store, player);
 const sets = new StrokeSets(store, editor);
 const live = new LiveView(new Live(player, store, CONFIG.ui.live_lag_s), editor, player);

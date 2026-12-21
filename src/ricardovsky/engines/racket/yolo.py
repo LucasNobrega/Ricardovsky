@@ -67,6 +67,12 @@ class WristSelector(NearRacketSelector):
             if not e or not w:
                 continue
             forearm = np.hypot(w[0] - e[0], w[1] - e[1])
+            # A forearm pointing at the camera can project to just a few pixels.
+            # Use the shoulder-to-hip distance on the same side as a scale floor.
+            shoulder, hip = elbow - 2, elbow + 4
+            if hip < len(joints) and joints[shoulder] and joints[hip]:
+                torso = np.linalg.norm(np.subtract(joints[shoulder], joints[hip]))
+                forearm = max(forearm, 0.35 * torso)
             for box, kp in rackets:
                 d = np.hypot(kp[HANDLE][0] - w[0], kp[HANDLE][1] - w[1])
                 if d <= self.params.reach * forearm and d < best_d:
