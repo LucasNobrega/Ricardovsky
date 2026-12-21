@@ -28,6 +28,22 @@ def shortcuts(page):
     page.reload()
     expect(page.locator("#mark-start")).to_contain_text("(G)")
     expect(page.locator("#stroke-ui")).to_be_visible()
+    saved = {"state": "staged", "version": "v1", "reviewed": []}
+
+    def review(route):
+        if route.request.method == "PUT":
+            saved.update(route.request.post_data_json)
+        route.fulfill(json=saved)
+
+    page.route("**/api/videos/1/reviewed", review)
+    page.locator("#coverage summary").click()
+    page.locator("#review-in").click()
+    page.locator("#review-end").fill("4")
+    page.locator("#review-add").click()
+    expect(page.locator("#coverage-total")).to_contain_text("3s")
+    page.locator("#review-list").get_by_text("Remove").click()
+    expect(page.locator("#review-list")).to_be_empty()
+    assert saved["reviewed"] == []
     page.keyboard.press("q")
     jump = page.locator('.jump[data-mark="start"]')
     expect(jump).to_be_disabled()

@@ -67,6 +67,13 @@ class StrokeEvaluator:
         self.predicted = sum(len(v["pred"]) + len(v["live"]) for v in self.videos)
         self.ignored = sum(len(v["pred"]) for v in videos) - self.predicted
 
+    def diagnostics(self):
+        totals = self.overall()
+        grid = {a: row.copy() for a, row in self.confusion.items()}
+        for _, p, lab in self.live_pairs:
+            grid[lab["type"]][p["type"]] += 1
+        return {**totals, "all_confusion": grid}
+
     def overall(self):
         labels = sum(len(v["labels"]) for v in self.videos) + self.skipped
         pairs = self.pairs + self.live_pairs

@@ -33,6 +33,7 @@ class Coverage(unittest.TestCase):
     def test_mixed(self):
         original = deepcopy(self.clip)
         score = StrokeEvaluator([self.clip])
+        self.assertEqual(score.diagnostics()["all_confusion"]["serve"]["serve"], 2)
         self.assertEqual(score.overall()["joint_f1"], 1)
         self.assertEqual(score.overall()["timed_confusion"]["serve"]["serve"], 1)
         self.assertEqual(score.ignored, 1)
@@ -40,6 +41,16 @@ class Coverage(unittest.TestCase):
         self.assertEqual(len(score.live_pairs), 1)
         self.assertIn("1 predictions outside", score.report())
         self.assertEqual(self.clip, original)
+
+    def test_holdout_report_by_recording(self):
+        with patch.object(experiments, "inputs", return_value=({}, None, {})), \
+                patch.object(experiments, "prediction", return_value=self.clip):
+            _, scores = experiments.report(None, {"a": {"shots": []}}, {"a": {}}, {"fusion": Mock()}, None)
+        video = scores["fusion"]["videos"]["a"]
+        self.assertEqual(video["matches"], 2)
+        self.assertEqual(video["outside"], 1)
+        self.assertEqual(video["all_confusion"]["serve"]["serve"], 2)
+        self.assertEqual(video["timed_confusion"]["serve"]["serve"], 1)
 
     def test_ambiguous_prediction(self):
         clip = {**self.clip, "labels": [shot(1), dict(shot(1), contact_s=None)], "pred": [shot(1)]}
@@ -112,8 +123,11 @@ class Workflow(unittest.TestCase):
         self.enterContext(patch.multiple(cli, CTX=self.ctx, DATA=data))
         self.enterContext(redirect_stdout(io.StringIO()))
         self.enterContext(redirect_stderr(io.StringIO()))
+        (data.root / "splits").mkdir()
+        (data.root / "splits" / "reviewed.json").write_text(json.dumps({"a": {"duration_s": 8, "reviewed": [[0, 3]]}}))
         cli.split_dataset(["--init"])
         draft = data.root / "splits" / "recordings.json"
+        self.assertEqual(json.loads(draft.read_text())["a"]["reviewed"], [[0, 3]])
         self.rows = {n: {**recording(n), "split": role} for n, role in zip("abc", PARTITIONS)}
         draft.write_text(json.dumps(self.rows))
         cli.split_dataset(["--freeze"])

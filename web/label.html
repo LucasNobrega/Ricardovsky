@@ -180,6 +180,23 @@
           </div>
         </details>
         <p id="stroke-msg" class="hint" role="status" aria-live="polite"></p> <!-- outside the panes: seen when one is collapsed -->
+        <details class="pane" id="coverage">
+          <summary>Reviewed intervals <span id="coverage-total"></span></summary>
+          <p class="hint">Include only footage checked for every stroke, including quiet periods. Boundaries must clear whole strokes in the best or latest manual set.</p>
+          <div id="coverage-editor" hidden>
+            <div class="row">
+              <label>Start (s) <input type="number" min="0" step="any" id="review-start"></label>
+              <button type="button" id="review-in">Start here</button>
+            </div>
+            <div class="row">
+              <label>End (s) <input type="number" min="0" step="any" id="review-end"></label>
+              <button type="button" id="review-out">End here</button>
+            </div>
+            <button type="button" id="review-add">Save interval</button>
+          </div>
+          <p id="coverage-status" role="status" class="hint"></p>
+          <div id="review-list"></div>
+        </details>
         <details class="pane" id="pane-list" open>
           <summary>Strokes in this set <span id="stroke-count"></span></summary>
           <label class="row">Show <select id="stroke-filter" aria-controls="stroke-list"></select></label>
