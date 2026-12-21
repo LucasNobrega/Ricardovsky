@@ -324,6 +324,7 @@ def train_racket(args):
         better,
         both_yaml,
         promote,
+        training,
     )
     from ricardovsky.engines.racket.yolo import YoloRacketDetector
 
@@ -358,8 +359,7 @@ def train_racket(args):
     commit = subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True).stdout.strip()
     datasets = [{"name": "racketvision"}] + ([{"name": "racket-own", **{k: v for k, v in json.loads((own / "manifest.json").read_text()).items()
                                                                        if k in ("frames", "objects", "hash", "split_hash")}}] if has_own else [])
-    record = {"datasets": datasets, "commit": commit or None, "training": {"base": "yolo26s-pose.pt", "imgsz": 960, "epochs": a.epochs,
-              "batch": 8, "hours": a.hours, **({"where": "kaggle/train_racket.py"} if a.weights else {})}, "selection_split": "val", "metrics": new, "weights": str(best)}
+    record = {"datasets": datasets, "commit": commit or None, "training": {**training(best), **({"where": "kaggle/train_racket.py"} if a.weights else {})}, "selection_split": "val", "metrics": new, "weights": str(best)}
     if ok:
         record["sha256"] = digest(Path(best).read_bytes())
         print(f"promoted ({why}) ->", promote(DATA.models, YoloRacketDetector.FILE, best, record))
