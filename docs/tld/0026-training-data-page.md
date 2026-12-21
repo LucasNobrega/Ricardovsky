@@ -10,7 +10,7 @@ A page for making training data, separate from the Labelling page (which is abou
 - a Training data page (`/training`) in the nav: a task (Racket), a video (all or one), how frames are sampled (random, or around strokes);
 - the frame as an image decoded by the server, with each racket drawn as a box and 5 named points;
 - drag on empty space for a new box, then click its points in order; drag a box, a corner or a point to fix it; Delete removes the selected racket;
-- keys: `N` or `Space` saves and shows the next frame; `0` saves "no racket in this frame"; `S` skips (unsure, never used); `Z` undoes; `1`–`5` re-places one point of the selected racket; `H` marks the next point hidden;
+- keys: `N` or `Space` saves and shows the next frame; `0` saves "no racket in this frame"; `S` skips (unsure, never used); `Z` undoes; `1`–`5` re-places one point of the selected racket; a middle-click places the point hidden (was `H`);
 - the model's guess as the starting point, from the objects file's racket, marked as a guess until changed or accepted;
 - counts: frames labelled, with no racket, skipped; rackets; per video;
 - the `labels` table (migration 8) and its API.

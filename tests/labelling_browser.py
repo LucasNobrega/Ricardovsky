@@ -74,6 +74,12 @@ def racket(page):
     expect(page.locator("#msg")).to_contain_text("Saved 1")
     assert saved == [{"status": "done", "source": "manual",
                       "objects": [{"box": box, "points": [None, [50, 65, 1], None, None, None]}]}]
+    canvas.click()  # the next frame: select the racket, then middle-click places the handle as hidden
+    page.keyboard.press("3")
+    canvas.click(button="middle", position={"x": 20, "y": 20})
+    page.keyboard.press("n")
+    expect(page.locator("#msg")).to_contain_text("Saved 1")
+    assert saved[1]["objects"][0]["points"][2][2] == 1, saved[1]
 
 
 if __name__ == "__main__":
