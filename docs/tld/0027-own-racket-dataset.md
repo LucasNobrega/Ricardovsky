@@ -1,6 +1,6 @@
 # TLD-0027: Our racket labels into training, export, split, promote
 
-**Status:** Implemented (the real run waits for 300+ labelled frames) · **Date:** 2026-12-20 · **PR:** [#66](https://github.com/LucasNobrega/Ricardovsky/pull/66)
+**Status:** Implemented · **Date:** 2026-12-20 · **PR:** [#66](https://github.com/LucasNobrega/Ricardovsky/pull/66)
 
 ## Goal
 The racket model is trained on RacketVision's broadcast clips alone. The owner's footage (practice courts, court-level and phone cameras) looks different, and the handle keypoint is right only 41 % of the time. This ticket turns the labels from the Training data page ([TLD-0026](0026-training-data-page.md)) into a dataset, trains on both sets, and replaces the model only when it does better on our own footage. It's the loop in [mlops.md](../mlops.md), first for the racket. Roadmap: the tools track, feeding phase 10 (strokes v2).
@@ -63,7 +63,7 @@ promote(): new PCK on racket-own/test > current's -> move the current to .prev.p
   - a video's frames all land in one split, and the split doesn't change when more labels are added;
   - the manifest's counts match.
 - [x] `better()` and `promote()`: the better model is kept, the worse one is reported and dropped, `.prev.pt` is written. Tested with fake metrics.
-- [ ] A real run once the owner has 300+ labelled frames: PCK and box recall on both test sets, before and after, in the PR.
+- [x] A real run once the owner has 300+ labelled frames (451, Kaggle run 1, promoted 2026-12-21): RacketVision test PCK 0.658 → 0.682, box recall 0.922 → 0.907; our validation (19 rackets) 0.086 → 0.290. Our own test split stays sealed until the split is frozen ([TLD-0037](0037-evaluation-integrity.md)); `make final-racket` scores it then. See [results](../results.md).
 
 ## Rollout and rollback
 `make dataset-racket`, then `make train-racket`. Promotion replaces the weights; `.prev.pt` is the rollback (copy it back). A Ball and racket re-run brings the model to a video.

@@ -161,7 +161,7 @@ Green indicates implemented features, amber indicates active work and grey indic
 | 2 · Web app | ✅ done | — | CI/CD, SQLite, library, player, labelling, upload, pipeline jobs, settings, worker service, videos on their own disk | TLD-[0001](tld/0001-ci-cd.md)–[0005](tld/0005-home-and-labelling-pages.md), [0007](tld/0007-video-pipeline-runs.md)–[0009](tld/0009-architecture-and-code-structure.md), [0013](tld/0013-managed-worker.md), [0015](tld/0015-object-oriented-structure.md), [0020](tld/0020-videos-folder.md) |
 | 3 · Strokes v1 | ✅ done | 1 | contact at wrist-speed peaks, class by rules, `make eval-strokes`, stroke sets | [TLD-0010](tld/0010-automatic-stroke-classification.md), [TLD-0012](tld/0012-stroke-sets.md) |
 | 4 · Court geometry | ✅ done | 1 | court per shot, camera, metres, near/far by court half, corrections, the court following the camera | [TLD-0014](tld/0014-court-geometry.md), [0017](tld/0017-player-on-court.md), [0019](tld/0019-near-player-by-court.md), [0021](tld/0021-court-follows-the-camera.md); left: #27, #22, #28 |
-| 5 · Ball + racket 2D | 🔨 in progress | 4 | ball track and bounces in metres ✅; racket keypoints with trained weights, validation pending | [TLD-0011](tld/0011-ball-and-racket-tracking.md) |
+| 5 · Ball + racket 2D | ✅ done | 4 | ball track and bounces in metres ✅; racket keypoints trained on RacketVision + our labels, RacketVision test PCK 0.682, our racket found in 66 % of posed frames ✅; our sealed test scored once the split is frozen | [TLD-0011](tld/0011-ball-and-racket-tracking.md) |
 | 6 · Real footage | 🔨 in progress | 4 | phone recording benchmarks, a capture guide ✅, court-level and phone cameras ✅ (crowds #54), picking the player ✅, skipping dead time ✅, a shaky camera | [TLD-0023](tld/0023-pick-the-player.md), [TLD-0024](tld/0024-trim-dead-time.md), [TLD-0025](tld/0025-capture-guide.md), #49–#53, #22, #28 |
 | 7 · Both players | 🔨 in progress | 1, 4 | the far player's pose ✅, shown near / far / both; appearance grouping implemented, person-specific attribution pending | [TLD-0022](tld/0022-both-players.md), #43 |
 | 8 · Movement v2 | 🔜 planned | 4, 5 | split-step width, steps to the ball, reaction time, median speed, a view without the video | — |
@@ -215,9 +215,9 @@ Contact = the wrist-speed peak; class from rules on the pose. On the first 2 vid
 ### 4 · Court geometry ✅
 The court fitted to the lines in each camera shot gives the camera. From it: positions in metres, near and far by court half, the net in 3D, and hand corrections. Keyframes come every 0.1 s, and the court glides across a pan. Left for phase 6: the far baseline behind the net tape (#27), and a learned keypoint model for cameras the line fit can't handle (#22, #28).
 
-### 5 · Ball + racket 2D 🔨
+### 5 · Ball + racket 2D ✅
 - **Ball:** a heatmap model (RacketVision's TrackNetV3), outliers dropped, short gaps filled, never across a cut; bounces and hits in court metres ✅.
-- **Racket:** 5 keypoints per racket (YOLO26-pose fine-tuned on RacketVision tennis), the one nearest the racket-hand wrist. The overlay requires trained weights. See [racket tracking](tld/0028-racket-tracking.md).
+- **Racket:** 5 keypoints per racket (YOLO26-pose fine-tuned on RacketVision tennis), the one nearest the racket-hand wrist. The overlay requires trained weights. See [racket tracking](tld/0028-racket-tracking.md) and the [results](results.md).
 
 ### 6 · Real footage 🔨 in progress
 The product's videos are not broadcast. They come from a phone on a fence or tripod, lower and closer, 1080p, sometimes handheld.

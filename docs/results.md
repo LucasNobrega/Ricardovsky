@@ -10,7 +10,8 @@ Scored with PCK@0.1, the share of keypoints within 0.1 of the racket box's longe
 
 | Date | Model | Trained on | Scored on | PCK@0.1 | Box recall | Weakest keypoint | Decision |
 |---|---|---|---|---|---|---|---|
-| 2026-12-21 | Kaggle run 1: 126 epochs on a T4 in 8.4 h, best epoch 112, batch 16, imgsz 960 | RacketVision + our 377 frames (310 rackets) | RacketVision val (767 rackets) | **0.707** | **0.922** | handle 0.494 | **promoted**: beats 0.678 |
+| 2026-12-21 | Kaggle run 1: 126 epochs on a T4 in 8.4 h, best epoch 112, batch 16, imgsz 960 | RacketVision + our 377 frames (310 rackets) | RacketVision test (892 rackets) | **0.682** | 0.907 | handle 0.511 | test, after promotion |
+| | | | RacketVision val (767 rackets) | **0.707** | **0.922** | handle 0.494 | **promoted**: beats 0.678 |
 | | | | Our val (19 rackets) | **0.290** | **0.368** | left 0.158 | |
 | 2026-12-21 | Local model from 2026-12-20, re-scored as the baseline | | RacketVision val (767) | 0.678 | 0.905 | handle 0.429 | replaced, kept as `.prev.pt` |
 | | | | Our val (19) | 0.086 | 0.105 | | |
@@ -21,6 +22,17 @@ The same runs measured by ultralytics on its validation set, as box mAP50 / mAP5
 - **2026-12-20 local** (687 RacketVision images): box 0.893 / 0.490, pose 0.897 / 0.660.
 
 Kaggle run 2 was pushed on 2026-12-21 with our 555 training frames (586 rackets). Its result will be added when it finishes.
+
+### Near-racket coverage on our clips (2026-12-21)
+
+17 posed videos, 120 frames sampled from each where the near player's wrist is seen. Coverage is the share of those frames where the wrist selector finds a racket, before the tracker fills any gaps.
+
+| Model | Mean | Lowest | Highest |
+|---|---|---|---|
+| 2026-12-20 local | 0.39 | 0.10 (the Roddick serves) | 0.57 |
+| **Kaggle run 1** | **0.66** | 0.42 (Ferrer, the Nadal slice drills) | 0.84 |
+
+Our racket labels come from these videos, so the gain is partly measured on frames the model trained on.
 
 ### Racket tracking ([TLD-0028](tld/0028-racket-tracking.md), 2026-12-20)
 
