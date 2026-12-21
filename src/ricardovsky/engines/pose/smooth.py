@@ -44,3 +44,66 @@ class SavitzkyGolaySmoother(Smoother):
         prev = np.maximum.accumulate(np.where(ok, t, -1))
         nxt = np.minimum.accumulate(np.where(ok, t, len(t))[::-1])[::-1]
         return ok | ((prev >= 0) & (nxt < len(t)) & (nxt - prev - 1 <= max_gap))
+
+
+LIMBS = ((5, 7), (6, 8), (7, 9), (8, 10), (11, 13), (12, 14), (13, 15), (14, 16))
+
+
+def body_scale(xy):
+    """Estimate local zoom from shoulder to hip, falling back to the other side."""
+    from scipy.ndimage import median_filter
+
+    sides = np.linalg.norm(xy[:, [5, 6]] - xy[:, [11, 12]], axis=2)
+    height = np.fmax(sides[:, 0], sides[:, 1])
+    seen = np.flatnonzero(height > 1)
+    if not len(seen):
+        return None
+    return median_filter(np.interp(np.arange(len(xy)), seen, height[seen]), 5, mode="nearest")
+
+
+def limits(xy, scale):
+    """Upper bounds only. A bone can project to almost zero when facing the camera."""
+    for parent, child in LIMBS:
+        length = np.linalg.norm(xy[:, child] - xy[:, parent], axis=1)
+        relative = length / scale
+        good = relative[np.isfinite(relative) & (relative > 0)]
+        if len(good) >= 5:
+            # Leave room for extension even if this limb was usually foreshortened.
+            cap = np.clip(1.5 * np.percentile(good, 75), .85, 1.6)
+            yield parent, child, cap * scale
+
+
+def blend(raw, smooth, scale, fps):
+    """Trust high-confidence observations most during fast motion. Leave interpolated samples alone."""
+    if len(raw) < 2:
+        return smooth
+    step = np.linalg.norm(np.diff(smooth, axis=0), axis=2)
+    speed = np.fmax(np.pad(step, ((1, 0), (0, 0))), np.pad(step, ((0, 1), (0, 0)))) * fps / scale[:, None]
+    weight = np.clip((speed - 1.) / 5., 0, 1) * np.clip(raw[:, :, 2], 0, 1)
+    delta = raw[:, :, :2] - smooth
+    return smooth + np.nan_to_num(weight[..., None] * delta)
+
+
+@register("pose.smoother", "adaptive")
+class AdaptiveSmoother(SavitzkyGolaySmoother):
+    """Reject extreme limb extensions before interpolation, then bound remaining overshoot."""
+
+    def smooth(self, kps, fps, cuts=()):
+        if len(cuts):
+            return np.concatenate([self.smooth(part, fps) for part in np.split(kps, sorted(set(cuts)))])
+        raw = kps.astype(float, copy=True)
+        raw[(raw[:, :, 2] < self.params.conf) | ~np.isfinite(raw).all(2)] = np.nan
+        scale = body_scale(raw[:, :, :2])
+        if scale is None:
+            return super().smooth(raw, fps)
+        bounds = list(limits(raw[:, :, :2], scale))
+        for parent, child, cap in bounds:
+            length = np.linalg.norm(raw[:, child, :2] - raw[:, parent, :2], axis=1)
+            raw[length > cap, child] = np.nan
+        out = blend(raw, super().smooth(raw, fps), scale, fps)
+        for parent, child, cap in bounds:
+            direction = out[:, child] - out[:, parent]
+            length = np.linalg.norm(direction, axis=1)
+            over = length > cap
+            out[over, child] = out[over, parent] + direction[over] * (cap[over] / length[over])[:, None]
+        return out

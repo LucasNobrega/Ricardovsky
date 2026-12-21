@@ -31,7 +31,7 @@ min_test_rackets = 100                   # legacy key name: local validation dec
 [pose]
 estimator = "yolo"                       # registered: yolo (YOLO pose + tracker)
 stitcher = "height"                      # registered: height (the near player across id switches and cuts)
-smoother = "savitzky_golay"              # registered: savitzky_golay
+smoother = "savitzky_golay"              # savitzky_golay or adaptive (limb constraints and speed-dependent smoothing)
 model = "yolo26m-pose.pt"                # pose weights
 tracker = "botsort.yaml"                 # ultralytics tracker config
 conf = 0.5                               # min keypoint confidence to trust

@@ -10,6 +10,7 @@ from ricardovsky.engines.ball.track import (
     CourtEventClassifier,
     NearestPicker,
 )
+from ricardovsky.engines.pose.smooth import AdaptiveSmoother, SavitzkyGolaySmoother
 from ricardovsky.engines.racket.guided import GuidedRacketDetector, GuidedParams, region
 from ricardovsky.engines.racket.yolo import WristSelector
 
@@ -94,6 +95,42 @@ class BallTests(unittest.TestCase):
         self.assertEqual(picks[13], cands[13][0])
         self.assertEqual(picks[14], cands[14][0])
         self.assertEqual(picks[24], cands[24][0])
+
+
+class AdaptiveTests(unittest.TestCase):
+    @staticmethod
+    def player():
+        raw = np.full((80, 17, 3), np.nan)
+        raw[:, 6] = [200, 200, .95]
+        raw[:, 12] = [200, 300, .95]
+        raw[:, 8] = [240, 200, .95]
+        raw[:, 10] = [290, 200, .95]
+        return raw
+
+    def test_extreme_extension_and_gaps(self):
+        raw = self.player()
+        raw[12, 10, 0] = 900
+        raw[24:36, 10] = np.nan
+        raw[39:41, 10] = np.nan
+        raw[41:, :, 0] += 300
+        raw[60:70, 10, 0] = 540  # genuine shortening in projection
+        before = raw.copy()
+        out = AdaptiveSmoother().smooth(raw, 25, [41])
+        np.testing.assert_equal(raw, before)
+        self.assertAlmostEqual(out[12, 10, 0], 290)
+        self.assertTrue(np.isnan(out[24:36, 10]).all() and np.isnan(out[39:41, 10]).all())
+        self.assertAlmostEqual(out[65, 10, 0], 540)
+        self.assertTrue(np.isnan(out[:, 9]).all())
+
+    def test_motion_and_stride(self):
+        raw = self.player()
+        raw[1::2] = np.nan
+        raw[::2, 10, 0] += 20 * np.exp(-((np.arange(0, 80, 2)-40)/1.5)**2)
+        base = SavitzkyGolaySmoother().smooth(raw, 60)
+        out = AdaptiveSmoother().smooth(raw, 60)
+        self.assertGreater(out[40, 10, 0], base[40, 10, 0])
+        self.assertTrue(np.isfinite(out[39:42, 10]).all())
+        self.assertTrue(np.isnan(out[-1]).all())
 
 
 if __name__ == "__main__":
