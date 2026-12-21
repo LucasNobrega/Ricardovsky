@@ -63,6 +63,8 @@ class RuleStrokeSpotter(StrokeSpotter):
             out.append({"type": kind, "start_s": round(int(start) / fps, 3), "contact_s": round(t / fps, 3),
                         "end_s": round(int(self.follow_through(b, c)) / fps, 3), "score": round(float(b.v[c]), 2),
                         "contact_from": source})
+            if c in getattr(b, "uncertainty", {}):
+                out[-1]["contact_spread_s"] = b.uncertainty[c]
         return out
 
     def contact(self, b, c):

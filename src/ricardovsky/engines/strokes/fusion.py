@@ -42,6 +42,7 @@ class FusionStrokeSpotter(RuleStrokeSpotter):
         b.ball, b.head, b.meets = np.full((n, 2), np.nan), np.full((n, 2), np.nan), {}
         b.cuts = sorted(set(pose["id_switches"]) | set((objects or {}).get("cuts", [])))
         b.conf = np.zeros(n)
+        b.uncertainty = {}
         for f, xy in enumerate((objects or {}).get("ball", [])[:n]):
             if xy is not None and xy[2] is not None:  # conf None: filled from a fit, not seen
                 b.ball[f] = xy[:2]
@@ -70,14 +71,19 @@ class FusionStrokeSpotter(RuleStrokeSpotter):
         if p.valid_contacts:
             group = np.searchsorted(b.cuts, c, side="right")
             seen = seen[np.searchsorted(b.cuts, seen, side="right") == group]
+        times = []
         for split in range(c - s_max, c + s_max + 1):
             pre, post = seen[seen <= split][-k:], seen[seen > split][:k]
             candidate = self.candidate(b, c, pre, post, k, s_max, split)
-            if candidate and (best is None or candidate[0] < best[0]):
-                best = candidate
+            if candidate:
+                times.append(float(candidate[1]))
+                if best is None or candidate[0] < best[0]:
+                    best = candidate
         b.meets[c] = None
         if best and self.plausible(b, c, *best[1:]):
             b.meets[c] = (round(float(best[1]), 2), best[2])
+            if p.valid_contacts:
+                b.uncertainty[c] = round((max(times) - min(times)) / b.fps, 4)
         return b.meets[c]
 
     def plausible(self, b, c, t, xy, va, vb):
@@ -129,6 +135,8 @@ class FusionStrokeSpotter(RuleStrokeSpotter):
     def at_racket(self, b, f, xy):
         """The point is within reach of the racket head seen within 2 frames of f, else of the racket wrist."""
         p, near = self.params, range(max(f - 2, 0), min(f + 3, len(b.head)))
+        if p.valid_contacts:
+            near = [g for g in near if not any(min(g, f) < cut <= max(g, f) for cut in b.cuts)]
         heads = [b.head[g] for g in near if np.isfinite(b.head[g, 0])]
         if heads:
             return min(np.linalg.norm(xy - h) for h in heads) / b.torso[f] <= p.reach

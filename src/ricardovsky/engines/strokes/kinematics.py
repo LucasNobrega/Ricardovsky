@@ -92,6 +92,7 @@ def view(x, camera):
     relative = f[:, 10, :2] - f[:, 5:7, :2].mean(1)
     local = np.column_stack([(relative * axis).sum(1), relative[:, 0]*axis[:, 1] - relative[:, 1]*axis[:, 0]])
     local *= f[:, 10, 2:3] / np.maximum(.15, norm(axis)[:, None])
+    camera = "rear" if camera == "behind" else camera
     return np.column_stack([local, norm(axis), *[np.full(len(x), camera == c) for c in ("front", "rear", "side", "court")]])
 
 

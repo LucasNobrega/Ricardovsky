@@ -100,6 +100,8 @@ Draft files block routine training until frozen. With a frozen split, only liste
 
 ## Stroke experiments
 
+See [Phase 10 stroke experiments](stroke-experiments.md) for decoding options, model variants, calibration and training review queues.
+
 With a frozen split use `make experiment-strokes ARGS="--seed 7"` or `make train-strokes`. The manual holdout flags below are for exploratory runs without a split file.
 
 Both training commands write a unique run under `<data>/experiments/strokes/`. Even a full-data run leaves the default model alone. Replace VIDEO with a labelled filename and A and B with printed run IDs.

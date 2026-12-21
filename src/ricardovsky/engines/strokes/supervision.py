@@ -48,7 +48,7 @@ def objective(raw, target, weighted, hard):
     return loss
 
 
-def calibrate(net, examples):
+def calibrate(net, examples, validation=None):
     """Temperature scaling on a disjoint train group. Never fit to the evaluation partition."""
     from scipy.special import logsumexp
 
@@ -64,8 +64,22 @@ def calibrate(net, examples):
         return float((logsumexp(z, axis=1) - z[np.arange(len(y)), y]).mean())
 
     t = float(min(np.geomspace(.25, 4, 41), key=nll))
+    result = {"temperature": t, "frames": len(y), "nll_before": nll(1.), "nll_after": nll(t)}
+    if validation:
+        result["validation_nll_before"] = validation_nll(net, validation)
     net.options["temperature"] = t
-    return {"temperature": t, "frames": len(y), "nll_before": nll(1.), "nll_after": nll(t)}
+    if validation:
+        result["validation_nll_after"] = validation_nll(net, validation)
+    return result
+
+
+def validation_nll(net, examples):
+    errors = []
+    for x, y in examples:
+        labels = classes(y)
+        ids = np.flatnonzero(labels >= 0)
+        errors.append(-np.log(np.maximum(predict(net, x)[ids, labels[ids]], 1e-12)))
+    return float(np.concatenate(errors).mean())
 
 
 def priorities(net, examples, origins, limit=100):

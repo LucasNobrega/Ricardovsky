@@ -1,12 +1,16 @@
 """Small synthetic Phase 10 checks. Run in the engine CI environment."""
+import json
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import numpy as np
 import torch
 
+from ricardovsky.app import App
 from ricardovsky.engines.strokes import (
     decoding,
     kinematics,
@@ -15,7 +19,8 @@ from ricardovsky.engines.strokes import (
     train,
 )
 from ricardovsky.engines.strokes.fusion import FusionParams, FusionStrokeSpotter
-from ricardovsky.worker import experiments, stroke_options
+from ricardovsky.storage.data_dir import DataDir
+from ricardovsky.worker import cli, experiments, stroke_options
 from tests.test_strokes import ball_turning, forehand_swing, pose
 
 
@@ -49,6 +54,7 @@ class Experiments(unittest.TestCase):
         doc, objects = pose(forehand_swing()), ball_turning(50.4, (900, 400))
         row, = spot.detect(doc, objects=objects)
         self.assertEqual(row["contact_from"], "ball")
+        self.assertGreaterEqual(row["contact_spread_s"], 0.)
         self.assertAlmostEqual(row["contact_s"], 50.4 / 25, delta=.01)
         body = spot.body(doc, "right", objects)
         body.ball[:, 0] = np.arange(100) * 20
@@ -79,6 +85,42 @@ class Experiments(unittest.TestCase):
             stroke_options.reserve({"recordings": rows}, args)
         with self.assertRaises(ValueError):
             stroke_options.reserve(None, args)
+
+    def test_cli(self):
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        data = DataDir(root)
+        ctx = App(data)
+        ctx.db = Mock()
+        session = Mock()
+        ctx.db.session.return_value = nullcontext(session)
+        data.poses.mkdir()
+        roles = {"a": "train", "b": "train", "c": "validation", "d": "test"}
+        rows = {n: {"players": [n], "source": n, "session": n, "split": role, "duration_s": 4,
+                    "reviewed": [[0, 4]]} for n, role in roles.items()}
+        session.videos.recordings.return_value = {n: {"duration_s": 4} for n in roles}
+        session.videos.cameras.return_value = {}
+        session.videos.viewpoints.return_value = {"c": "front"}
+        session.court.shots_of.return_value = []
+        label = {"type": "forehand", "start_s": 1., "contact_s": 2., "end_s": 3.}
+        session.strokes.labelled.return_value = [{"filename": n, "fps": 25, "hand": "right", "labels": [label]}
+                                                 for n in "abc"]
+        for n in "abc":
+            data.pose_path(n).write_text(json.dumps(pose(forehand_swing())))
+        plan = {"recordings": rows, "hash": "fixture"}
+        with patch.multiple(cli, DATA=data, CTX=ctx), patch.object(experiments.plans, "load", return_value=plan):
+            cli.train_strokes(["--steps", "1", "--speed", "1", "--calibrate", "b", "--prioritize",
+                               "--multitask", "--view", "--bio", "--robust", "--graph", "--hard-negatives",
+                               "--candidate-fusion", "--decode-v2", "--valid-contacts"])
+        store = experiments.registry(data)
+        run, = store.records()
+        self.assertEqual(run["videos"], {"train": ["a"], "calibration": ["b"], "validation": ["c"]})
+        self.assertIn("validation_nll_after", run["calibration_fit"])
+        self.assertIn("front", run["events"]["hybrid"]["views"])
+        queue = json.loads((store.root / run["run_id"] / "review.json").read_text())
+        self.assertEqual({entry["video"] for entry in queue}, {"a"})
+        self.assertFalse(store.active.exists())
+        store.promote(run["run_id"])
+        self.assertEqual(store.active_id(), run["run_id"])
 
     def test_complete_cycle(self):
         opts = dict.fromkeys(stroke_options.FEATURES, True)

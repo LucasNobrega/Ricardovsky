@@ -236,6 +236,8 @@ class LearnedStrokeSpotter(FusionStrokeSpotter):
                 t, source = c, "wrist"
             out.append({"type": kind, "start_s": round(fa / fps, 3), "contact_s": round(float(t) / fps, 3),
                         "end_s": round(fe / fps, 3), "score": round(float(1 - prob[a:e, 0].mean()), 2), "contact_from": source})
+            if source == "ball" and c in b.uncertainty:
+                out[-1]["contact_spread_s"] = b.uncertainty[c]
         return out
 
 

@@ -37,7 +37,7 @@ def reserve(plan, args):
 
 def finish(net, splits, record, folder):
     if "calibration" in splits:
-        record["calibration_fit"] = supervision.calibrate(net, splits["calibration"])
+        record["calibration_fit"] = supervision.calibrate(net, splits["calibration"], splits["validation"])
     if record["options"].get("prioritize"):
         origins = [(name, math.ceil(a * learned.FPS)) for name in record["videos"]["train"]
                    for a, _ in record["sources"][name]["reviewed"]]
