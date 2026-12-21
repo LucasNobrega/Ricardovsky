@@ -142,6 +142,7 @@ export class MetadataForm {
     $("m-date").removeAttribute("aria-invalid");
     $("m-tournament").value = v.tournament || "";
     $("m-camera").value = v.camera || "";
+    for (const field of ["viewpoint", "recording", "slowdown"]) $("m-" + field).value = v[field] ?? "";
     $("m-person").value = v.player_person ?? "";
     say($("meta-msg"), "");
   }
@@ -161,6 +162,8 @@ export class MetadataForm {
       played_on,
       tournament: $("m-tournament").value.trim() || null,
       camera: $("m-camera").value || null,
+      viewpoint: $("m-viewpoint").value || null, recording: $("m-recording").value || null,
+      slowdown: $("m-slowdown").valueAsNumber || null,
       player_person: $("m-person").value === "" ? null : Number($("m-person").value),
     };
     try {

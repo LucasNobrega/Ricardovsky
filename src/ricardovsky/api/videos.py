@@ -29,6 +29,9 @@ class VideoPatch(BaseModel):
     played_on: str | None = None
     tournament: str | None = None
     camera: Literal["behind", "court", "side"] | None = None
+    viewpoint: Literal["front", "rear", "side", "mixed"] | None = None
+    recording: Literal["phone", "broadcast", "practice", "compilation", "other"] | None = None
+    slowdown: float | None = Field(default=None, ge=1, le=1000, strict=True)
     player_person: Literal[0, 1] | None = None  # which of the pose file's people is the player (TLD-0035)
 
 

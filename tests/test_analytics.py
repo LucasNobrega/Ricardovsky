@@ -132,6 +132,77 @@ class Analytics(unittest.TestCase):
         self.assertEqual([v["matches"] for v in rows], [4, 9])
         self.assertEqual(rows[0]["correct_type"], 3)
 
+    def test_recording_details(self):
+        self.library()
+        url = "/api/videos/1"
+        metadata = {"viewpoint": "front", "recording": "compilation", "slowdown": 4}
+        self.assertEqual(self.client.patch(url, json=metadata).status_code, 200)
+        row = self.snapshot()["videos"][0]
+        self.assertEqual({k: row[k] for k in metadata}, metadata)
+        self.assertEqual(row["camera"], "behind")
+        for bad in ({"slowdown": 0}, {"recording": "bad"}, {"viewpoint": "bad"}):
+            self.assertEqual(self.client.patch(url, json=bad).status_code, 422)
+        self.assertIsNone(self.client.patch(url, json={"slowdown": None}).json()["slowdown"])
+
+    def test_active_sampling(self):
+        self.library()
+        self.freeze()
+        self.data.objects.mkdir(exist_ok=True)
+        detection = {"box": [5, 5, 6, 6], "kp": [[3, 3, .99]] * 5}
+        track = [detection] * 100
+        track[40] = None
+        track[90] = {**detection, "kp": [[3, 3, .5]] * 5}
+        for name in ("a.mp4", "b.mp4", "secret.mp4"):
+            self.data.video_path(name).touch()
+            self.data.objects_path(name).write_text(json.dumps({"racket": track}))
+        url = "/api/labelling/racket/next?mode=active"
+        first = self.client.get(url).json()
+        self.assertEqual((first["video_id"], first["frame"], first["guess"]), (1, 40, []))
+        self.assertEqual(self.client.get(url + "&pending_video=1&pending_frame=40").json()["frame"], 90)
+        for vid in (2, 3):
+            self.assertEqual(self.client.get(url + f"&video={vid}").status_code, 404)
+        (self.data.root / "splits/frozen.json").write_text("{}")
+        self.assertEqual(self.client.get(url).status_code, 409)
+
+    def test_correction_lineage(self):
+        self.library()
+        self.freeze()
+        with self.con:
+            self.con.execute("UPDATE strokes SET score=0.4 WHERE set_id=3")
+        copy = self.client.post("/api/videos/1/stroke-sets", json={"name": "Reviewed", "copy_from": 3}).json()
+        url = f"/api/stroke-sets/{copy['id']}/strokes"
+        sid = self.client.get(url).json()[0]["id"]
+        self.client.delete("/api/stroke-sets/3")
+        self.client.patch(f"/api/strokes/{sid}", json={"type": "backhand"})
+        self.client.patch(f"/api/strokes/{sid}", json={"notes": "not a correction"})
+        self.client.patch(f"/api/strokes/{sid}", json={"contact_s": 1.5})
+        history = self.con.execute("SELECT origin FROM stroke_feedback ORDER BY id").fetchall()
+        self.assertEqual(len(history), 2)
+        self.assertEqual(json.loads(history[-1][0])["score"], .4)
+        self.assertEqual(json.loads(history[-1][0])["type"], "serve")
+        with self.ctx.db.session(read_only=True) as session:
+            self.assertEqual(session.strokes.labelled({"a.mp4"})[0]["labels"][0]["type"], "backhand")
+        self.client.delete(f"/api/strokes/{sid}")
+        self.client.post(url, json={"type": "serve", "start_s": 1, "end_s": 2})
+        actions = self.snapshot()["videos"][0]["feedback"]
+        self.assertCountEqual([r["action"] for r in actions], ["add", "remove", "edit", "edit"])
+        self.client.patch("/api/stroke-sets/1", json={"is_best": True})
+        self.assertNotIn("feedback", self.snapshot()["videos"][0])
+
+    def test_validation_buckets(self):
+        self.library()
+        sha = self.freeze()
+        self.data.models.mkdir(exist_ok=True)
+        path = self.data.root / "datasets/racket-own/manifest.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"hash": "v1", "split_hash": sha, "videos": {}}))
+        saved = self.data.models / "racket-validation.json"
+        saved.write_text(json.dumps({"split_hash": sha, "export": "v1", "candidate": {
+            "own": {"breakdown": {"low": [1, 5], "medium": [3, 2], "private": "secret"}}}}))
+        self.assertEqual(self.snapshot()["diagnostics"]["failures"]["own"]["candidate"], {"low": [1, 5]})
+        path.write_text(json.dumps({"hash": "v2", "split_hash": sha, "videos": {}}))
+        self.assertEqual(self.snapshot()["diagnostics"]["failures"], {})
+
     def test_empty(self):
         self.assertEqual(self.snapshot()["videos"], [])
         self.assertFalse((self.data.root / "experiments").exists())

@@ -142,6 +142,7 @@
                 <button type="button" id="set-best">Set as best</button>
                 <button type="button" id="set-delete">Delete</button>
               </div>
+              <p class="hint" id="feedback-hint" hidden>Copy this auto set before correcting it. Set the corrected manual copy as best for future training on eligible footage.</p>
               <form id="set-name-form" class="set-name" hidden novalidate> <!-- names New, Copy and Rename; no browser dialog -->
                 <label for="set-name" id="set-name-label">Name</label>
                 <input id="set-name" autocomplete="off" maxlength="80">
@@ -294,6 +295,21 @@
           <p id="m-date-hint" class="hint">Day/month/year, e.g. 17/03/2013.</p>
           <label for="m-tournament">Tournament</label>
           <input id="m-tournament" autocomplete="off">
+          <label for="m-viewpoint">Player view</label>
+          <select id="m-viewpoint">
+            <option value="">Not set</option><option value="front">Facing camera</option>
+            <option value="rear">Back to camera</option><option value="side">Side on</option>
+            <option value="mixed">Mixed views</option>
+          </select>
+          <label for="m-recording">Recording</label>
+          <select id="m-recording">
+            <option value="">Not set</option><option value="phone">Phone</option>
+            <option value="broadcast">Broadcast</option><option value="practice">Practice</option>
+            <option value="compilation">Compilation</option><option value="other">Other</option>
+          </select>
+          <label for="m-slowdown">Slow motion ×</label>
+          <input type="number" min="1" max="1000" step="any" id="m-slowdown" placeholder="Unknown" aria-describedby="slow-hint">
+          <p id="slow-hint" class="hint">1 for real time, 4 for quarter speed. Leave blank for mixed or unknown speeds. Descriptive only.</p>
           <label for="m-camera">Camera</label>
           <select id="m-camera" aria-describedby="m-camera-hint">
             <option value="">Not set</option>

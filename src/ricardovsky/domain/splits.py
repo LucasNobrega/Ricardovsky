@@ -106,3 +106,11 @@ def reviewed_labels(labels, intervals):
             if a < end and b > start:
                 raise ValueError(f"review boundary cuts through stroke {a}–{b}")
     return selected
+
+
+def racket_split(filename, test):
+    """Fallback shared by local export and active sampling when no partition has been frozen."""
+    h = int(hashlib.sha1(filename.encode()).hexdigest()[:8], 16) % 100
+    if filename in test or (not test and h < 20):
+        return "test"
+    return "val" if h % 10 == 5 else "train"

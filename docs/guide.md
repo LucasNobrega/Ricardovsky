@@ -56,6 +56,13 @@ The **Pipeline** panel shows how long each completed step ran, excluding queue t
 
 The JSON format and the near-player rule are described in [docs/architecture.md](architecture.md#pipeline). In the rendered video, blue is the player's left side, orange the right side, and the green dots are the raw detections before smoothing.
 
+## Choosing what to label
+
+- In **Strokes**, record the player's orientation separately from camera placement. Select the recording category and enter a known slowdown factor (4 for quarter speed). Leave mixed or unknown speeds blank. These fields describe the clip and do not rescale timing. Use the player view and recording filters in **Analytics → Dataset** to compare annotation coverage.
+- In **Racket → Frames**, choose **Active learning**. This samples a lightly labelled training video with saved racket tracks, then prefers isolated gaps, interpolated frames and keypoint confidence near 0.5. The frame header gives the reason. This heuristic uses no live inference. Pending and completed frames exclude nearby samples and skipped frames stay out. Switch to Anywhere for a random comparison. Active sampling follows the frozen training group or the exporter's filename assignment before split planning. A draft blocks active sampling.
+- To correct automatic strokes, use **Copy** in Strokes, edit the manual copy and select **Set as best**. The next training run reads the best manual set, falling back to the newest manual set. Frozen runs respect training groups and reviewed intervals. No correction starts training or promotes a checkpoint. Check **Analytics → Stroke corrections** for changes in the selected copies. Repeated edits count separately. Direct edits to automatic sets stay outside training.
+- **Racket failure analysis** compares the most recent validation candidate to the previous detector. New detector validation runs save aggregate counts in `models/racket-validation.json`. Each box matches at most once, by descending IoU at 0.5 or above. Size uses the longest exported box dimension. Visible and hidden PCK count missed boxes as failures and ignore unplaced points. Confidence bands measure precision on returned boxes, including false detections on empty frames. The original model promotion metric remains unchanged. Local figures require the matching export and split.
+
 ## Analytics
 
 Open [Analytics](http://localhost:8000/analytics) in the navigation bar. **Refresh** reads the latest saved labels and experiments. It does not start the worker or rerun a model.

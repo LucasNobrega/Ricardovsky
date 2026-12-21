@@ -82,3 +82,22 @@ def guess(racket, width, height):
     pts = [[round(x, 1), round(y, 1), 2] if c >= GUESS_CONF and 0 <= x <= width and 0 <= y <= height else None
            for x, y, c in racket["kp"]]
     return [{"box": [round(v, 1) for v in (x0, y0, x1, y1)], "points": pts}]
+
+
+def priority(track, eligible):
+    """Rank eligible frames within one training recording using saved near-player keypoints only."""
+    def score(n):
+        r = track[n]
+        if not r:
+            if 0 < n < len(track) - 1 and track[n - 1] and track[n + 1]:
+                return 1.2, "One-frame gap in the racket track"
+            return None
+        if r.get("tracked"):
+            return 1.1, "Estimated by tracking between detections"
+        # Scores near 0.5 give the largest binary uncertainty. A single doubtful point matters.
+        uncertainty = max(1 - abs(2 * c - 1) for _, _, c in r["kp"])
+        return uncertainty, f"Keypoint uncertainty {uncertainty:.0%}"
+
+    ranked = ((value[0], -int(n), value[1]) for n in eligible if n < len(track) and (value := score(n)))
+    best = max(ranked, default=None)
+    return (-best[1], best[2]) if best else None

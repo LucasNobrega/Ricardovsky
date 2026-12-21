@@ -38,7 +38,7 @@ def test_api():
     with TestClient(app) as c:
         # empty data dir: schema created, latest version, no videos
         assert DATA.is_dir()
-        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.migrations) == 10
+        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.migrations) == 11
         assert c.get("/api/videos").json() == []
 
         # the two pages (TLD-0005)
