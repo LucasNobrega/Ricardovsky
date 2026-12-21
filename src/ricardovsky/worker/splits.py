@@ -21,7 +21,11 @@ def save_new(path, doc):
 def summarize(doc, library):
     rows = doc["recordings"]
     check_library(rows, library)
-    print(f"{len(list(components(rows)))} independent groups, split {doc['hash']}")
+    groups = list(components(rows))
+    validation = [g for g in groups if rows[g[0]]["split"] == "validation"]
+    print(f"{len(groups)} independent groups, split {doc['hash']}")
+    if len(validation) == 1:
+        print("Warning: validation has one independent group. Add another independent recording before drawing conclusions.")
     for split in PARTITIONS:
         selected = [n for n, r in rows.items() if r["split"] == split]
         seconds = sum(b - a for n in selected for a, b in rows[n]["reviewed"])

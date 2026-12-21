@@ -19,7 +19,7 @@ The [analytics endpoint](../../src/ricardovsky/api/analytics.py) builds a read-o
 | Stroke share | Manual labels of that type divided by all manual labels in scope. Includes manual labels outside reviewed ranges. Automatic sets do not count. |
 | Timed contacts | Labels with contact time divided by all manual labels. Live intervals still support event detection. |
 | Recording diversity | The selected videos, including unspecified metadata. The named-player count uses distinct database player IDs. The frozen split counts all declared participants instead. |
-| Reviewed duration | Sum of the explicit intervals in the frozen split. An unknown duration is different from zero. |
+| Reviewed duration | Sum of explicit intervals in the frozen split, or staged review intervals in exploratory mode. Staged intervals only affect scoring after freeze. An unknown duration is different from zero. |
 | Racket frames | Completed frame annotations, including reviewed negatives. Skipped frames do not count. |
 
 Selection follows the same manual-set rule as stroke training. Prefer the best manual set, otherwise the newest manual set. Home may display a different total because its best set may be automatic.
@@ -34,7 +34,7 @@ Without a split, the library is exploratory. A draft or an invalid frozen file b
 
 Inspect the 50 newest stroke manifests, retaining runs for the current split. A fingerprint of the held-out inputs, protocol and split controls whether differences are displayed. Training accuracy is descriptive. Frame F1 includes the background class. A missing score is shown as a dash. Event metrics use the disjoint prediction assignment in TLD-0037.
 
-New holdout runs persist the same six-class timed confusion matrix as the Markdown evaluator. Each cell counts a matched contact within ±150 ms. Live intervals, missed events and false positives do not enter the matrix. For historical runs the API also recognises the fixed six-class table in the first 128 KiB of a saved Markdown report. Missing or incomplete tables stay unavailable. No reevaluation happens in the browser.
+New holdout runs persist pooled and per-recording scores. The timed matrix counts matched contacts within ±150 ms. The combined matrix adds predictions inside live intervals after timed matching. Both exclude misses and extra predictions. These appear in the error table next to the number of matched events with incorrect types. Only recordings listed in the run’s holdout and visible in the current library can appear. For historical runs the API also recognises the fixed six-class table and numeric timed and live rows in the first 128 KiB of a saved Markdown report. Missing or incomplete tables stay unavailable. No reevaluation happens in the browser.
 
 ## Checks
 

@@ -10,7 +10,7 @@ const notes = {
 export class Coverage {
   constructor(player) {
     this.player = player;
-    $("coverage").ontoggle = () => { if ($("coverage").open && !this.data) this.load(); };
+    $("coverage").ontoggle = () => { if ($("coverage").open && !this.data) this.sync(); };
     for (const [button, field] of [["in", "start"], ["out", "end"]]) {
       $("review-" + button).onclick = () => {
         $("review-" + field).value = Math.min(this.video.duration_s, +player.video.currentTime.toFixed(3));
@@ -21,7 +21,7 @@ export class Coverage {
       if (!(0 <= a && a < b && b <= this.video.duration_s)) {
         return say($("coverage-status"), "Choose a start and a later end within the video.", true);
       }
-      this.save([...this.data.reviewed, [a, b]].sort((x, y) => x[0] - y[0]));
+      this.sync([...this.data.reviewed, [a, b]].sort((x, y) => x[0] - y[0]));
     };
   }
 
@@ -34,10 +34,10 @@ export class Coverage {
     $("review-start").value = $("review-end").value = "";
     say($("coverage-total"), "");
     say($("coverage-status"), "");
-    if ($("coverage").open) this.load();
+    if ($("coverage").open) this.sync();
   }
 
-  async load(reviewed) {
+  async sync(reviewed) {
     if (!this.video || this.request) return;
     const token = this.request = {};
     const url = "/api/videos/" + this.video.id + "/reviewed";
@@ -62,8 +62,6 @@ export class Coverage {
     }
   }
 
-  save(reviewed) { return this.load(reviewed); }
-
   render() {
     const { state, reviewed } = this.data;
     const editable = state === "staged" || state === "draft";
@@ -77,7 +75,7 @@ export class Coverage {
       const button = (text, action) => row.append(Object.assign(document.createElement("button"),
         { type: "button", textContent: text, onclick: action }));
       button(a + " – " + b + " s", () => this.player.seek(a));
-      if (editable) button("Remove", () => this.save(reviewed.filter((_, j) => i !== j)));
+      if (editable) button("Remove", () => this.sync(reviewed.filter((_, j) => i !== j)));
       return row;
     }));
   }

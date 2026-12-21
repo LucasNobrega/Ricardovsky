@@ -42,6 +42,16 @@ class Coverage(unittest.TestCase):
         self.assertIn("1 predictions outside", score.report())
         self.assertEqual(self.clip, original)
 
+    def test_holdout_report_by_recording(self):
+        with patch.object(experiments, "inputs", return_value=({}, None, {})), \
+                patch.object(experiments, "prediction", return_value=self.clip):
+            _, scores = experiments.report(None, {"a": {"shots": []}}, {"a": {}}, {"fusion": Mock()}, None)
+        video = scores["fusion"]["videos"]["a"]
+        self.assertEqual(video["matches"], 2)
+        self.assertEqual(video["outside"], 1)
+        self.assertEqual(video["all_confusion"]["serve"]["serve"], 2)
+        self.assertEqual(video["timed_confusion"]["serve"]["serve"], 1)
+
     def test_ambiguous_prediction(self):
         clip = {**self.clip, "labels": [shot(1), dict(shot(1), contact_s=None)], "pred": [shot(1)]}
         score = StrokeEvaluator([clip])

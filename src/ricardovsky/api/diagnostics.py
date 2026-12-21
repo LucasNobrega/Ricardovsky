@@ -23,7 +23,8 @@ def racket_export(ctx, plan):
         totals = {role: {"videos": len(rows), "frames": sum(r["frames"] for r in rows),
                          "objects": sum(r["objects"] for r in rows)} for role, rows in groups.items() if role != "test"}
         return {"state": "ready", "test_videos": len(groups["test"]), "counts": totals,
-                "minimum": ctx.settings.labelling.min_test_rackets}
+                "minimum": ctx.settings.labelling.min_test_rackets,
+                "largest": max((row["objects"] for row in groups["val"]), default=0)}
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return {"state": "invalid"}
 

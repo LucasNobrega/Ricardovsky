@@ -135,6 +135,7 @@ function partitions() {
   $("split-bars").replaceChildren();
   if (!parts) return say($("split-note"), "No frozen split. These library counts are exploratory. Use make split-dataset ARGS=--init to prepare the recording inventory.");
   const total = Object.values(parts).reduce((n, p) => n + p.videos, 0);
+  const count = (n, noun) => n + " " + noun + (n === 1 ? "" : "s");
   const segments = el("div", "", "segments"), keys = el("div", "", "keys");
   Object.entries(parts).forEach(([id, p], i) => {
     const color = ["var(--accent)", "var(--teal)", "var(--stroke-serve)"][i];
@@ -142,7 +143,7 @@ function partitions() {
     segment.style.width = `${100 * p.videos / total}%`;
     segment.style.background = color;
     segments.append(segment);
-    keys.append(key(`${splitNames[id]} · ${p.videos} videos · ${p.players} participants · ${duration(p.reviewed)} reviewed`, color));
+    keys.append(key(`${splitNames[id]} · ${count(p.videos, "video")} · ${count(p.players, "participant")} · ${duration(p.reviewed)} reviewed`, color));
   });
   $("split-bars").append(segments, keys);
   say($("split-note"), `Full frozen split · ${total} of ${snapshot.library} recordings. Includes all declared participants. Final test labels are reserved.`);
@@ -230,6 +231,7 @@ function diagnostics() {
   table("racket-split", ["Split", "Videos", "Frames", "Rackets", "Development share"],
     [train, val].map((r, i) => [i ? "Validation" : "Training", r.videos, r.frames, r.objects, pct(r.objects, train.objects + val.objects)]));
   if (val.videos < 2) warn(`Racket validation spans ${val.videos} recording${val.videos === 1 ? "" : "s"}. Collect independent views before generalizing.`);
+  else if (racket.largest > val.objects / 2) warn(`One video contributes ${pct(racket.largest, val.objects)} of validation rackets. Check results on independent recordings.`);
   if (val.objects < racket.minimum) warn(`Only ${val.objects} of ${racket.minimum} validation rackets. RacketVision decides promotion below this threshold.`);
   say($("export-note"), `${racket.test_videos} test recordings reserved. Shares exclude test annotations. Export counts may lag current labels.`);
 }

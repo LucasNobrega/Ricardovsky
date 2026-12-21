@@ -36,9 +36,14 @@ def check(browser):
     payload["diagnostics"] = {"racket": {"state": "ready", "minimum": 100, "test_videos": 5,
                                          "counts": {"train": {"videos": 34, "frames": 556, "objects": 587},
                                                     "val": {"videos": 1, "frames": 16, "objects": 19}}}}
+    payload["diagnostics"].update(groups={"train": 4, "validation": 1, "test": 2},
+                                  coverage={"train": {"duration": 2880, "reviewed_videos": 9, "manual": 279},
+                                            "validation": {"duration": 960, "reviewed_videos": 3, "manual": 31}})
     page.route("**/api/analytics", lambda route: route.fulfill(json=payload))
     page.locator("#refresh").click()
     expect(page.locator("#split-alerts")).to_contain_text("19 of 100")
+    expect(page.locator("#split-alerts")).to_contain_text("one independent group")
+    expect(page.locator("#coverage-table")).to_contain_text("56.3%")
     expect(page.locator("#totals")).to_contain_text("310")
     expect(page.locator("#priorities")).to_contain_text("9 forehand slice labels")
     page.screenshot(path="analytics-preview/dataset.png", full_page=True)
