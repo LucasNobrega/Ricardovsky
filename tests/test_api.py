@@ -509,6 +509,7 @@ def test_labels():
             if n in (5, 12):  # already saved or skipped
                 continue
             frame = c.get(ordered).json()
+            assert frame["previous"] == ([obj, obj] if n == 6 else [])
             assert (frame["video_id"], frame["frame"], frame["total_frames"]) == (vid, n, 20)
             assert c.put(f"/api/labelling/racket/{vid}/{n}", json={"status": "skipped"}).status_code == 200
         assert c.get(ordered).status_code == 404

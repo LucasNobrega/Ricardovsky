@@ -41,7 +41,7 @@ polyorder = 2                            # Savitzky-Golay polynomial order
 max_wait_s = 0.5                         # stitch: longest wait between two tracks of the player, seconds
 min_height = 0.5                         # stitch: a re-seed after a cut is at least this share of the first seed's height
 min_seed_s = 1.0                         # stitch: shortest track that can seed, seconds
-max_overlap_s = 0.5                      # stitch: longest overlap at a cross-fade, seconds
+max_overlap_s = 0.5                      # ordinary overlap limit in seconds, doubled for sustained crossfades
 max_fps = 30.0                           # pose on every k-th frame above this rate (a 60 fps video: every 2nd, half the time); the smoother fills between; 0 = every frame
 players = "both"                         # "both": the far player too, as a second track (needs Court first); "near": only the near player
 
@@ -101,6 +101,7 @@ kp_conf = 0.3                            # held: a racket point below this confi
 smooth = 0.05                            # held: how smooth the racket's angle, length and points are (at 25 fps; higher: smoother)
 stiff = 2.0                              # held: the stiffer fit that finds the wrong detections first
 max_gap_s = 0.3                          # held, interp: fill only this close to a detection, seconds
+carry_s = 5.0                            # held: bridge longer swing gaps for display only, 0 disables
 huber = 0.3                              # held: an angle this far from the fit counts less, radians
 reject = 0.7                             # held: a detection this far from the fit is wrong and replaced, radians
 

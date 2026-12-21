@@ -494,7 +494,10 @@ class LabelService(Service):
                     first = next((n for n in range(total) if n not in taken), None)
                     if first is None:
                         raise NotFound("All frames reviewed.")
-                    return {**self.frame(name, vid, first), "total_frames": total}
+                    # During prefetch the preceding frame may still be open in the editor.
+                    prev = s.labels.get(name, vid, first - 1) if first else None
+                    previous = prev["objects"] if prev and prev["status"] == "done" else []
+                    return {**self.frame(name, vid, first), "total_frames": total, "previous": previous}
                 wins = windows(s.strokes.of_video(v["id"]), v["fps"]) if mode == "strokes" else None
                 c = candidates(round(v["fps"] * v["duration_s"]), v["fps"], taken, wins)
                 if len(c):

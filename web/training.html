@@ -45,6 +45,13 @@
         <option value="random" selected>Anywhere</option>
         <option value="strokes">Around strokes (the racket fastest)</option>
       </select>
+      <label id="carry-option" hidden>
+        <input type="checkbox" id="carry" checked> Copy a single racket to the next frame
+      </label>
+      <div class="actions" id="frame-nav" hidden>
+        <button type="button" id="previous" aria-keyshortcuts="ArrowLeft" disabled>← Previous frame</button>
+        <button type="button" id="forward" aria-keyshortcuts="ArrowRight" disabled>Next frame →</button>
+      </div>
       <div class="actions">
         <button type="button" id="save" aria-keyshortcuts="N">Save, next (N)</button>
         <button type="button" id="none" aria-keyshortcuts="0">None here (0)</button>
@@ -62,8 +69,10 @@
         <summary>Keys and mouse</summary>
         <dl>
           <dt>Drag on empty space</dt><dd>A new box, then click its points in order</dd>
-          <dt>Drag a box, corner, point</dt><dd>Move it</dd>
+          <dt>Drag inside a box</dt><dd>Move the racket and all its points together</dd>
+          <dt>Drag a numbered dot</dt><dd>Adjust that point. Drag a box corner to resize.</dd>
           <dt>Right-click a point</dt><dd>Remove just that point. Select a racket to edit points by name.</dd>
+          <dt>← / →</dt><dd>Step one frame without saving. Drafts stay until you change video, mode or reload.</dd>
           <dt>N or Space</dt><dd>Save the frame, next</dd>
           <dt>0</dt><dd>Save: nothing to label here</dd>
           <dt>S</dt><dd>Skip (unsure: never used)</dd>

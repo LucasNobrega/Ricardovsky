@@ -22,6 +22,7 @@ class FrameEditor {
     this.asked = false; // N on an untouched guess asks once per visit
     this.view = { z: 1, ox: 0, oy: 0 }; // zoom, and the source pixel at the canvas's top left
     this.drag = null;
+    this.drafts = new Map();
     this.controls();
     this.pointer();
     new ResizeObserver(() => this.fit()).observe($("canvas-box"));
@@ -33,7 +34,9 @@ class FrameEditor {
     $("task").replaceChildren(...Object.entries(tasks).map(([k, t]) => new Option(t.label, k)));
     const reload = (e) => {
       e.target.blur();
+      this.drafts.clear();
       this.back = [];
+      this.carryOption();
       this.show(null, null, "Loading…", false);
       this.next();
     };
@@ -54,6 +57,8 @@ class FrameEditor {
         option.hidden = !!option.value && !terms.every(t => option.text.toLowerCase().includes(t));
       }
     };
+    $("previous").onclick = () => this.step(-1);
+    $("forward").onclick = () => this.step(1);
     $("save").onclick = () => this.save("done");
     $("none").onclick = () => this.saveEmpty();
     $("undo").onclick = () => this.undoOne();
@@ -66,6 +71,11 @@ class FrameEditor {
     if (this.drag || e.ctrlKey || e.metaKey || e.altKey || e.target.matches("select, input, textarea")) return;
     if ((e.key === " " || e.key === "Enter") && e.target.matches("button, summary")) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, n = Number(k);
+    if ((k === "ArrowLeft" || k === "ArrowRight") && !$("frame-nav").hidden) {
+      e.preventDefault();
+      if (!e.repeat) $(k === "ArrowLeft" ? "previous" : "forward").click();
+      return;
+    }
     const keys = {
       n: () => this.save("done"), " ": () => this.save("done"), 0: () => this.saveEmpty(), r: () => this.resetZoom(),
       s: () => this.save("skipped"), z: () => this.undoOne(),
@@ -91,7 +101,7 @@ class FrameEditor {
     return { f, img: res.ok ? await createImageBitmap(await res.blob()) : null };
   }
 
-  async next(skipped = 0) {
+  async next(skipped = 0, saved = null) {
     const request = this.request = {};
     if (!skipped) say($("msg"), "");
     let got;
@@ -102,7 +112,9 @@ class FrameEditor {
       if (request !== this.request) return;
       this.pre = null;
       if (e.status === 404 && $("mode").value === "sequential" && e.message.includes("All frames reviewed")) {
-        return this.show(null, null, "All frames reviewed for this video.", false);
+        this.show(null, null, "All frames reviewed. Use ← to open the last frame.", false);
+        $("previous").disabled = !this.total;
+        return;
       }
       return this.show(null, null, e.status === 404 && $("mode").value !== "active" ? "No frames match this sampling mode. Select a video and choose Every frame to review adjacent frames." : `Could not load a frame: ${e.message}`);
     }
@@ -112,10 +124,38 @@ class FrameEditor {
       say($("msg"), `Skipped ${got.f.filename} frame ${got.f.frame}: it can't be decoded.`);
       return this.next(skipped + 1);
     }
+    // The next frame is prefetched before the current label is saved.
+    if (saved && saved.video === got.f.video_id && saved.frame + 1 === got.f.frame) {
+      got.f.previous = saved.objects;
+    }
     this.show(got.f, got.img);
   }
 
+  async step(delta) {
+    if (this.drag) return;
+    const n = (this.cur?.frame ?? this.total) + delta;
+    const request = this.request = {};
+    try {
+      const got = await this.fetchFrame(`/api/labelling/${this.task}/${$("video").value}/${n}`);
+      if (request !== this.request) return;
+      if (!got.img) return say($("msg"), `Could not decode frame ${n}.`, true);
+      if (this.cur && (this.undo.length || this.cur.previous?.length)) {
+        const { objects, source, sel, placing, undo } = this;
+        this.drafts.set(this.cur.frame, { objects, source, sel, placing, undo });
+      }
+      say($("msg"), "");
+      this.show(got.f, got.img);
+    } catch (e) {
+      if (request === this.request) say($("msg"), `Could not open frame ${n}. ${e.message}`, true);
+    }
+  }
+
   show(f, img, msg, error = true) {
+    const sequential = $("mode").value === "sequential";
+    $("frame-nav").hidden = !sequential;
+    if (sequential && f?.total_frames) this.total = f.total_frames;
+    $("previous").disabled = !f || f.frame === 0;
+    $("forward").disabled = !f || f.frame + 1 >= this.total;
     this.drag = null;
     this.asked = false;
     $("point-tools").replaceChildren();
@@ -128,12 +168,16 @@ class FrameEditor {
       return this.draw();
     }
     const l = f.label;
-    this.objects = structuredClone(l ? l.objects : f.guess);
-    this.source = l ? l.source : f.guess.length ? "guess" : "manual";
-    Object.assign(this, { sel: -1, placing: null, undo: [], view: { z: 1, ox: 0, oy: 0 } });
+    const copy = !l && this.carryOption() && f.previous?.length === 1;
+    this.objects = structuredClone(l ? l.objects : copy ? f.previous : f.guess);
+    this.source = l ? l.source : copy ? "manual" : f.guess.length ? "guess" : "manual";
+    Object.assign(this, { sel: copy ? 0 : -1, placing: null, undo: [], view: { z: 1, ox: 0, oy: 0 } });
+    const draft = sequential && this.drafts.get(f.frame);
+    if (draft) Object.assign(this, draft);
+    if (sequential) f.total_frames = this.total;
     say($("frame-info"), `${f.filename} · frame ${f.frame}${f.total_frames ? " / " + (f.total_frames - 1) : ""} · ${(f.frame / f.fps).toFixed(2)} s` +
       (f.reason ? " · " + f.reason : "") +
-      (l ? ` · already ${l.status === "skipped" ? "skipped" : "labelled"}` : f.guess.length ? " · the model's guess, dashed" : ""));
+      (draft ? " · draft" : copy ? " · copied from previous frame" : l ? ` · already ${l.status === "skipped" ? "skipped" : "labelled"}` : f.guess.length ? " · the model's guess, dashed" : ""));
     this.fit();
     this.hint();
     this.pre = this.fetchFrame(this.query(f)); // the next one, while this one is labelled
@@ -158,16 +202,18 @@ class FrameEditor {
       return say($("msg"), "The guess unchanged: is every racket in the frame boxed? N again to save it.");
     }
     const request = this.request;
+    const objects = structuredClone(this.objects);
     try {
-      await api.put(`/api/labelling/${this.task}/${f.video_id}/${f.frame}`, { status, objects: this.objects, source: this.source });
+      await api.put(`/api/labelling/${this.task}/${f.video_id}/${f.frame}`, { status, objects, source: this.source });
     } catch (e) {
       return say($("msg"), `Not saved: ${e.message}`, true);
     }
     if (request !== this.request) return;
-    const n = this.objects.length, what = tasks[this.task].label.toLowerCase();
+    const n = objects.length, what = tasks[this.task].label.toLowerCase();
+    this.drafts.delete(f.frame);
     this.back.push([f.video_id, f.frame]);
     this.counts();
-    await this.next();
+    await this.next(0, { video: f.video_id, frame: f.frame, objects: status === "done" ? objects : [] });
     say($("msg"), status === "skipped" ? "Skipped." : n ? `Saved ${n} ${what}${n > 1 ? "s" : ""}.` : "Saved: nothing to label.");
   }
 
@@ -212,7 +258,7 @@ class FrameEditor {
     let text = "";
     if (o && this.placing !== null) {
       text = `Click the ${tasks[this.task].point_labels[this.placing]} (${this.placing + 1}), middle-click if it is hidden. Esc stops.`;
-    } else if (o) text = "Selected: drag it, Delete removes it, 1 to 5 places a point again.";
+    } else if (o) text = "Drag inside the box to move the racket or drag a numbered dot to adjust one point.";
     $("place-hint").textContent = text;
     const tools = $("point-tools");
     tools.replaceChildren();
@@ -324,10 +370,12 @@ class FrameEditor {
     const hidden = e.button === 1; // middle-click: the point is hidden, placed where it would be
     if (!this.cur || (e.button !== 0 && !hidden)) return;
     const p = this.clamp(this.toSrc(e));
-    if (this.placing !== null && this.sel >= 0) return this.place(p, hidden);
+    const h = this.hit(p);
+    if (this.placing !== null && this.sel >= 0 && (hidden || h?.kind !== "point" || h.i !== this.sel)) {
+      return this.place(p, hidden);
+    }
     if (hidden) return;
     this.canvas.setPointerCapture(e.pointerId);
-    const h = this.hit(p);
     this.remember(); // a drag is one edit; a click that moves nothing is popped on up
     if (!h) return (this.drag = { kind: "new", from: p, to: p });
     this.sel = h.i;
@@ -347,8 +395,14 @@ class FrameEditor {
 
   move(e) {
     const d = this.drag;
-    if (!d) return;
+    if (!this.cur) return;
     const p = this.clamp(this.toSrc(e));
+    if (!d) {
+      const hit = this.hit(p);
+      this.canvas.style.cursor = hit?.kind === "point" ? "grab" : this.placing !== null ? "crosshair"
+        : hit?.kind === "box" ? "move" : hit ? ([0, 3].includes(hit.c) ? "nwse-resize" : "nesw-resize") : "crosshair";
+      return;
+    }
     if (d.kind === "new") {
       d.to = p;
       return this.draw();
@@ -357,7 +411,12 @@ class FrameEditor {
     d.moved = true;
     if (d.kind === "point") o.points[d.k] = [...p, d.orig.points[d.k][2]];
     else if (d.kind === "box") {
-      const [x0, y0, x1, y1] = d.orig.box, mx = Math.min(Math.max(dx, -x0), this.cur.width - x1), my = Math.min(Math.max(dy, -y0), this.cur.height - y1);
+      // A point can sit outside a resized box. Keep the whole annotation in the image.
+      const [x0, y0, x1, y1] = d.orig.box;
+      const points = d.orig.points.filter(Boolean);
+      const xs = [x0, x1, ...points.map(q => q[0])], ys = [y0, y1, ...points.map(q => q[1])];
+      const mx = Math.min(Math.max(dx, -Math.min(...xs)), this.cur.width - Math.max(...xs));
+      const my = Math.min(Math.max(dy, -Math.min(...ys)), this.cur.height - Math.max(...ys));
       o.box = [x0 + mx, y0 + my, x1 + mx, y1 + my];
       o.points = d.orig.points.map((q) => q && [q[0] + mx, q[1] + my, q[2]]);
     } else { // a corner: the opposite one stays
@@ -382,8 +441,10 @@ class FrameEditor {
         this.placing = 0;
         this.source = "manual";
       }
-    } else if (!d.moved) this.undo.pop();
-    else {
+    } else if (!d.moved) {
+      this.undo.pop();
+      if (this.placing !== null && d.kind === "point") return this.place(d.from, false);
+    } else {
       const o = this.objects[d.i];
       o.box = o.box.map((v) => Math.round(v * 10) / 10);
       o.points = o.points.map((q) => q && [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10, q[2]]);
@@ -468,15 +529,24 @@ class FrameEditor {
     }));
   }
 
+  carryOption() {
+    const enabled = this.task === "racket" && $("mode").value === "sequential" && !!$("video").value;
+    $("carry-option").hidden = !enabled;
+    return enabled && $("carry").checked;
+  }
+
   videoMode() {
     const selected = !!$("video").value;
+    this.total = this.lengths.get($("video").value);
     $("mode").querySelector('[value="sequential"]').disabled = !selected;
     $("mode").value = selected ? "sequential" : "random";
+    this.carryOption();
   }
 
   async videos() {
     const vs = await api.get("/api/videos");
     const available = vs.filter(v => v.exists).sort((a, b) => a.filename.localeCompare(b.filename));
+    this.lengths = new Map(available.map(v => [String(v.id), Math.round(v.fps * v.duration_s)]));
     $("video").append(...available.map(v => new Option(v.filename, v.id)));
     const id = new URLSearchParams(location.search).get("video");
     if (available.some(v => String(v.id) === id)) $("video").value = id;

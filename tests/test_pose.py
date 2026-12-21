@@ -105,6 +105,31 @@ def test_stitch_keeps_both_sides_of_a_crossfade():
     assert 99 not in chosen.values()
 
 
+def test_long_crossfades_keep_the_player_and_reject_spectators():
+    # Three overlapping camera angles, with a spectator close to the departing player.
+    boxes = {1: box_track(range(100), 400, 500, 300, 800),
+             2: box_track(range(82, 180), 1000, 500, 300, 800),
+             3: box_track(range(162, 260), 500, 500, 300, 800),
+             4: box_track(range(96, 150), 420, 400, 100, 170)}
+    for picks in ([], [(10, 400, 500), (200, 500, 500)]):
+        chosen, _ = HeightStitcher().stitch(boxes, 24, picks=picks)
+        assert set(chosen) == set(range(260))
+        assert [chosen[f] for f in (10, 130, 200)] == [1, 2, 3]
+        assert 4 not in chosen.values()
+    # No matching new view: never continue onto a tiny bystander.
+    chosen, _ = stitch({k: boxes[k] for k in (1, 4)}, 24)
+    assert set(chosen.values()) == {1}
+
+
+def test_every_pick_precedes_automatic_continuations():
+    boxes = {1: box_track(range(50), 300, 500),
+             2: box_track(range(50, 110), 310, 500),  # plausible continuation, wrong person
+             3: box_track(range(52, 110), 1000, 500)}
+    for picks in ([(10, 300, 500), (65, 1000, 500)], [(65, 1000, 500), (10, 300, 500)]):
+        chosen, _ = HeightStitcher().stitch(boxes, 25, picks=picks)
+        assert set(chosen.values()) == {1, 3} and chosen[65] == 3
+
+
 def test_stitch_rejects_far_or_late_id():
     fps = 25
     boxes = {1: box_track(range(50), 500, 600),

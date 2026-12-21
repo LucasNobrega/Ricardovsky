@@ -48,7 +48,7 @@ class FusionStrokeSpotter(RuleStrokeSpotter):
                 b.ball[f] = xy[:2]
                 b.conf[f] = xy[2]
         for f, r in enumerate(((objects or {}).get("racket") or [])[:n]):
-            kp = np.array(r["kp"], float)[HEAD] if r and (p.filled_racket or not r.get("tracked")) else None
+            kp = np.array(r["kp"], float)[HEAD] if r and not r.get("inferred") and (p.filled_racket or not r.get("tracked")) else None
             if kp is not None and (kp[:, 2] >= p.head_conf).sum() >= 2:
                 b.head[f] = kp[kp[:, 2] >= p.head_conf, :2].mean(axis=0)
         if hand == "left":

@@ -97,18 +97,49 @@ export class BallLayer extends Layer {
 // any court; low-confidence points fade; a racket the tracker filled between detections (TLD-0028) is dashed.
 // Loaded with the ball (BallLayer.load).
 export class RacketLayer extends Layer {
-  constructor(file) {
+  constructor(file, skeleton) {
     super("objects");
     this.file = file;
+    this.skeleton = skeleton;
+  }
+
+  // Older objects files don't record the wrist. Infer it once per clip, never
+  // swapping hands mid-swing when the other hand comes close to the grip.
+  inferWrist(track, pose) {
+    if (this.track !== track || this.pose !== pose) {
+      let votes = 0;
+      track.forEach((r, i) => {
+        const joints = pose.smooth[i];
+        if (!r || !joints) return;
+        const [x, y] = r.kp[2];
+        const distance = p => p ? Math.hypot(p[0] - x, p[1] - y) : Infinity;
+        const left = distance(joints[9]), right = distance(joints[10]);
+        if (left !== right) votes += left < right ? 1 : -1;
+      });
+      this.track = track;
+      this.pose = pose;
+      this.wrist = votes > 0 ? 9 : 10;
+    }
+    return this.wrist;
   }
 
   draw(f) {
     const obj = this.file.data, racket = obj?.racket?.[f];
-    if (!racket || !$("racket-on").checked) return;
+    const enabled = $("racket-on").checked;
+    $("racket-estimate").hidden = !(enabled && racket?.inferred);
+    if (!racket || !enabled) return;
     const g = this.g, k = this.canvas.width / obj.width, r = this.file.radius(this.canvas);
     const pts = racket.kp.map(([x, y, conf]) => [x * k, y * k, conf]);
+    const pose = this.skeleton.pose;
+    if (pose && this.skeleton.id === this.file.id) {
+      const hand = this.skeleton.video()?.hand;
+      const index = hand ? (hand === "left" ? 9 : 10) : racket.wrist ?? this.inferWrist(obj.racket, pose);
+      const wrist = pose.smooth[f]?.[index];
+      if (wrist) pts[2] = [wrist[0] * this.canvas.width / pose.width, wrist[1] * this.canvas.height / pose.height, pts[2][2]];
+    }
     const lw = Math.max(2 * devicePixelRatio, r / 2);
-    g.setLineDash(racket.tracked ? [3 * lw, 2 * lw] : []); // not colour alone: filled, not seen
+    // Dotted for pose projections, dashed for short gaps and solid for detections.
+    g.setLineDash(racket.inferred ? [lw, 1.5 * lw] : racket.tracked ? [3 * lw, 2 * lw] : []);
     for (const [colour, width] of [["--outline", lw + 2 * devicePixelRatio], ["--racket", lw]]) {
       this.frame(g, pts);
       g.strokeStyle = token(colour);

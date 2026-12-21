@@ -201,9 +201,17 @@ class ObjectsStep(Step):
         every = self.racket["detector"].detect(video, weights, progress=progress, total=frames, pose=pose, hand=hand,
                                                 selector=self.racket["selector"])
         near = self.racket["selector"].near
-        chosen = [near(rs, pose[f] if f < len(pose) else None, hand)
-                  for f, rs in enumerate(every[:frames] + [[]] * (frames - len(every)))]
-        return self.racket["tracker"].track(chosen, pose, hand, ball["fps"], cuts)
+        tracker = self.racket["tracker"]
+        candidates = every[:frames] + [[]] * (frames - len(every))
+
+        def select(side):
+            return [near(rs, pose[f] if f < len(pose) else None, side) for f, rs in enumerate(candidates)]
+
+        # Either wrist can vote. Once the hand is known, detections on the
+        # other hand must not steer the racket across the player's body.
+        hand = hand or tracker.hand_of(select(None), pose)
+        chosen = select(hand)
+        return tracker.track(chosen, pose, hand, ball["fps"], cuts)
 
     def document(self, filename, b, rackets, racket_weights):
         fill = set(b["filled"])  # a filled frame may hold a dropped detection: its conf is not the ball's
@@ -228,8 +236,12 @@ class ObjectsStep(Step):
     @staticmethod
     def summary(b, rackets):
         seen = sum(p is not None for p in b["track"]) - len(b["filled"])
-        near = "no racket model: make train-racket" if rackets is None else \
-            f"racket in {sum(r is not None for r in rackets)}/{b['frames']} ({sum(bool(r and r.get('tracked')) for r in rackets)} filled)"
+        near = "no racket model: make train-racket"
+        if rackets is not None:
+            total = sum(r is not None for r in rackets)
+            inferred = sum(bool(r and r.get("inferred")) for r in rackets)
+            filled = sum(bool(r and r.get("tracked")) for r in rackets) - inferred
+            near = f"racket in {total}/{b['frames']} ({filled} filled, {inferred} estimated from arm motion)"
         kept = sum(e - s for s, e in b["play"])
         return (f"ball in {seen + len(b['filled'])}/{b['frames']} frames ({len(b['filled'])} filled, {len(b['dropped'])} dropped), "
                 f"{sum(k == 'bounce' for _, k, _ in b['events'])} bounces, {len(b['play'])} rallies in {kept:.0f} of "

@@ -113,7 +113,7 @@ def held_swing(n=60, c=30, miss=(29, 30, 31), L=120.0):
 
 def test_racket_held_through_a_missed_swing():
     """TLD-0028: the 3 fastest frames of a 150-degree swing missed; the held racket fills them along the arc (a
-    straight line between the detections cuts the corner); a wrong detection is replaced; a long gap is not filled."""
+    straight line between the detections cuts the corner); a wrong detection is replaced; long gaps are estimated separately."""
     from ricardovsky.engines.racket.track import HeldRacketTracker
 
     near, smooth, truth = held_swing()
@@ -122,7 +122,8 @@ def test_racket_held_through_a_missed_swing():
         assert out[f]["tracked"] and np.linalg.norm(np.array(out[f]["kp"])[0, :2] - truth[f, 0]) < 0.05 * 120, f
         line = truth[28, 0] + (truth[32, 0] - truth[28, 0]) * (f - 28) / 4
         assert np.linalg.norm(line - truth[f, 0]) > 0.1 * 120  # interpolating the points: 0.13-0.18 lengths off
-    assert not out[28]["tracked"] and out[28]["kp"] == near[28][1]  # a good detection is kept as it is
+    assert not out[28]["tracked"]
+    assert all(out[28]["kp"][i] == near[28][1][i] for i in (0, 1, 3, 4))
 
     wrong = list(near)
     hx, hy = near[20][1][2][:2]
@@ -133,10 +134,73 @@ def test_racket_held_through_a_missed_swing():
     swapped = [(r[0], [[2 * smooth[f][10][0] - q[0], q[1], q[2]] for q in r[1]]) if r and f >= 45 else r
                for f, r in enumerate(near)]  # from frame 45 the racket points the other way for good: kept as seen
     out = HeldRacketTracker().track(swapped, smooth, "right", 25)
-    assert all(not o["tracked"] and o["kp"] == swapped[f][1] for f, o in enumerate(out[45:], 45))
+    for f, o in enumerate(out[45:], 45):
+        assert not o["tracked"] and all(o["kp"][i] == swapped[f][1][i] for i in (0, 1, 3, 4))
+        assert o["kp"][2][:2] == smooth[f][10]
 
     near, smooth, _ = held_swing(miss=range(20, 40))  # 0.8 s without the racket: longer than max_gap_s
-    assert [o for o in HeldRacketTracker().track(near, smooth, "right", 25)[20:40]] == [None] * 20
+    from ricardovsky.domain.labelling import guess
+    from ricardovsky.engines.racket.track import HeldParams
+
+    out = HeldRacketTracker().track(near, smooth, "right", 25)
+    for f in range(20, 40):
+        r = out[f]
+        assert r["tracked"] and r["inferred"] and r["kp"][2][:2] == smooth[f][10]
+        assert all(q[2] < 0.3 for q in r["kp"]) and guess(r, 1280, 720) == []
+    assert HeldRacketTracker(HeldParams(carry_s=0)).track(near, smooth, "right", 25)[20:40] == [None] * 20
+
+
+def test_racket_projection_requires_same_shot_and_arm_motion():
+    from ricardovsky.engines.racket.track import HeldParams, HeldRacketTracker
+
+    near, smooth, _ = held_swing(miss=range(15, 45))
+    tracker = HeldRacketTracker()
+    # Recover a wrist briefly hidden behind the torso, but not a lost player.
+    for f in range(25, 32):
+        smooth[f][10] = None
+    out = tracker.track(near, smooth, "right", 25)
+    assert all(r["inferred"] for r in out[15:45])
+    assert np.linalg.norm(np.subtract(out[28]["kp"][2][:2], out[27]["kp"][2][:2])) < 10
+    missing = smooth.copy()
+    missing[26:32] = [None] * 6
+    assert tracker.track(near, missing, "right", 25)[26:32] == [None] * 6
+    assert tracker.track(near, [smooth[0]] * 60, "right", 25)[15:45] == [None] * 30
+    assert HeldRacketTracker(HeldParams(carry_s=1)).track(near, smooth, "right", 25)[15:45] == [None] * 30
+    # No detection in the new view. A wrist by itself is insufficient.
+    out = tracker.track(near[:45], smooth[:45], "right", 25, cuts=[20])
+    assert out[20:] == [None] * 25
+    assert tracker.track([None] * 60, smooth, "left", 25) == [None] * 60
+
+
+def test_grip_follows_dominant_wrist():
+    from ricardovsky.domain.labelling import guess
+    from ricardovsky.engines.racket.track import (
+        HeldRacketTracker,
+        InterpRacketTracker,
+        NoRacketTracker,
+    )
+
+    near, smooth, _ = held_swing()
+    for joints in smooth:
+        joints[7], joints[9] = joints[8], [joints[10][0] + 30, joints[10][1]]
+    original = near[0][1][2].copy()
+    for tracker in (HeldRacketTracker(), InterpRacketTracker(), NoRacketTracker()):
+        for hand, wrist in (("left", 9), ("right", 10), (None, 10)):
+            out = tracker.track(near, smooth, hand, 25)
+            assert out[0] and (out[30] is None) == (tracker.name == "none")
+            raw = {"box": near[0][0], "kp": near[0][1]}
+            assert guess(out[0], 1280, 720) == guess(raw, 1280, 720)
+            for r, joints in zip(out, smooth):
+                if r:
+                    assert r["wrist"] == wrist and r["kp"][2][:2] == joints[wrist]
+                    cx, cy, w, h = r["box"]
+                    x, y = joints[wrist]
+                    assert abs(x - cx) <= w / 2 + 1e-6 and abs(y - cy) <= h / 2 + 1e-6
+        # Never switch to the other hand if the selected wrist is missing.
+        missing = [smooth[0].copy()]
+        missing[0][9] = None
+        solo = tracker.track(near[:1], missing, "left", 25)[0]
+        assert solo["kp"][2] == original and near[0][1][2] == original
 
 
 def test_objects_step_tracks_the_racket():
@@ -227,6 +291,10 @@ def test_near_racket():
     assert near([held], joints, "left") is None  # the left hand holds nothing
     assert near([held], joints, None) == held  # hand unknown: either wrist
     assert near([held], None, "right") is None
+    joints[6], joints[12] = (500, 230), (500, 380)
+    joints[8] = (500, 349)  # forearm pointing towards the camera
+    assert near([held], joints, "right") == held
+    assert near([other], joints, "right") is None
 
 
 def test_racket_label():
@@ -245,6 +313,8 @@ if __name__ == "__main__":
     test_flight_outlier_gap_bounce()
     test_pick_skips_a_fixed_spot()
     test_racket_held_through_a_missed_swing()
+    test_racket_projection_requires_same_shot_and_arm_motion()
+    test_grip_follows_dominant_wrist()
     test_objects_step_tracks_the_racket()
     test_racket_trackers_scored_alike()
     test_pick_skips_a_ball_lying_on_the_court_while_the_camera_pans()

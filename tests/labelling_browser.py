@@ -101,10 +101,107 @@ def racket(page):
     expect(page.locator("#frame-info")).to_contain_text("Keypoint uncertainty 93%")
 
 
+def racket_wrist(page):
+    # Check the actual shaft endpoint for legacy files, left-handed players and missing joints.
+    page.route("**/api/videos", lambda r: r.fulfill(json=[]))
+    page.goto(BASE + "/label")
+    endpoints = page.evaluate("""async () => {
+        const { RacketLayer } = await import('/static/js/layers/objects.js');
+        const kp = [[20, 10, 1], [20, 15, 1], [22, 21, 1], [15, 12, 1], [25, 12, 1]];
+        const file = {id: 7, data: {width: 100, height: 100, racket: [{kp}]}, radius: () => 3};
+        const pose = {width: 100, height: 100, smooth: [Array(17).fill(null)]};
+        pose.smooth[0][9] = [80, 30];
+        pose.smooth[0][10] = [20, 20];
+        const video = {};
+        const layer = new RacketLayer(file, {id: 7, pose, video: () => video});
+        layer.canvas = document.createElement("canvas");
+        layer.canvas.width = layer.canvas.height = 200;
+        document.getElementById("racket-on").checked = true;
+        const result = [];
+        layer.g.lineTo = (x, y) => result.push([x, y]);
+        layer.draw(0);
+        file.data.racket[0].inferred = true;
+        video.hand = "left";
+        layer.draw(0);
+        const badge = document.getElementById("racket-estimate");
+        if (badge.hidden) throw Error("Projection must be identified");
+        file.data.racket[0].inferred = false;
+        pose.smooth[0][9] = null;
+        layer.draw(0);
+        if (!badge.hidden) throw Error("Badge persisted after the gap");
+        return result;
+    }""")
+    expected = [[40, 40], [160, 60], [44, 42]]
+    assert endpoints == [p for p in expected for _ in range(2)], endpoints  # outline and shaft
+
+
+def carry_racket(page):
+    image = page.evaluate("document.createElement('canvas').toDataURL().split(',')[1]")
+    saved = []
+    points = [[30, 30, 2], [40, 40, 1], [50, 50, 2], [60, 60, 2], [70, 70, 2]]
+    obj = {"box": [10, 10, 80, 80], "points": points}
+    page.route("**/api/videos", lambda r: r.fulfill(json=[{"id": 1, "filename": "test.mp4", "exists": True}]))
+    page.route("**/frames/*.jpg", lambda r: r.fulfill(body=b64decode(image), content_type="image/png"))
+
+    def next_frame(route):
+        n = int(route.request.url.split("pending_frame=")[1]) + 1 if "pending_frame=" in route.request.url else 1
+        route.fulfill(json={"video_id": 1, "filename": "test.mp4", "frame": n, "fps": 30, "width": 100,
+                            "height": 100, "label": None, "guess": [], "previous": [obj] if n == 1 else []})
+
+    def save(route):
+        saved.append(route.request.post_data_json)
+        route.fulfill(status=204)
+
+    page.route("**/api/labelling/racket/next*", next_frame)
+    page.route("**/api/labelling/racket/1/*", save)
+    page.goto(BASE + "/training?video=1")
+    info = page.locator("#frame-info")
+    expect(info).to_contain_text("copied from previous frame")
+    rect = page.locator("#frame").bounding_box()
+
+    def drag(x, y, dx, dy):
+        def move(a, b):
+            page.mouse.move(rect["x"] + a * rect["width"] / 100, rect["y"] + b * rect["height"] / 100)
+        move(x, y)
+        page.mouse.down()
+        move(x + dx, y + dy)
+        page.mouse.up()
+
+    drag(20, 60, 5, 5)
+    page.keyboard.press("n")
+    expect(info).to_contain_text("frame 2")
+    expect(info).to_contain_text("copied from previous frame")
+    moved = [[x + 5, y + 5, v] for x, y, v in points]
+    assert saved[0]["objects"] == [{"box": [15, 15, 85, 85], "points": moved}]
+    drag(45, 45, 3, -4)
+
+    def review(route):
+        assert route.request.method == "GET"
+        n = int(route.request.url.split("/")[-1])
+        route.fulfill(json={"video_id": 1, "filename": "test.mp4", "frame": n, "fps": 30, "width": 100,
+                            "height": 100, "label": saved[0] if n == 1 else None, "guess": []})
+
+    page.route("**/api/labelling/racket/1/1", review)
+    page.route("**/api/labelling/racket/1/2", review, times=1)
+    page.keyboard.press("ArrowLeft")
+    expect(info).to_contain_text("frame 1")
+    expect(info).to_contain_text("already labelled")
+    page.locator("#forward").click()
+    expect(info).to_contain_text("draft")
+    assert len(saved) == 1
+    page.keyboard.press("n")
+    expect(info).to_contain_text("frame 3")
+    moved[1] = [48, 41, 1]
+    assert saved[1]["objects"] == [{"box": [15, 15, 85, 85], "points": moved}]
+    page.keyboard.press("s")
+    expect(info).to_contain_text("frame 4")
+    expect(page.locator("#point-tools")).to_be_empty()
+
+
 if __name__ == "__main__":
     with sync_playwright() as tools:
         browser = tools.chromium.launch(channel="chrome", headless=True)
-        for check in [shortcuts, racket]:
+        for check in [shortcuts, racket, carry_racket, racket_wrist]:
             tab = browser.new_page()
             errors = []
             tab.on("pageerror", lambda error, log=errors: log.append(str(error)))
