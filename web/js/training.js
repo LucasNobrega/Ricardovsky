@@ -160,6 +160,7 @@ class FrameEditor {
     this.asked = false;
     $("point-tools").replaceChildren();
     $("place-hint").textContent = "";
+    if (this.task !== "racket" || this.cur?.video_id !== f?.video_id) this.view = { z: 1, ox: 0, oy: 0 };
     this.cur = f;
     this.img = img;
     this.pre = null;
@@ -171,7 +172,7 @@ class FrameEditor {
     const copy = !l && this.carryOption() && f.previous?.length === 1;
     this.objects = structuredClone(l ? l.objects : copy ? f.previous : f.guess);
     this.source = l ? l.source : copy ? "manual" : f.guess.length ? "guess" : "manual";
-    Object.assign(this, { sel: copy ? 0 : -1, placing: null, undo: [], view: { z: 1, ox: 0, oy: 0 } });
+    Object.assign(this, { sel: copy ? 0 : -1, placing: null, undo: [] });
     const draft = sequential && this.drafts.get(f.frame);
     if (draft) Object.assign(this, draft);
     if (sequential) f.total_frames = this.total;
