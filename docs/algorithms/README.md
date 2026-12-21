@@ -8,6 +8,10 @@ How does Ricardovsky get from a video to a stroke, and which parts of the answer
 | [Motion reconstruction](motion-reconstruction.md) | Proposed | Design a joint model of the player, racket and ball. Start with the dominant arm in one camera. |
 | [Reconstruction benchmark](reconstruction-benchmark.md) | Proposed | Test whether the new model recovers the racket through a swing more accurately than the current tracker. |
 
+## Viewing the diagrams in VS Code
+
+Open a Markdown file and press **Ctrl+Shift+V** (**Cmd+Shift+V** on macOS). If the diagram area is blank and **Mermaid Markdown Features** is built in, open Extensions, find **Markdown Preview Mermaid Support** (`bierner.markdown-mermaid`) and choose **Disable (Workspace)**. Run **Developer: Reload Window** to refresh the preview. The two renderers can clear each other's output.
+
 ## Current algorithm inventory
 
 These are the built-in defaults in [config.py](../../src/ricardovsky/config.py) and the alternatives registered by the [engine catalogue](../../src/ricardovsky/engines/catalog.py). Each row corresponds to one setting in [ricardovsky.example.toml](../../ricardovsky.example.toml). An installation can override any of them. For example, a video processed with `strokes.spotter = "rules"` uses pose alone even if the ball and racket overlays are visible.
