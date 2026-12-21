@@ -1,6 +1,6 @@
 # MLOps: models, data, training, delivery
 
-How the project's models are chosen, fed, trained, judged and shipped. The application itself is in [architecture.md](architecture.md); the plan is in [roadmap.md](roadmap.md).
+How the project's models are chosen, fed, trained, judged and shipped. The application itself is in [architecture.md](architecture.md); the plan is in [roadmap.md](roadmap.md). Every result so far is in [results.md](results.md).
 
 ## The models
 
