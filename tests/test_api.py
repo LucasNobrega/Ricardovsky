@@ -505,6 +505,9 @@ def test_labels():
         ordered = f"/api/labelling/racket/next?mode=sequential&video={vid}"
         assert c.get("/api/labelling/racket/next?mode=sequential").status_code == 422
         assert c.get(f"{ordered}&pending_video={vid}&pending_frame=0").json()["frame"] == 1
+        # After a timeline jump, continue from there, skipping reviewed frames and wrapping at the end.
+        assert c.get(f"{ordered}&pending_video={vid}&pending_frame=4").json()["frame"] == 6
+        assert c.get(f"{ordered}&pending_video={vid}&pending_frame=19").json()["frame"] == 0
         for n in range(20):
             if n in (5, 12):  # already saved or skipped
                 continue

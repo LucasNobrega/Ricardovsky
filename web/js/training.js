@@ -57,8 +57,20 @@ class FrameEditor {
         option.hidden = !!option.value && !terms.every(t => option.text.toLowerCase().includes(t));
       }
     };
-    $("previous").onclick = () => this.step(-1);
-    $("forward").onclick = () => this.step(1);
+    $("previous").onclick = () => this.seek((this.cur?.frame ?? this.total) - 1);
+    $("forward").onclick = () => this.seek(this.cur.frame + 1);
+    const slider = $("frame-slider"), number = $("frame-number");
+    number.onfocus = () => number.select();
+    slider.oninput = () => { number.value = slider.value; };
+    slider.onchange = () => {
+      slider.blur();
+      this.seek(slider.valueAsNumber);
+    };
+    $("frame-timeline").onsubmit = (e) => {
+      e.preventDefault();
+      number.blur();
+      this.seek(number.valueAsNumber);
+    };
     $("save").onclick = () => this.save("done");
     $("none").onclick = () => this.saveEmpty();
     $("undo").onclick = () => this.undoOne();
@@ -131,14 +143,22 @@ class FrameEditor {
     this.show(got.f, got.img);
   }
 
-  async step(delta) {
+  timeline(frame) {
+    $("frame-timeline").hidden = $("mode").value !== "sequential" || !this.total;
+    if ($("frame-timeline").hidden) return;
+    $("frame-slider").max = $("frame-number").max = this.total - 1;
+    $("frame-slider").value = $("frame-number").value = frame ?? 0;
+    $("frame-end").textContent = `/ ${this.total - 1}`;
+  }
+
+  async seek(n) {
     if (this.drag) return;
-    const n = (this.cur?.frame ?? this.total) + delta;
     const request = this.request = {};
+    if (n === this.cur?.frame) return this.timeline(n);
     try {
       const got = await this.fetchFrame(`/api/labelling/${this.task}/${$("video").value}/${n}`);
       if (request !== this.request) return;
-      if (!got.img) return say($("msg"), `Could not decode frame ${n}.`, true);
+      if (!got.img) throw new Error("Could not decode the image.");
       if (this.cur && (this.undo.length || this.cur.previous?.length)) {
         const { objects, source, sel, placing, undo } = this;
         this.drafts.set(this.cur.frame, { objects, source, sel, placing, undo });
@@ -146,7 +166,9 @@ class FrameEditor {
       say($("msg"), "");
       this.show(got.f, got.img);
     } catch (e) {
-      if (request === this.request) say($("msg"), `Could not open frame ${n}. ${e.message}`, true);
+      if (request !== this.request) return;
+      this.timeline(this.cur?.frame);
+      say($("msg"), `Could not open frame ${n}. ${e.message}`, true);
     }
   }
 
@@ -154,6 +176,7 @@ class FrameEditor {
     const sequential = $("mode").value === "sequential";
     $("frame-nav").hidden = !sequential;
     if (sequential && f?.total_frames) this.total = f.total_frames;
+    this.timeline(f?.frame);
     $("previous").disabled = !f || f.frame === 0;
     $("forward").disabled = !f || f.frame + 1 >= this.total;
     this.drag = null;
