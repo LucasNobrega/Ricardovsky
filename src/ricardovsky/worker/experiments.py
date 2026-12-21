@@ -8,7 +8,8 @@ from importlib.metadata import version
 from pathlib import Path
 
 from ricardovsky.domain.movement import court_track, near_only
-from ricardovsky.engines.strokes import learned
+from ricardovsky.engines.strokes import kinematics, learned
+from ricardovsky.worker import stroke_options
 from ricardovsky.engines.strokes import train as training
 from ricardovsky.engines.strokes.evaluate import StrokeEvaluator
 from ricardovsky.storage.data_dir import DataDir
@@ -30,11 +31,14 @@ def validate_checkpoint(content, record):
         saved = torch.load(io.BytesIO(content), map_location="meta", weights_only=True)
         if saved["record"]["run_id"] != record["run_id"]:
             raise ValueError("wrong run ID")
-        channels = learned.N_FEATURES + (learned.N_CUES if record["cues"] else 0)
+        options = record.get("options", {"cues": bool(record["cues"])})
+        if saved["record"].get("options", options) != options:
+            raise ValueError("feature or architecture settings differ")
+        channels = kinematics.channels(options)
         if saved["inputs"] != channels or saved["width"] != record["width"]:
             raise ValueError("network parameters differ")
         with torch.device("meta"):
-            learned.network(saved["width"], channels).load_state_dict(saved["state"])
+            learned.network(saved["width"], channels, options).load_state_dict(saved["state"])
     except Exception as exc:
         raise ValueError(f"incompatible stroke checkpoint: {exc}") from exc
 
@@ -52,18 +56,23 @@ def sequences(data, v, rules, held, record):
     if not data.pose_path(name).is_file():
         record["skipped"][name] = "missing pose"
         return []
-    pose, objects, hashes = inputs(data, name, rules is not None or held)
+    opts = record["options"]
+    pose, objects, hashes = inputs(data, name, held or any(opts.get(k) for k in ("cues", "racket", "robust")))
+    pose.update(camera=v["camera"], viewpoint=v.get("viewpoint"))
     hand = v["hand"] or "right"
-    extra = learned.cues(rules, pose, hand, objects) if rules is not None else None
+    x = learned.inputs(rules, pose, hand, objects, opts) if pose["smooth"] else None
     if "reviewed" in v:
-        examples = training.reviewed_examples(pose, hand, v["labels"], v["reviewed"], extra)
+        examples = training.reviewed_examples(pose, hand, v["labels"], v["reviewed"], encoded=x,
+                                              multitask=opts.get("multitask"))
     else:
-        ex = training.example(pose, hand, v["labels"], extra)
+        ex = training.example(pose, hand, v["labels"], encoded=x)
         examples = [ex] if ex else []
     if not examples:
         record["skipped"][name] = "empty or too short"
         return []
     record["sources"][name] = {**hashes, "annotations": fingerprint(v), "hand": hand, "labels": len(v["labels"])}
+    if "reviewed" in v:
+        record["sources"][name]["reviewed"] = v["reviewed"]
     return examples
 
 
@@ -75,29 +84,29 @@ def dataset(ctx, args, rules, record):
     holdout = "validation" if plan else "test"
     record["split_hash"] = plan["hash"] if plan else None
     record["protocol"]["coverage"] = "reviewed" if plan else "legacy"
-    with ctx.db.session(read_only=True) as s:
-        videos = plans.select(s, plan, {"train", "validation"})
-        cameras = s.videos.cameras()
-        for v in videos:
-            v["camera"] = cameras.get(v["filename"])
-            v["shots"] = s.court.shots_of(v["filename"])
-
-    held = set(args.test) | {name for name, camera in cameras.items() if args.test_camera and camera == args.test_camera}
-    if plan:
-        held = {n for n, r in plan["recordings"].items() if r["split"] == holdout}
+    reserved = stroke_options.reserve(plan, args)
+    videos, cameras = library(ctx, plan, args.view)
+    held = holdouts(args, plan, cameras, holdout)
     splits = {"train": {}, holdout: {}}
+    if reserved:
+        splits["calibration"] = {}
     test = {}
     record.update(sources={}, skipped={})
     for v in videos:
         name = v["filename"]
-        examples = sequences(ctx.data, v, rules if args.cues else None, name in held, record)
+        examples = sequences(ctx.data, v, rules, name in held, record)
         if examples:
-            splits[holdout if name in held else "train"][name] = examples
+            role = "calibration" if name in reserved else (holdout if name in held else "train")
+            splits[role][name] = examples
             if name in held:
                 test[name] = v
     if plan and record["skipped"]:
         raise ValueError(f"unusable frozen inputs: {record['skipped']}")
     validate_split(args, splits, cameras)
+    return assembled(record, cameras, splits, test)
+
+
+def assembled(record, cameras, splits, test):
     sources = record["sources"]
     record["videos"] = {key: sorted(rows) for key, rows in splits.items()}
     record["cameras"] = {name: cameras.get(name) for name in sources}
@@ -108,7 +117,28 @@ def dataset(ctx, args, rules, record):
     return {key: [ex for group in rows.values() for ex in group] for key, rows in splits.items()}, test
 
 
+def library(ctx, plan, view):
+    with ctx.db.session(read_only=True) as s:
+        videos = plans.select(s, plan, {"train", "validation"})
+        cameras = s.videos.cameras()
+        views = s.videos.viewpoints() if view else {}
+        for v in videos:
+            v["camera"] = cameras.get(v["filename"])
+            if view:
+                v["viewpoint"] = views.get(v["filename"])
+            v["shots"] = s.court.shots_of(v["filename"])
+    return videos, cameras
+
+
+def holdouts(args, plan, cameras, holdout):
+    if plan:
+        return {n for n, r in plan["recordings"].items() if r["split"] == holdout}
+    return set(args.test) | {name for name, camera in cameras.items() if args.test_camera and camera == args.test_camera}
+
+
 def validate_split(args, splits, cameras):
+    if "calibration" in splits and not splits["calibration"]:
+        raise ValueError("calibration group has no reviewed inputs")
     missing = set(args.test) - splits.get("test", {}).keys()
     if missing:
         raise ValueError("no usable labelled pose for holdout: " + ", ".join(sorted(missing)))
@@ -119,6 +149,7 @@ def validate_split(args, splits, cameras):
 
 
 def prediction(spotter, v, pose, objects, shots):
+    pose.update(camera=v.get("camera"), viewpoint=v.get("viewpoint"))
     pred, far = near_only(spotter.detect(pose, v["hand"] or "right", objects), court_track(pose, shots), pose["fps"])
     scope = {k: v[k] for k in ("reviewed", "duration_s", "players") if k in v}
     return {"name": v["filename"], "fps": v["fps"], "labels": v["labels"], "pred": pred, "far": far, **scope}
@@ -165,26 +196,34 @@ def run(ctx, args):
     if args.out and any(s.params.weights and Path(s.params.weights).resolve() in (args.out.resolve(), args.out.with_suffix(".json").resolve())
                         for key, s in spotters.items() if key != "fusion"):
         raise ValueError("--out cannot point to configured inference weights")
-    record = metadata(args, spotters)
+    settings = stroke_options.configure(args, spotters)
+    record = {**metadata(args, spotters), "options": settings}
     with store.run(record) as folder:
-        print(f"experiment: {folder}", flush=True)
-        splits, test = dataset(ctx, args, spotters["fusion"], record)
-        DataDir.write_atomic(folder / "manifest.json", json.dumps(record, indent=2))
-        options = {k: record[k] for k in ("steps", "speed", "seed", "width", "batch", "lr")}
-        net = training.train(splits["train"], log=lambda m: print(m, flush=True), **options)
-        for key, rows in splits.items():
-            if rows:
-                record[key] = training.frame_scores(net, rows)
-                print(f"{key}, per frame:", record[key])
-        if test:
-            text, record["events"] = report(ctx.data, test, record["sources"], spotters, net)
-            DataDir.write_atomic(folder / "report.md", text)
-            print(text)
-        training.save(net, folder / (learned.FILE + ".part"), record["width"], {k: v for k, v in record.items() if k != "status"})
+        execute(ctx, args, spotters, record, settings, folder)
     print(f"saved {folder.name} (active weights unchanged)")
     if args.out:
         store.export(folder.name, args.out)
         print("exported ->", args.out)
+
+
+def execute(ctx, args, spotters, record, settings, folder):
+    print(f"experiment: {folder}", flush=True)
+    splits, test = dataset(ctx, args, spotters["fusion"], record)
+    DataDir.write_atomic(folder / "manifest.json", json.dumps(record, indent=2))
+    options = {k: record[k] for k in ("steps", "speed", "seed", "width", "batch", "lr")}
+    if settings.get("multitask"):
+        settings["timed"] = any((y[:, 1] == 1).any().item() for _, y in splits["train"])
+    net = training.train(splits["train"], options=settings, log=lambda m: print(m, flush=True), **options)
+    stroke_options.finish(net, splits, record, folder)
+    for key, rows in splits.items():
+        if rows:
+            record[key] = training.frame_scores(net, rows)
+            print(f"{key}, per frame:", record[key])
+    if test:
+        text, record["events"] = report(ctx.data, test, record["sources"], spotters, net)
+        DataDir.write_atomic(folder / "report.md", text)
+        print(text)
+    training.save(net, folder / (learned.FILE + ".part"), record["width"], {k: v for k, v in record.items() if k != "status"})
 
 
 def summary(record):

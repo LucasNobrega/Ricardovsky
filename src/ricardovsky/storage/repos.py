@@ -81,6 +81,12 @@ class VideoRepo(Repo):
         return {name: {"duration_s": duration, "player_id": player}
                 for name, duration, player in self.con.execute("SELECT filename, duration_s, player_id FROM videos ORDER BY filename")}
 
+    def viewpoints(self):
+        columns = {r[1] for r in self.con.execute("PRAGMA table_info(videos)")}
+        if "viewpoint" not in columns:
+            return {}
+        return dict(self.con.execute("SELECT filename, viewpoint FROM videos").fetchall())
+
     def cameras(self):
         """{filename: camera or None}, empty before schema 9. Use the caller's read-only session."""
         if self.con.execute("PRAGMA user_version").fetchone()[0] < 9:

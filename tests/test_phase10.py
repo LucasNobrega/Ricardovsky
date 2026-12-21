@@ -1,0 +1,104 @@
+"""Small synthetic Phase 10 checks. Run in the engine CI environment."""
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import torch
+
+from ricardovsky.engines.strokes import decoding, kinematics, learned, supervision, train
+from ricardovsky.engines.strokes.fusion import FusionParams, FusionStrokeSpotter
+from ricardovsky.worker import experiments, stroke_options
+from tests.test_strokes import ball_turning, forehand_swing, pose
+
+
+class Experiments(unittest.TestCase):
+    def test_anchors(self):
+        p = forehand_swing()
+        p[30:60, 11] = np.nan
+        p[40:42, 10] = np.nan
+        doc = pose(p)
+        old = learned.features(doc, "right")
+        new = learned.features(doc, "right", True)
+        self.assertEqual(old[40, 52], 0)
+        self.assertEqual(new[40, 52], 1)
+        self.assertEqual(new[40, -1], 0)
+        cut = learned.features(pose(p, [41]), "right", True)
+        self.assertEqual(cut[40, 52], 0)
+        self.assertTrue(np.isfinite(cut).all())
+
+    def test_decoder(self):
+        p = np.zeros((70, 2))
+        p[5:65, 1] = .9
+        p[15:17, 1] = .1
+        p[:, 0] = 1 - p[:, 1]
+        self.assertEqual(list(decoding.decode(p, [35], .5, 8, 20)), [(5, 35), (35, 65)])
+        p[15:17] = [.1, .9]
+        p[34] = [.6, .4]
+        self.assertEqual(list(decoding.decode(p, [], .5, 8, 20)), [(5, 34), (34, 65)])
+
+    def test_valid_contact(self):
+        spot = FusionStrokeSpotter(FusionParams(valid_contacts=True))
+        doc, objects = pose(forehand_swing()), ball_turning(50.4, (900, 400))
+        row, = spot.detect(doc, objects=objects)
+        self.assertEqual(row["contact_from"], "ball")
+        self.assertAlmostEqual(row["contact_s"], 50.4 / 25, delta=.01)
+        body = spot.body(doc, "right", objects)
+        body.ball[:, 0] = np.arange(100) * 20
+        body.ball[:, 1] = 400
+        self.assertIsNone(spot.candidate(body, 50, np.arange(45, 51), np.arange(51, 57), 6, 3, 50))
+
+    def test_merge(self):
+        class Forehand(torch.nn.Module):
+            def forward(self, x):
+                out = torch.zeros(1, len(learned.CLASSES), x.shape[2])
+                out[:, 0] = 6
+                out[:, 2, 35:65] = 12
+                return out
+
+        for speed, expected in [(1000., "net"), (8., "both")]:
+            params = learned.LearnedParams(candidate_fusion=True, decode_v2=True, min_speed=speed)
+            spot = learned.HybridStrokeSpotter(params, Forehand())
+            row, = spot.detect(pose(forehand_swing()))
+            self.assertEqual((row["type"], row["proposal"]), ("forehand", expected))
+
+    def test_group(self):
+        args = SimpleNamespace(calibrate="a")
+        rows = {n: {"players": [player], "source": n, "session": n, "split": role}
+                for n, player, role in [("a", "1", "train"), ("b", "1", "train"), ("c", "2", "validation")]}
+        self.assertEqual(stroke_options.reserve({"recordings": rows}, args), {"a", "b"})
+        args.calibrate = "c"
+        with self.assertRaises(ValueError):
+            stroke_options.reserve({"recordings": rows}, args)
+        with self.assertRaises(ValueError):
+            stroke_options.reserve(None, args)
+
+    def test_complete_cycle(self):
+        opts = dict.fromkeys(stroke_options.FEATURES, True)
+        opts.update(pretrain=1, timed=True)
+        doc = pose(forehand_swing())
+        x = learned.inputs(FusionStrokeSpotter(), doc, "left", None, opts)
+        self.assertEqual(x.shape, (100, kinematics.channels(opts)))
+        lab = {"start_s": 1., "end_s": 3., "contact_s": 2., "type": "forehand"}
+        self.assertTrue((supervision.contacts([{**lab, "contact_s": None}], 100) == -100).all())
+        rows = train.reviewed_examples(doc, "left", [lab], [[0, 4]], encoded=x, multitask=True)
+        self.assertEqual(rows[0][1][50, 1], 1)
+        net = train.train(rows, steps=3, batch=2, width=8, options=opts)
+        fit = supervision.calibrate(net, rows)
+        self.assertLessEqual(fit["nll_after"], fit["nll_before"])
+        queue = supervision.priorities(net, rows, [("a", 25)])
+        self.assertTrue(queue and all(1 <= r["time_s"] < 5 for r in queue))
+        record = {"options": opts, "width": 8, "cues": True, "run_id": "fixture"}
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "model.pt"
+            train.save(net, path, 8, record)
+            experiments.validate_checkpoint(path.read_bytes(), record)
+            spot = learned.LearnedStrokeSpotter(learned.LearnedParams(weights=str(path)))
+            p, t = spot.infer(spot.load(), doc, "left", None)
+            np.testing.assert_allclose(p, learned.predict(net, x))
+            self.assertTrue(np.isfinite(t).all())
+
+
+if __name__ == "__main__":
+    unittest.main()

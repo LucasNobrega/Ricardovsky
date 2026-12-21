@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ricardovsky.engines.strokes import decoding, kinematics
 from ricardovsky.engines.strokes.base import TYPES
 from ricardovsky.engines.strokes.fusion import FusionParams, FusionStrokeSpotter
 from ricardovsky.registry import register
@@ -28,7 +29,7 @@ def resample(n, fps):
     return np.minimum(np.round(np.arange(int(n / fps * FPS)) * fps / FPS).astype(int), max(n - 1, 0))
 
 
-def features(pose, hand):
+def features(pose, hand, robust=False):
     """(frames at 25 fps, N_FEATURES) float32: the 17 keypoints centred on the hips and scaled by the torso (zoom and
     place drop out), mirrored for a left-hander (the racket hand always on the right), a seen flag (a missing joint is
     0, 0, unseen, not a position) and the frame-to-frame motion."""
@@ -42,11 +43,26 @@ def features(pose, hand):
     if hand == "left":
         p[..., 0] *= -1
         p = p[:, SWAP]
+    if robust:
+        cuts = np.searchsorted(resample(n, pose["fps"]), pose.get("id_switches", []))
+        x, quality = kinematics.normalize(p, cuts)
+        encoded = encode(x)
+        encoded[cuts[cuts < len(x)].astype(int), :] = reset_motion(encoded[cuts[cuts < len(x)].astype(int)])
+        return np.column_stack([encoded, quality]).astype(np.float32)
     hips, shoulders = p[:, [L_HIP, R_HIP]].mean(axis=1), p[:, [L_SH, R_SH]].mean(axis=1)
     torso = np.linalg.norm(shoulders - hips, axis=1)
     ref = np.nanmedian(torso) if np.isfinite(torso).any() else 1.0
     torso = np.where(torso > 1, torso, ref)  # an unseen torso: the video's usual one
     x = (p - hips[:, None]) / torso[:, None, None]  # NaN everywhere when the hips are unseen: nothing to centre on
+    return encode(x)
+
+
+def reset_motion(x):
+    x.reshape(len(x), 17, 5)[:, :, 3:] = 0
+    return x
+
+
+def encode(x):
     seen = np.isfinite(x[..., 0])
     x = np.where(seen[..., None], x, 0.0)
     d = np.diff(x, axis=0, prepend=x[:1]) * (seen & np.roll(seen, 1, axis=0))[..., None]
@@ -68,6 +84,22 @@ def cues(spotter, pose, hand, objects=None):
     v = FusionStrokeSpotter.body(spotter, pose, hand, objects).v[resample(n, fps)] / CUE_V
     out[:, 2] = np.where(np.isfinite(v), v, 0.0)
     return out
+
+
+def inputs(spotter, pose, hand, objects, options):
+    cuts = sorted(set(pose.get("id_switches", [])) | set((objects or {}).get("cuts", [])))
+    x = features({**pose, "id_switches": cuts}, hand, options.get("robust"))
+    parts = [x]
+    if options.get("view"):
+        parts.append(kinematics.view(x, pose.get("viewpoint") or pose.get("camera")))
+    if options.get("racket"):
+        body = spotter.body(pose, hand, objects)
+        parts.append(kinematics.trajectory(body, resample(len(body.v), body.fps)))
+    if options.get("cues"):
+        parts.append(cues(spotter, pose, hand, objects))
+    if options.get("bio"):
+        parts.append(kinematics.biomechanics(x))
+    return np.column_stack(parts).astype(np.float32)
 
 
 def targets(labels, n, ignore=3):
@@ -92,7 +124,7 @@ def runs(prob, threshold=0.5, min_len=8):
             for a, b in zip(e[::2], e[1::2]) if b - a >= min_len]
 
 
-def network(width=64, inputs=N_FEATURES):
+def network(width=64, inputs=N_FEATURES, options=None):
     """The temporal convolution net: features (and cues: inputs N_FEATURES + N_CUES) as channels, dilated convolutions over time, a class per frame. ~70k
     parameters; fully convolutional, so a whole video runs at once."""
     import torch
@@ -106,21 +138,39 @@ def network(width=64, inputs=N_FEATURES):
         def forward(self, x):
             return x + torch.relu(self.norm(self.conv(x)))
 
-    return nn.Sequential(nn.Conv1d(inputs, width, 1), *(Block(d) for d in DILATIONS), nn.Dropout(0.2),
-                         nn.Conv1d(width, len(CLASSES), 1))
+    from ricardovsky.engines.strokes.temporal import Graph, Heads, MultiScale
+
+    opts = options or {}
+    stem = Graph(inputs, width) if opts.get("graph") else nn.Conv1d(inputs, width, 1)
+    blocks = [MultiScale(width, d) if opts.get("multiscale") else Block(d) for d in DILATIONS]
+    head = Heads(width, len(CLASSES)) if opts.get("multitask") else nn.Conv1d(width, len(CLASSES), 1)
+    net = nn.Sequential(stem, *blocks, nn.Dropout(0.2), head)
+    net.options = opts
+    return net
+
+
+def probabilities(net, x):
+    import torch
+
+    from ricardovsky.engines.strokes.temporal import logits
+
+    opts = getattr(net, "options", {})
+    net.eval()
+    with torch.no_grad():
+        raw = net(torch.from_numpy(x).T[None])
+        scores = logits(raw, opts.get("multitask")) / opts.get("temperature", 1.)
+        contact = raw[0, -1].sigmoid().numpy() if opts.get("timed") else None
+        return scores.softmax(1)[0].T.numpy(), contact
 
 
 def predict(net, x):
-    """(frames, classes) probabilities for a (frames, features) sequence."""
-    import torch
-
-    net.eval()
-    with torch.no_grad():
-        return torch.softmax(net(torch.from_numpy(x).T[None]), dim=1)[0].T.numpy()
+    return probabilities(net, x)[0]
 
 
 @dataclass(frozen=True)
 class LearnedParams(FusionParams):
+    decode_v2: bool = False
+    candidate_fusion: bool = False  # hybrid only
     weights: str = ""  # the net's file; empty: strokes-tcn.pt in the data folder's models/, where make promote-model installs it
     threshold: float = 0.5  # a frame is part of a stroke when P(none) is below this
     min_run_s: float = 0.3  # a shorter run is noise, not a stroke
@@ -145,28 +195,46 @@ class LearnedStrokeSpotter(FusionStrokeSpotter):
             if path is None:
                 raise ValueError("learned spotter: no weights ([strokes] weights, or the app's models folder)")
             saved = torch.load(path, map_location="cpu", weights_only=True)
-            self.net = network(saved["width"], saved.get("inputs", N_FEATURES))
+            self.net = network(saved["width"], saved.get("inputs", N_FEATURES), saved.get("record", {}).get("options"))
             self.net.load_state_dict(saved["state"])
         return self.net
 
+    def infer(self, net, pose, hand, objects):
+        options = getattr(net, "options", {})
+        if not options and next((m.in_channels for m in net.modules() if hasattr(m, "in_channels")), N_FEATURES) > N_FEATURES:
+            options = {"cues": True}
+        x = inputs(self, pose, hand, objects, options)
+        return probabilities(net, x) if len(x) else (np.empty((0, len(CLASSES))), None)
+
     def prob(self, net, pose, hand, objects=None):
-        """(frames at 25 fps, classes): the net on the pose, and on the rules' cues when it was trained with them."""
-        x = features(pose, hand)
-        if next((m.in_channels for m in net.modules() if hasattr(m, "in_channels")), N_FEATURES) > N_FEATURES:
-            x = np.concatenate([x, cues(self, pose, hand, objects)], axis=1)
-        return predict(net, x)
+        return self.infer(net, pose, hand, objects)[0]
 
     def detect(self, pose, hand="right", objects=None):
         if not pose["smooth"]:
             return []
-        b, fps = self.body(pose, hand, objects), pose["fps"]
-        prob = self.prob(self.load(), pose, hand, objects)
-        out, last = [], len(b.pts) - 1
-        for a, e, kind in runs(prob, self.params.threshold, max(1, round(self.params.min_run_s * FPS))):
+        b = self.body(pose, hand, objects)
+        return self.proposals(b, *self.infer(self.load(), pose, hand, objects))
+
+    def intervals(self, b, prob):
+        minimum = max(1, round(self.params.min_run_s * FPS))
+        if not self.params.decode_v2:
+            yield from runs(prob, self.params.threshold, minimum)
+            return
+        cuts = np.searchsorted(resample(len(b.v), b.fps), b.cuts)
+        for a, e in decoding.decode(prob, cuts, self.params.threshold, minimum, max(1, round(self.params.min_gap_s * FPS))):
+            yield a, e, decoding.classify(prob, a, e, CLASSES)[0]
+
+    def proposals(self, b, prob, contact):
+        out, last, fps = [], len(b.pts) - 1, b.fps
+        for a, e, kind in self.intervals(b, prob):
             fa, fe = min(round(a * fps / FPS), last), min(round((e - 1) * fps / FPS), last)
             v = b.v[fa:fe + 1]
-            c = fa + (int(np.nanargmax(v)) if np.isfinite(v).any() else (fe - fa) // 2)  # the wrist-speed peak in the run
+            c = fa + (int(np.nanargmax(v)) if np.isfinite(v).any() else (fe - fa) // 2)
             t, source = self.contact(b, c)
+            if source != "ball" and contact is not None and contact[a:e].max() >= .5:
+                t, source = min(fe, round((a + int(contact[a:e].argmax())) * fps / FPS)), "net"
+            if self.params.decode_v2 and not fa <= t <= fe:
+                t, source = c, "wrist"
             out.append({"type": kind, "start_s": round(fa / fps, 3), "contact_s": round(float(t) / fps, 3),
                         "end_s": round(fe / fps, 3), "score": round(float(1 - prob[a:e, 0].mean()), 2), "contact_from": source})
         return out
@@ -183,6 +251,12 @@ class HybridStrokeSpotter(LearnedStrokeSpotter):
             net = self.load()
         except (ValueError, FileNotFoundError):  # no model trained yet: the strokes step still works
             return [{**s, "type_from": "rules"} for s in strokes]
+        if self.params.candidate_fusion and pose["smooth"]:
+            body = self.body(pose, hand, objects)
+            prob, contact = self.infer(net, pose, hand, objects)
+            proposed = self.proposals(body, prob, contact)
+            return decoding.reconcile(strokes, proposed, prob, body, FPS, CLASSES,
+                                      self.params.min_gap_s, [c / body.fps for c in body.cuts])
         prob = self.prob(net, pose, hand, objects) if strokes else None
         for s in strokes:
             a = min(round(s["start_s"] * FPS), len(prob) - 1)

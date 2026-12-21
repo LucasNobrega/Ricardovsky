@@ -114,7 +114,9 @@ is not the player, after a changeover (TLD-0035)."""
         pose = self.pose(filename)
         with self.session() as s:
             vid, hand = s.videos.by_filename(filename)
-            shots, person = s.court.shots_of(filename), s.videos.get(vid)["player_person"]
+            info = s.videos.get(vid)
+            shots, person = s.court.shots_of(filename), info["player_person"]
+            pose.update(camera=info.get("camera"), viewpoint=info.get("viewpoint"))
         pred, far = near_only(self.spotter.detect(pose, hand or "right", self.objects(filename)), court_track(pose, shots),
                               pose["fps"])
         other = 0
@@ -207,7 +209,7 @@ class ObjectsStep(Step):
                 "height": b["height"],
                 "ball": [None if p is None else [round(p[0], 1), round(p[1], 1), None if f in fill else b["dets"][f][2]]
                          for f, p in enumerate(b["track"])],
-                "ball_fill": b["filled"], "events": [{"frame": f, "kind": k, "court": m} for f, k, m in b["events"]],
+                "cuts": b.get("cuts", []), "ball_fill": b["filled"], "events": [{"frame": f, "kind": k, "court": m} for f, k, m in b["events"]],
                 "play": b["play"],
                 "racket": rackets,
                 "params": {**self.ball["detector"].record(), **asdict(self.track.params),
