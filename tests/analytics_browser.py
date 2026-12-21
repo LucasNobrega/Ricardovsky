@@ -18,6 +18,8 @@ def sample():
     parts = {role: {"videos": n, "players": {"train": 4, "validation": 1, "test": 2}[role], "reviewed": 180 * n} for role, n in [("train", 9), ("validation", 3), ("test", 3)]}
     scores = {"precision": 0.82, "recall": 0.78, "f1": 0.8, "joint_f1": 0.71, "matches": 54, "labels": 69, "predictions": 66,
               "matrix": [[(i + 1) * 2 if i == j else int(j == 1) for j in range(6)] for i in range(6)]}
+    scores["videos"] = [{"name": "Court 10", "labels": 11, "matches": 8, "correct_type": 6,
+                         "predictions": 13, "matrix": scores["matrix"], "all_matrix": [[3] * 6 for _ in TYPES]}]
     runs = [{"id": f"20261221T15000{i}Z-17aa7ec3", "status": "completed", "steps": 3000, "seed": 7, "cues": False,
              "speed": 8, "accuracy": 0.81 + i / 100, "train": 0.92, "frames": 1200, "comparison": "x" if i < 2 else "y",
              "scope": "validation", "events": {"hybrid": scores}, "f1": {t: 0.91 - j * 0.06 + (j % 3 - 1) * i / 100 for j, t in enumerate(TYPES)}} for i in range(3)]
@@ -31,8 +33,12 @@ def check(browser):
     page.goto(URL)
     expect(page.locator("#no-data")).to_be_visible()
     payload = sample()
+    payload["diagnostics"] = {"racket": {"state": "ready", "minimum": 100, "test_videos": 5,
+                                         "counts": {"train": {"videos": 34, "frames": 556, "objects": 587},
+                                                    "val": {"videos": 1, "frames": 16, "objects": 19}}}}
     page.route("**/api/analytics", lambda route: route.fulfill(json=payload))
     page.locator("#refresh").click()
+    expect(page.locator("#split-alerts")).to_contain_text("19 of 100")
     expect(page.locator("#totals")).to_contain_text("310")
     expect(page.locator("#priorities")).to_contain_text("9 forehand slice labels")
     page.screenshot(path="analytics-preview/dataset.png", full_page=True)
@@ -50,6 +56,11 @@ def check(browser):
     page.locator("#show-runs").click()
     page.select_option("#baseline", index=1)
     expect(page.locator("#frame-scores")).to_contain_text("Difference")
+    expect(page.locator("#video-errors tbody td")).to_have_text(["11", "3", "5", "8", "2", "—", "—", "—", "—"])
+    page.select_option("#matrix-video", "Court 10")
+    expect(page.locator("#matrix tbody td").first).to_have_text("3")
+    page.select_option("#matrix-scope", "matrix")
+    expect(page.locator("#matrix tbody td").first).to_have_text("2")
     expect(page.locator("#matrix tbody tr")).to_have_count(6)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.set_viewport_size({"width": 1366, "height": 950})

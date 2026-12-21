@@ -8,6 +8,7 @@ import { BallLayer, ObjectsFile, PlaySkipper, RacketLayer } from "./layers/objec
 import { SkeletonLayer } from "./layers/skeleton.js";
 import { Overlay } from "./overlay.js";
 import { CameraCheck } from "./panels/camera-check.js";
+import { Coverage } from "./panels/coverage.js";
 import { CourtEditor } from "./panels/court-editor.js";
 import { CourtMap } from "./panels/court-map.js";
 import { MotionPanel } from "./panels/motion.js";
@@ -18,6 +19,7 @@ import { MetadataForm, VideoSwitcher } from "./panels/video.js";
 import { Player } from "./player.js";
 
 const player = new Player($("video"));
+const coverage = new Coverage(player);
 const store = new StrokeStore(api);
 const skeleton = new SkeletonLayer(api, () => switcher.video), court = new CourtLayer(api), objects = new ObjectsFile(api);
 const ball = new BallLayer(objects, player);
@@ -47,6 +49,6 @@ new Shortcuts(player, editor, live, strokeList, switcher);
 
 switcher.onSelect = (v) => {
   player.open(v); // opens on frame 0: the layers below load into it
-  for (const part of [meta, editor, sets, live, store, overlay, courtEditor, picker, cameraCheck, pipeline, map, motion]) part.open(v);
+  for (const part of [meta, coverage, editor, sets, live, store, overlay, courtEditor, picker, cameraCheck, pipeline, map, motion]) part.open(v);
 };
 switcher.load().then(() => { if (!switcher.video) switcher.focus(); }); // no video asked for: the search, open

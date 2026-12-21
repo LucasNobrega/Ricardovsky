@@ -6,9 +6,10 @@ from itertools import islice
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from ricardovsky.api.diagnostics import diagnostics, legacy_videos
 from ricardovsky.app import App
 from ricardovsky.domain.splits import PARTITIONS
-from ricardovsky.storage import splits
+from ricardovsky.storage import coverage, splits
 from ricardovsky.storage.experiments import ExperimentReader, fingerprint
 
 router = APIRouter()
@@ -27,17 +28,17 @@ def composition(rows):
     return out
 
 
-def inventory(session, plan):
+def inventory(session, plan, staged):
     rows = plan["recordings"] if plan else {}
     allowed = {n for n, r in rows.items() if r["split"] != "test"} if plan else None
     videos = {}
     for r in session.strokes.inventory(allowed):
         name = r["filename"]
-        spec = rows.get(name)
+        spec = rows.get(name) or staged.get(name)
         if r["id"] not in videos:
             videos[r["id"]] = {
                 **{k: r[k] for k in ("id", "filename", "camera", "duration_s", "fps", "hand", "player_id")},
-                "split": spec["split"] if spec else None,
+                "split": spec.get("split") if spec else None,
                 "reviewed": sum(b - a for a, b in spec["reviewed"]) if spec else None,
                 "counts": {}, "timed": 0, "total": 0, "racket_frames": 0,
             }
@@ -57,11 +58,12 @@ def number(n):
 
 
 def event_scores(metrics):
-    fields = ("precision", "recall", "f1", "joint_f1", "matches", "labels", "predictions", "outside")
+    fields = ("precision", "recall", "f1", "joint_f1", "matches", "correct_type", "labels", "predictions", "outside")
     out = {k: number(metrics.get(k)) for k in fields}
-    matrix = metrics.get("timed_confusion")
-    if matrix is not None:
-        out["matrix"] = [[number(matrix[a][b]) for b in CLASSES] for a in CLASSES]
+    for key, target in (("timed_confusion", "matrix"), ("all_confusion", "all_matrix")):
+        matrix = metrics.get(key)
+        if matrix is not None:
+            out[target] = [[number(matrix[a][b]) for b in CLASSES] for a in CLASSES]
     return out
 
 
@@ -101,7 +103,26 @@ def legacy_tables(text):
     return tables
 
 
-def runs(data, plan):
+def details(item, record, reader, visible):
+    if item.get("scope") not in ("validation", "exploratory"):
+        return
+    role = "validation" if item["scope"] == "validation" else "test"
+    allowed = visible.intersection(record.get("videos", {}).get(role, []))
+    events = item["events"]
+    for key, event in events.items():
+        saved = record["events"][key].get("videos", {})
+        event["videos"] = [{"name": name, **event_scores(saved[name])} for name in sorted(allowed.intersection(saved))]
+    if any(v["videos"] for v in events.values()):
+        return
+    report = reader.legacy_report(record)
+    for name, grid in legacy_tables(report).items():
+        events.setdefault(name, {}).setdefault("matrix", grid)
+    for name, rows in legacy_videos(report, METHODS, allowed).items():
+        events.setdefault(name, {})["videos"] = rows
+
+
+def runs(data, plan, videos):
+    visible = {v["filename"] for v in videos if v["split"] in (None, "validation")}
     reader = ExperimentReader(data, "strokes", "strokes-tcn.pt")
     active = reader.active_id()
     items = []
@@ -110,9 +131,7 @@ def runs(data, plan):
             if record.get("split_hash") != (plan["hash"] if plan else None):
                 continue
             item = summary(record)
-            if item.get("scope") in ("validation", "exploratory") and not any("matrix" in v for v in item["events"].values()):
-                for name, grid in legacy_tables(reader.legacy_report(record)).items():
-                    item["events"].setdefault(name, {})["matrix"] = grid
+            details(item, record, reader, visible)
         except (KeyError, TypeError, AttributeError, ValueError, OverflowError):
             item = {"id": record["run_id"], "status": "unreadable"}
         items.append({**item, "active": item["id"] == active})
@@ -126,7 +145,7 @@ def snapshot(ctx):
             library = session.videos.recordings()
             if plan:
                 splits.check_library(plan["recordings"], library)
-            videos = inventory(session, plan)
+            videos = inventory(session, plan, {} if plan else coverage.staged(ctx.data))
     except (ValueError, TypeError, KeyError, OSError):
         # Never show the whole library as a fallback for a broken partition.
         draft = ctx.data.root / "splits" / "recordings.json"
@@ -134,7 +153,8 @@ def snapshot(ctx):
         return {"state": state}
     return {"state": "frozen" if plan else "exploratory", "library": len(library),
             "partitions": composition(plan["recordings"]) if plan else None,
-            "videos": videos, "runs": runs(ctx.data, plan), "classes": CLASSES, "limit": LIMIT}
+            "videos": videos, "diagnostics": diagnostics(ctx, plan, videos),
+            "runs": runs(ctx.data, plan, videos), "classes": CLASSES, "limit": LIMIT}
 
 
 @router.get("/api/analytics")

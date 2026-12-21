@@ -252,3 +252,8 @@ kbd { font-family: ui-monospace, monospace; font-size: 0.85em; padding: 0 0.3rem
 #key-groups select { width: 8rem; }
 #point-tools > div { display: grid; grid-template-columns: 1fr 4rem 5rem; gap: 0.25rem; align-items: center; margin-top: 0.25rem; }
 #point-tools button { padding: 0.2rem; font-size: 0.9rem; }
+
+#coverage { border-block: 1px solid var(--border); padding-block: var(--space-1); }
+#coverage .row { display: flex; align-items: center; justify-content: space-between; gap: .4rem; flex-wrap: wrap; margin-block: .4rem; }
+#coverage input { width: 7em; }
+#coverage-total { color: var(--teal); font-variant-numeric: tabular-nums; }

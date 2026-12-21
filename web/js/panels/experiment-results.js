@@ -6,7 +6,7 @@ const title = name => name === "none" ? "No stroke" : typeInfo(name)[1];
 const option = (label, value) => new Option(label, value);
 const runLabel = r => r.id + (r.active ? " · active" : "") + " · " + r.scope;
 
-function table(id, headers, rows) {
+export function table(id, headers, rows) {
   const target = $(id);
   target.replaceChildren();
   const head = target.createTHead().insertRow();
@@ -20,14 +20,43 @@ function table(id, headers, rows) {
   return body;
 }
 
-function matrix(run, classes) {
-  const grid = run.events[$("method").value]?.matrix;
+function errors(run, classes) {
+  const event = run.events[$("method").value] || {};
+  const videos = [...(event.videos || [])].sort((a, b) => (a.joint_f1 ?? a.f1) - (b.joint_f1 ?? b.f1));
+  const diff = (a, b) => a == null || b == null ? null : a - b;
+  $("video-errors").hidden = !videos.length;
+  table("video-errors", ["Recording", "Labels", "Missed", "Extra", "Matched", "Wrong type", "Precision", "Recall", "F1", "Joint F1"],
+    videos.map(v => [v.name + (v.scope ? " · " + v.scope : ""), v.labels, diff(v.labels, v.matches),
+      diff(v.predictions, v.matches), v.matches, diff(v.matches, v.correct_type), ...[v.precision, v.recall, v.f1, v.joint_f1].map(metric)]));
+  const legacy = videos.some(v => v.scope);
+  const note = legacy ? "Historical report · Timed and live rows scored separately, lowest F1 first. Missing counts are unavailable." :
+    "Lowest joint F1 first. Missed and extra strokes are unmatched. Wrong type counts matched strokes only.";
+  say($("errors-note"), videos.length ? note + (run.scope === "exploratory" ? " Review coverage unverified." : "") :
+    "No per-recording scores saved for this method.");
+  const picker = $("matrix-video"), scope = $("matrix-scope");
+  const rows = [event, ...videos.filter(v => v.matrix || v.all_matrix)];
+  const previous = picker.value;
+  picker.replaceChildren(...rows.map((r, i) => option(i ? r.name : "All recordings", r.name || "")));
+  picker.disabled = rows.length === 1;
+  if (rows.some(r => r.name === previous)) picker.value = previous;
+  picker.onchange = () => {
+    const row = rows[picker.selectedIndex];
+    const choices = [["all_matrix", "Timed + live"], ["matrix", "Timed only"]].filter(([key]) => row[key]);
+    scope.replaceChildren(...choices.map(([key, label]) => option(label, key)));
+    scope.disabled = choices.length < 2;
+    scope.onchange = () => matrix(row[scope.value], classes, scope.value === "all_matrix");
+    scope.onchange();
+  };
+  picker.onchange();
+}
+
+function matrix(grid, classes, all) {
   $("matrix").replaceChildren();
   if (!grid) return say($("matrix-note"), "This run has no saved confusion matrix. New holdout runs save one for each method.");
   const totals = grid.map(row => row.reduce((n, x) => n + x, 0));
   const count = totals.reduce((n, x) => n + x, 0);
-  if (!count) return say($("matrix-note"), "No matched timed contacts. Live intervals are excluded from this matrix.");
-  say($("matrix-note"), `${count} contacts matched within ±150 ms. Rows are manual labels, columns are predictions. Shading shows each row’s share.`);
+  if (!count) return say($("matrix-note"), all ? "No matched strokes." : "No matched timed contacts. Live intervals are excluded from this matrix.");
+  say($("matrix-note"), `${count} matches ${all ? "including live intervals" : "within ±150 ms"}. Rows are manual labels, columns are predictions. Shading shows each row’s share.`);
   const labels = classes.map(title);
   const body = table("matrix", ["Actual ↓ / Predicted →", ...labels], grid.map((row, i) => [labels[i], ...row]));
   grid.forEach((row, i) => row.forEach((value, j) => {
@@ -76,8 +105,8 @@ function compare(run, baseline, classes) {
   $("method").replaceChildren(...names.map(name => option(name, name)));
   $("method").disabled = !names.length;
   if (names.includes(method)) $("method").value = method;
-  $("method").onchange = () => matrix(run, classes);
-  matrix(run, classes);
+  $("method").onchange = () => errors(run, classes);
+  errors(run, classes);
 }
 
 export function showRuns({ runs, classes, limit }) {

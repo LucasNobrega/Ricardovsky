@@ -71,6 +71,67 @@ class Analytics(unittest.TestCase):
         path.write_text(json.dumps(doc))
         return path
 
+    def test_reviewed_intervals(self):
+        self.library()
+        url = "/api/videos/1/reviewed"
+        initial = self.client.get(url).json()
+        self.assertEqual(initial["state"], "staged")
+        for bad in ([[0, 1.5]], [[-1, 1]], [[0, 31]], [[1, 2], [1, 3]], [[2, 3], [0, 1]], [[True, 3]]):
+            res = self.client.put(url, json={"version": initial["version"], "reviewed": bad})
+            self.assertEqual(res.status_code, 422, bad)
+        body = {"version": initial["version"], "reviewed": [[0, 2], [2, 5], [10, 12]]}
+        self.assertEqual(self.client.put(url, json=body).json()["reviewed"], [[0, 5], [10, 12]])
+        self.assertEqual(self.client.put(url, json=body).status_code, 409)
+        self.assertEqual(self.snapshot()["videos"][0]["reviewed"], 7)
+        draft = self.data.root / "splits" / "recordings.json"
+        draft.write_text(json.dumps({"a.mp4": {"duration_s": 30, "reviewed": [[0, 5]], "source": "practice"}}))
+        current = self.client.get(url).json()
+        self.assertEqual(current["state"], "draft")
+        self.assertEqual(self.client.put(url, json={"version": current["version"], "reviewed": []}).status_code, 200)
+        self.assertEqual(json.loads(draft.read_text())["a.mp4"], {"duration_s": 30, "reviewed": [], "source": "practice"})
+
+    def test_locked_coverage_and_export(self):
+        self.library()
+        sha = self.freeze()
+        url = "/api/videos/1/reviewed"
+        state = self.client.get(url).json()
+        self.assertEqual(state["state"], "frozen")
+        self.assertEqual(self.client.put(url, json={"version": state["version"], "reviewed": []}).status_code, 409)
+        self.assertEqual(self.client.get("/api/videos/3/reviewed").json(), {"state": "unavailable", "reviewed": []})
+        path = self.data.root / "datasets" / "racket-own" / "manifest.json"
+        path.parent.mkdir(parents=True)
+        doc = {"videos": {"b.mp4": {"split": "val", "objects": 19, "frames": 16},
+                          "secret.mp4": {"split": "test", "objects": 76543, "frames": 600}}}
+        path.write_text(json.dumps(doc))
+        self.assertEqual(self.snapshot()["diagnostics"]["racket"]["state"], "stale")
+        path.write_text(json.dumps({**doc, "split_hash": sha}))
+        data = self.snapshot()["diagnostics"]
+        self.assertEqual(data["groups"]["validation"], 1)
+        self.assertEqual(data["racket"]["counts"]["val"], {"videos": 1, "objects": 19, "frames": 16})
+        self.assertNotIn("76543", json.dumps(data))
+
+    def test_per_video_errors(self):
+        self.library()
+        path = self.run_record(0, self.freeze())
+        doc = json.loads(path.read_text())
+        doc["videos"] = {"validation": ["a.mp4", "b.mp4", "secret.mp4"]}
+        event = doc["events"]["learned"]
+        event["videos"] = {n: {"labels": 8, "correct_type": 3, "all_confusion": event["timed_confusion"]}
+                           for n in doc["videos"]["validation"]}
+        path.write_text(json.dumps(doc))
+        rows = self.snapshot()["runs"][0]["events"]["learned"]["videos"]
+        self.assertEqual([v["name"] for v in rows], ["b.mp4"])
+        self.assertEqual(rows[0]["all_matrix"][0][0], 1)
+        del doc["events"]
+        path.write_text(json.dumps(doc))
+        path.with_name("report.md").write_text("# hybrid on the held-out videos\n"
+                                               "| b.mp4 | 0.60 | 0.50 | 0.55 | 3/4 | 8 |\n"
+                                               "| secret.mp4 | 0.60 | 0.50 | 0.55 | 3/4 | 8 |\n"
+                                               "| b.mp4 | ±0.15 s | 0.80 | 0.90 | 0.85 | 12 ms | 9 |")
+        rows = self.snapshot()["runs"][0]["events"]["hybrid"]["videos"]
+        self.assertEqual([v["matches"] for v in rows], [4, 9])
+        self.assertEqual(rows[0]["correct_type"], 3)
+
     def test_empty(self):
         self.assertEqual(self.snapshot()["videos"], [])
         self.assertFalse((self.data.root / "experiments").exists())

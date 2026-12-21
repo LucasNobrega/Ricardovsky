@@ -33,6 +33,7 @@ class Coverage(unittest.TestCase):
     def test_mixed(self):
         original = deepcopy(self.clip)
         score = StrokeEvaluator([self.clip])
+        self.assertEqual(score.diagnostics()["all_confusion"]["serve"]["serve"], 2)
         self.assertEqual(score.overall()["joint_f1"], 1)
         self.assertEqual(score.overall()["timed_confusion"]["serve"]["serve"], 1)
         self.assertEqual(score.ignored, 1)
@@ -112,8 +113,11 @@ class Workflow(unittest.TestCase):
         self.enterContext(patch.multiple(cli, CTX=self.ctx, DATA=data))
         self.enterContext(redirect_stdout(io.StringIO()))
         self.enterContext(redirect_stderr(io.StringIO()))
+        (data.root / "splits").mkdir()
+        (data.root / "splits" / "reviewed.json").write_text(json.dumps({"a": {"duration_s": 8, "reviewed": [[0, 3]]}}))
         cli.split_dataset(["--init"])
         draft = data.root / "splits" / "recordings.json"
+        self.assertEqual(json.loads(draft.read_text())["a"]["reviewed"], [[0, 3]])
         self.rows = {n: {**recording(n), "split": role} for n, role in zip("abc", PARTITIONS)}
         draft.write_text(json.dumps(self.rows))
         cli.split_dataset(["--freeze"])

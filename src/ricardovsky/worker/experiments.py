@@ -136,7 +136,8 @@ def report(data, test, sources, spotters, net):
             results[key].append(prediction(spotter, v, pose, objects, v["shots"]))
     scores = {key: StrokeEvaluator(rows) for key, rows in results.items()}
     return ("\n".join(f"# {key} on the held-out videos\n\n{score.report()}" for key, score in scores.items()),
-            {key: score.overall() for key, score in scores.items()})
+            {key: {**score.diagnostics(), "videos": {v["name"]: StrokeEvaluator([v]).diagnostics()
+                                                        for v in results[key]}} for key, score in scores.items()})
 
 
 def metadata(args, spotters):

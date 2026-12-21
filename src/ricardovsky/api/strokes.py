@@ -5,6 +5,7 @@ from fastapi import APIRouter, Response
 from pydantic import BaseModel, ConfigDict
 
 from ricardovsky.app import App
+from ricardovsky.storage.coverage import review
 
 router = APIRouter()
 
@@ -84,3 +85,19 @@ def patch_stroke(sid: int, body: StrokePatch):
 def delete_stroke(sid: int):
     strokes().delete_stroke(sid)
     return Response(status_code=204)
+
+
+class Coverage(BaseModel):
+    model_config = ConfigDict(strict=True, allow_inf_nan=False, extra="forbid")
+    version: str
+    reviewed: list[list[float]]
+
+
+@router.get("/api/videos/{vid}/reviewed")
+def reviewed(vid: int):
+    return review(App.get(), vid)
+
+
+@router.put("/api/videos/{vid}/reviewed")
+def save_reviewed(vid: int, body: Coverage):
+    return review(App.get(), vid, body)

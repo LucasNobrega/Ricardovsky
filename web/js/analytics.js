@@ -1,6 +1,6 @@
 // Read one snapshot on demand. Filters and comparisons never issue jobs or API requests.
 import { $, api, say, TYPES } from "./common.js";
-import { showRuns } from "./panels/experiment-results.js";
+import { showRuns, table } from "./panels/experiment-results.js";
 
 let snapshot, page = 0;
 const pageSize = 10;
@@ -178,6 +178,7 @@ async function refresh() {
     if (!snapshot.partitions) $("partition").value = "";
     page = 0;
     partitions();
+    diagnostics();
     renderData();
     showRuns(snapshot);
     navigate();
@@ -198,3 +199,37 @@ $("next").onclick = () => { page++; renderData(); };
 $("refresh").onclick = refresh;
 window.addEventListener("hashchange", navigate);
 refresh();
+
+function diagnostics() {
+  const { groups, coverage, racket } = snapshot.diagnostics || {};
+  const alerts = $("split-alerts");
+  alerts.replaceChildren();
+  const warn = text => alerts.append(el("li", text));
+  $("coverage-table").hidden = !coverage;
+  if (coverage) {
+    const rows = Object.entries(coverage).map(([role, c]) => {
+      const p = snapshot.partitions[role];
+      if (!p.reviewed) warn(splitNames[role] + " has no reviewed footage.");
+      if (role === "validation" && groups[role] < 2) warn("Validation covers only one independent group. Add a different player and session to the next split.");
+      if (role === "validation" && c.reviewed_videos === 1) warn("Only one validation recording has reviewed intervals.");
+      return [splitNames[role], groups[role], c.reviewed_videos + " / " + p.videos, pct(p.reviewed, c.duration), c.manual];
+    });
+    table("coverage-table", ["Split", "Independent groups", "Videos reviewed", "Time reviewed", "Manual strokes¹"], rows);
+    say($("split-note"), $("split-note").textContent + " ¹ Includes strokes outside reviewed ranges.");
+  } else if (!snapshot.partitions) {
+    const reviewed = snapshot.videos.filter(v => v.reviewed > 0);
+    warn(reviewed.length ? `${reviewed.length} recordings have staged review intervals. Freeze a split before using them for scoring.` :
+      "Review coverage is unknown. Mark intervals on the stroke page before freezing the split.");
+  }
+  $("racket-split").hidden = racket?.state !== "ready";
+  if (racket?.state !== "ready") {
+    return say($("export-note"), ({ stale: "The export uses a different split. Export again before comparing.",
+      invalid: "Could not read the racket manifest." })[racket?.state] || "No local racket export available.");
+  }
+  const { train, val } = racket.counts;
+  table("racket-split", ["Split", "Videos", "Frames", "Rackets", "Development share"],
+    [train, val].map((r, i) => [i ? "Validation" : "Training", r.videos, r.frames, r.objects, pct(r.objects, train.objects + val.objects)]));
+  if (val.videos < 2) warn(`Racket validation spans ${val.videos} recording${val.videos === 1 ? "" : "s"}. Collect independent views before generalizing.`);
+  if (val.objects < racket.minimum) warn(`Only ${val.objects} of ${racket.minimum} validation rackets. RacketVision decides promotion below this threshold.`);
+  say($("export-note"), `${racket.test_videos} test recordings reserved. Shares exclude test annotations. Export counts may lag current labels.`);
+}

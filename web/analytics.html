@@ -65,6 +65,16 @@
         </div>
         <div id="metrics">
           <div class="stats" id="totals"></div>
+        <section class="panel" id="splits">
+          <h2>Dataset split</h2>
+          <ul id="split-alerts"></ul>
+          <div id="split-bars"></div>
+          <p class="hint" id="split-note"></p>
+          <div class="scroll"><table id="coverage-table" aria-label="Review coverage by split"></table></div>
+          <h3>Latest local racket export</h3>
+          <div class="scroll"><table id="racket-split" aria-label="Exported racket annotations"></table></div>
+          <p class="hint" id="export-note"></p>
+        </section>
           <div class="columns">
             <section class="panel">
               <div class="row"><h2>Stroke distribution</h2><span class="muted">Count · share</span></div>
@@ -116,11 +126,6 @@
             </div>
           </section>
         </div>
-        <section class="panel" id="splits">
-          <h2>Dataset split</h2>
-          <div id="split-bars"></div>
-          <p class="hint" id="split-note"></p>
-        </section>
       </section>
       <section id="run-view" aria-label="Experiments" hidden>
         <p id="run-note" class="muted"></p>
@@ -146,9 +151,16 @@
             <p class="hint" id="no-events"></p>
           </section>
           <section class="panel">
-            <div class="row"><h2>Confusion matrix</h2><label>Method <select id="method"></select></label></div>
+            <div class="row"><h2>Error analysis</h2><label>Method <select id="method"></select></label></div>
+            <p class="hint" id="errors-note"></p>
+            <div class="scroll"><table aria-label="Errors by recording" id="video-errors"></table></div>
+            <div class="row matrix-tools">
+              <h3>Confusion matrix</h3>
+              <label>Recording <select id="matrix-video"></select></label>
+              <label>Matches <select id="matrix-scope"></select></label>
+            </div>
             <p class="hint" id="matrix-note"></p>
-            <div class="scroll"><table aria-label="Matched timed contacts by actual and predicted class" id="matrix"></table></div>
+            <div class="scroll"><table aria-label="Matched strokes by actual and predicted class" id="matrix"></table></div>
           </section>
         </div>
         <details class="panel"><summary>Run history</summary><div class="scroll"><table aria-label="Run history" id="history"></table></div></details>

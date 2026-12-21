@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from ricardovsky.domain.splits import PARTITIONS, components, partition, reviewed_labels
+from ricardovsky.storage import coverage
 from ricardovsky.storage.experiments import digest, fingerprint
 from ricardovsky.storage.splits import check_library, load
 
@@ -30,7 +31,22 @@ def summarize(doc, library):
             raise ValueError(f"missing reviewed intervals for {split}")
 
 
+def inventory(data, library):
+    saved = coverage.staged(data)
+    for name, item in saved.items():
+        if name in library and item["duration_s"] != library[name]["duration_s"]:
+            raise ValueError(f"{name}: duration changed since review")
+    return {name: {**v, "players": [f"player-{v['player_id']}"] if v["player_id"] is not None else [],
+                   "session": "", "source": "", "reviewed": saved.get(name, {}).get("reviewed", []),
+                   "split": None} for name, v in library.items()}
+
+
 def plan(ctx, args):
+    with coverage.editing(ctx.data):
+        prepare(ctx, args)
+
+
+def prepare(ctx, args):
     root = ctx.data.root / "splits"
     draft, frozen = root / "recordings.json", root / "frozen.json"
     with ctx.db.session(read_only=True) as session:
@@ -38,8 +54,7 @@ def plan(ctx, args):
     if args.init:
         if frozen.exists():
             raise ValueError("a frozen split already exists")
-        rows = {name: {**v, "players": [f"player-{v['player_id']}"] if v["player_id"] is not None else [],
-                       "session": "", "source": "", "reviewed": [], "split": None} for name, v in library.items()}
+        rows = inventory(ctx.data, library)
         save_new(draft, rows)
         print(f"Edit {draft} with all player IDs, session, source and reviewed intervals before freezing.")
         return

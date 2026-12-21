@@ -61,10 +61,16 @@ The JSON format and the near-player rule are described in [docs/architecture.md]
 Open [Analytics](http://localhost:8000/analytics) in the navigation bar. **Refresh** reads the latest saved labels and experiments. It does not start the worker or rerun a model.
 
 - **Dataset** shows one manual set per recording, including annotations outside the reviewed windows. Filter by camera or frozen partition. Use **Recording review** to find missing details, unlabelled clips or live-only labels. Select a filename to open it in Strokes. Review the suggestions before collecting more examples.
-- **Experiments** shows saved frame metrics and event scores. Choose a second run to compare. Differences appear only for compatible evaluation inputs. The confusion matrix shows matched timed contacts for the selected method. Older runs may lack this field.
-- **Dataset split** shows the size of the reserved test group. The dashboard omits its stroke labels and filenames. Resolve any unfinished draft or stale split before using Analytics.
+- **Experiments** shows saved frame metrics and event scores. Choose a second run to compare. Differences appear only for compatible evaluation inputs. In **Error analysis**, choose a method and inspect the lowest joint F1 first. Missed strokes are unmatched labels, extras are unmatched predictions, and wrong types are matched events with different classes. Choose a recording to inspect its confusion matrix. New holdout runs save timed-only and combined matrices. Older reports show separate timed and live rows where available. A dash means the count was unavailable.
+- **Dataset split** shows independent groups, review coverage, and the last local racket export. Warnings highlight single-recording validation, missing reviews and the configured racket promotion threshold. The export may predate your latest annotations. Counts are independent of page filters. The dashboard omits its stroke labels and filenames. Resolve any unfinished draft or stale split before using Analytics.
 
 See [metric definitions](tld/0038-analytics.md) for denominators and limitations.
+
+## Mark reviewed footage
+
+In **Strokes → Reviewed intervals**, use **Start here** and **End here** at the playhead or enter seconds. Choose **Save interval**. Select a saved range to seek to its start or **Remove** to delete it. Ranges include the start and exclude the end. Adjacent ranges merge. Overlaps and boundaries through manual strokes are rejected. Include only fully checked footage, including quiet stretches. Check the best manual set, or the newest manual set if no manual set is best.
+
+Before split planning, saves go to `<data>/splits/reviewed.json`. Initialization copies them into the inventory. Once a draft exists, saves update its `reviewed` field. Close external editors before editing the draft in the browser. Frozen coverage is read-only and reserved test intervals are hidden. Exploratory runs keep their original full-recording assumptions. Freeze the split to apply reviewed windows to training and evaluation.
 
 ## Freeze a dataset
 
