@@ -27,6 +27,7 @@ class SavitzkyGolaySmoother(Smoother):
         p, t = self.params, np.arange(len(kp))
         ok = kp[:, 2] >= p.conf
         if ok.sum() < 2:
+            out[ok] = kp[ok, :2]  # retain a single measured sample between two identity changes
             return
         fill = self.fillable(ok, t, int(p.max_gap_s * fps))
         for c in range(2):

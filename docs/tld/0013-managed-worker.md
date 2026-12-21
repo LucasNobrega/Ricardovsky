@@ -29,9 +29,9 @@ Phase: infrastructure under phase 4 (web app) and the pipeline of [TLD-0007](000
 ```mermaid
 flowchart LR
   D[make deploy] --> C[docker compose up --wait<br/>app migrates the DB]
-  D --> S[python -m worker service<br/>reads [worker] host]
+  D --> S["python -m ricardovsky.worker service<br/>reads [worker] host"]
   S -->|host = local| U[~/.config/systemd/user/<br/>ricardovsky-worker.service]
-  U --> W[.venv/bin/python -m worker<br/>Restart=on-failure]
+  U --> W[".venv/bin/python -m ricardovsky.worker<br/>Restart=on-failure"]
   W -->|data/ricardovsky.db, data/poses| C
 ```
 

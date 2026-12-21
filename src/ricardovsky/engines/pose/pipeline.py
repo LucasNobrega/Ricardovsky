@@ -79,4 +79,5 @@ class PosePipeline:
         commit = subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True,
                                 cwd=os.path.dirname(os.path.abspath(__file__))).stdout.strip() or None
         return {**asdict(self.params), "stride": self.k, "model": os.path.basename(self.params.model),
-                "ultralytics": self.estimator.version(), "smoother": self.smoother.name, "commit": commit}
+                "ultralytics": self.estimator.version(), "stitcher": self.stitcher.name,
+                "smoother": self.smoother.name, "commit": commit}

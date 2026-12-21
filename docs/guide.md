@@ -170,6 +170,14 @@ Open **Keyboard shortcuts · Edit** below the viewer to remap playback, marks, s
 
 Label strokes in the panel beside the video: pause, step with `,` / `.`, press `Q` at the start, `W` at contact, `E` at the end, a number `1`–`9` for the type, then `Enter`. **Delete last** (`Backspace`) deletes the last stroke you added, live or by hand. Or press `L` for **Live** and hold a key through each stroke while the video plays: `Q` backhand, `W` serve, `E` forehand, `A` / `D` backhand / forehand slice, `S` anything else ([TLD-0030](tld/0030-live-stroke-labelling.md)).
 
+### Choosing the player
+
+Body pose follows the largest detected person by box area at each sampled frame. With a calibrated court it selects separately on each half. A closer bystander can take over the automatic track.
+
+Pause on a clear frame, choose **Pick near player** or **Pick far player**, then click the player. Add another pick after a camera cut if needed. Run **Body pose** again to apply the picks. Use **Clear picks** and rerun to return to automatic selection. The far player requires Court.
+
+The default in `[pose]` is `stitcher = "largest"`. Existing configurations that explicitly set `stitcher = "height"` keep the earlier track-based strategy.
+
 ### Motion
 
 **Motion**, under the court map, draws the stroke under the playhead as a body chain: when the pelvis, trunk, elbow and racket each turn fastest, with head speed, racket drop, lag, contact point and finish ([TLD-0029](tld/0029-motion-model.md)).

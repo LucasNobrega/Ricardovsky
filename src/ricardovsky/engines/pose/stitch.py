@@ -141,3 +141,28 @@ class HeightStitcher(PlayerStitcher):
     def switches(self):
         frames = sorted(self.chosen)
         return [f for p, f in itertools.pairwise(frames) if self.chosen[f] != self.chosen[p]]
+
+
+@register("pose.stitcher", "largest")
+class LargestStitcher(HeightStitcher):
+    """Follow the largest visible person per sample on each court half. A pick overrides size."""
+
+    def stitch(self, boxes, fps, ground=None, half="near", picks=()):
+        if picks:
+            return super().stitch(boxes, fps, ground, half, picks)
+        far = self.far_ids(boxes, ground) if ground else set()
+        candidates = {}
+        for tid, track in boxes.items():
+            if (tid in far) != (half == "far"):
+                continue
+            for f, (_, _, w, h) in track.items():
+                if w > 0 and h > 0:
+                    candidates.setdefault(f, {})[tid] = w * h
+
+        self.chosen = {}
+        previous = None
+        for f, areas in sorted(candidates.items()):
+            # Prefer the current track on ties, then the lowest id for reproducibility.
+            previous = max(areas, key=lambda t: (areas[t], t == previous, -t))
+            self.chosen[f] = previous
+        return self.chosen, self.switches()

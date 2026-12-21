@@ -7,7 +7,7 @@ import numpy as np
 
 from ricardovsky.engines.pose.contract import NAMES, contract
 from ricardovsky.engines.pose.smooth import SavitzkyGolaySmoother
-from ricardovsky.engines.pose.stitch import HeightStitcher
+from ricardovsky.engines.pose.stitch import HeightStitcher, LargestStitcher
 
 
 def smooth(kps, fps, cuts=()):
@@ -103,6 +103,34 @@ def test_stitch_keeps_both_sides_of_a_crossfade():
     boxes[99] = box_track(range(700, 900), 1105, 685, 150, 450)  # 100 frames of overlap: another person, not a fade
     chosen, _ = stitch(boxes, fps)
     assert 99 not in chosen.values()
+
+
+def test_largest_visible_person_overrides_accumulated_area():
+    boxes = {1: box_track(range(100), 100, 500, 100, 200),
+             2: box_track(range(20, 25), 700, 500, 180, 150)}
+    boxes[2][21] = (700, 500, 100, 200)  # tied, retain id 2
+    boxes[2][22] = (700, 500, 90, 150)
+    chosen, cuts = LargestStitcher().stitch(boxes, 25)
+    assert [chosen[i] for i in range(19, 26)] == [1, 2, 2, 1, 2, 2, 1]
+    assert cuts == [20, 22, 23, 25]
+    raw = np.array([[[chosen[f], 100, .9]] * 17 for f in range(100)])
+    assert np.allclose(smooth(raw, 25, cuts)[:, 0, 0], raw[:, 0, 0])
+    picked, cuts = LargestStitcher().stitch(boxes, 25, picks=[(20, 100, 500)])
+    assert set(picked.values()) == {1} and cuts == []
+
+
+def test_largest_person_respects_court_halves():
+    boxes = {1: box_track(range(10), 100, 500, 80, 200),
+             2: box_track(range(10), 700, 200, 140, 250)}
+
+    def ground(frames, points):
+        return np.array([[0, 400 - y] for _, y in points])
+
+    tracker = LargestStitcher()
+    assert tracker.stitch(boxes, 25, ground)[0] == dict.fromkeys(range(10), 1)
+    assert tracker.stitch(boxes, 25, ground, "far")[0] == dict.fromkeys(range(10), 2)
+    assert tracker.stitch(boxes, 25, None, "far") == ({}, [])
+    assert tracker.stitch({}, 25) == ({}, [])
 
 
 def test_long_crossfades_keep_the_player_and_reject_spectators():
