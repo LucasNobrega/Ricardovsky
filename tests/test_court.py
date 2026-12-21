@@ -54,6 +54,27 @@ def test_fit_finds_the_court():
     assert err < 3, err  # every keypoint within 3 px
 
 
+def test_camera_angles():
+    from ricardovsky.domain.geometry import framing
+
+    fitter = CourtFit(CourtParams(), np.array(court.METRES, float), court.LINES)
+    for corners in (
+        [(1050, 150), (1240, 600), (230, 150), (40, 600)],  # side
+        [(750, 90), (1180, 340), (90, 360), (560, 670)],  # diagonal
+        [(490, 90), (790, 90), (490, 650), (790, 650)],  # overhead
+        [(970, 120), (1190, 540), (230, 180), (40, 660)],  # off-centre side
+    ):
+        truth = cv2.getPerspectiveTransform(np.float32(court.METRES[:4]), np.float32(corners))
+        gray = cv2.cvtColor(frame(h=truth), cv2.COLOR_BGR2GRAY)
+        h, score = fitter(gray)
+        assert h is not None, (corners, score)
+        kp = project(h, court.METRES)
+        assert np.abs(kp - project(truth, court.METRES)).max() < 3, corners
+        assert framing([kp], H)[0] == "ok"
+        tracked, _ = fitter(gray, h)
+        assert tracked is not None and np.abs(project(tracked, court.METRES) - kp).max() < 3
+
+
 def test_crowd_blobs_do_not_hide_the_court():
     """#28: rows of seats above the court, short bright dashes in lines, make long false Hough lines that crowd out
     the court's. Lines come from the long blobs first, so the court still fits (without it: a wrong court, 0.85)."""
@@ -265,6 +286,7 @@ if __name__ == "__main__":
     test_slow_pan_starts_shots()
     test_follow_glides_across_a_pan()
     test_fit_finds_the_court()
+    test_camera_angles()
     test_crowd_blobs_do_not_hide_the_court()
     test_no_court()
     test_run_cuts_and_shots()
