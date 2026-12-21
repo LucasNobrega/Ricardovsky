@@ -11,7 +11,8 @@ class RacketDetector(Strategy, ABC):
 
     @abstractmethod
     def detect(self, video, weights, progress=None, total=None, *, pose=None, hand=None, selector=None):
-        """Per decoded frame, every racket: [[(box [cx, cy, w, h], kp [[x, y, conf] x 5]), ...], ...] in source pixels."""
+        """Per decoded frame, racket candidates (guided detectors can restrict to the near player):
+         [[(box [cx, cy, w, h], kp [[x, y, conf] x 5]), ...], ...] in source pixels."""
 
 
 class NearRacketSelector(Strategy, ABC):

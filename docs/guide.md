@@ -196,6 +196,23 @@ Use **Previous (P)** and **Next (N)** to jump between strokes in the displayed o
 
 ### Configuration
 
+### Experimental vision algorithms
+
+The [vision backlog](roadmap.md#vision-algorithm-backlog) lists the validation criteria. These options reuse existing weights. Enable one change at a time in the matching sections of `ricardovsky.toml`. The example file keeps the original defaults.
+
+| Section | Experiment | Restore baseline | Step to rerun |
+|---|---|---|---|
+| `[racket]` | `detector = "guided"` | `detector = "yolo"` | Ball and racket |
+| `[ball]` | `picker = "kalman"` | `picker = "nearest"` | Ball and racket |
+| `[ball]` | `tracker = "ballistic"` | `tracker = "quadratic"` | Ball and racket |
+| `[pose]` | `smoother = "adaptive"` | `smoother = "savitzky_golay"` | Body pose, then Ball and racket |
+
+The worker reads settings at startup. Use a separate data copy for comparisons because analysis replaces the pose and objects files. Run Strokes again to measure downstream effects. Record model versions, settings, recording IDs and latency. Keep the same reviewed validation windows for each method.
+
+- **Guided detection** sizes the search from the racket arm and torso. With an unknown hand it covers both usable wrists. If the crop is unusable the detector runs full frame. If the selector finds no reachable handle it retries full frame unless `[racket.guided] retry = false`. A retry costs a second inference. The final selector still requires a visible arm. Compare held rackets on the same frames. RacketVision's tracking benchmark infers handedness, so check the denominator before comparing results. Experimental runs of `make eval-racket` use a separate cache keyed by model, settings and dataset path. The first run needs inference. The original full-frame baseline retains its legacy cache, so verify the weights used to create it.
+- **Ball association** predicts position using a constant-acceleration Kalman filter. It scores measured candidates by prediction error and confidence. A second consistent observation can establish a new direction after a turn. **Ballistic reconstruction** anchors a short gap to its observed endpoints and estimates curvature from nearby detections within the flight. It rejects excessive speeds and disagreement with the flight fit. Filled positions keep null confidence. Neither method predicts through known camera cuts.
+- **Adaptive pose** uses projected upper bounds for upper arms, forearms, thighs and shins within each uninterrupted player track. It allows limbs to look shorter as the player turns. During fast motion it gives more weight to confident observations. Segments without a measurable torso use the original smoother.
+
 **Settings** ([TLD-0008](tld/0008-application-configuration.md)): use `ricardovsky.example.toml` as a reference and set only the keys you change in `ricardovsky.toml` (upload limit, playback speeds, layer defaults, skeleton thickness, pose parameters). An env var overrides a key: `RICARDOVSKY_POSE_CONF=0.4`. Every algorithm stays available: each engine section names the one to use (`[racket] tracker = "held"`, `"interp"` or `"none"`; `[strokes] spotter = "fusion"`, `"rules"`, `"learned"` or `"hybrid"`), and switching back is that one line, with the other algorithms' settings left in place. `[racket.interp]` (a table per algorithm) holds values for one algorithm only. To compare without editing: `RICARDOVSKY_RACKET_TRACKER=interp make eval-racket`. The host port (`[server]`) and the folders (`[paths]`) are settings too: `[paths] videos = "/path/on/a/big/disk"` keeps the videos and uploads there and the rest in `data/`; `make`, the app and the worker all read them. Restart after a change: `make restart`, and the worker. A bad value stops the app or worker with a message naming the file or variable, the key and what was expected.
 
 ## CI/CD

@@ -1,8 +1,12 @@
 """Synthetic vision experiments. No weights or videos required."""
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
+from ricardovsky import config
+from ricardovsky.app import App
 from ricardovsky.engines.ball.kalman import KalmanPicker
 from ricardovsky.engines.ball.track import (
     BallisticFlightTracker,
@@ -11,8 +15,33 @@ from ricardovsky.engines.ball.track import (
     NearestPicker,
 )
 from ricardovsky.engines.pose.smooth import AdaptiveSmoother, SavitzkyGolaySmoother
-from ricardovsky.engines.racket.guided import GuidedRacketDetector, GuidedParams, region
+from ricardovsky.engines.racket.guided import GuidedParams, GuidedRacketDetector, region
 from ricardovsky.engines.racket.yolo import WristSelector
+from ricardovsky.storage.data_dir import DataDir
+
+
+class ConfigurationTests(unittest.TestCase):
+    def test_worker_records_algorithms_and_marks_fills(self):
+        settings = config.Settings.read(Path(__file__).parents[1] / "ricardovsky.example.toml", {
+            "RICARDOVSKY_POSE_SMOOTHER": "adaptive", "RICARDOVSKY_RACKET_DETECTOR": "guided",
+            "RICARDOVSKY_BALL_PICKER": "kalman", "RICARDOVSKY_BALL_TRACKER": "ballistic",
+        })
+        with patch.object(config, "load", return_value=settings):
+            steps = App(DataDir(".")).steps()
+        self.assertEqual(steps["pose"].pipeline.smoother.name, "adaptive")
+        objects = steps["objects"]
+        candidates = BallTests.flight()
+        del candidates[9]
+        with patch.object(objects.ball["detector"], "weights", return_value=None), patch.object(
+                objects.ball["detector"], "detect", return_value=(candidates, 28, 25, (1000, 600))):
+            result = objects.ball_track("fixture", [], [], None)
+        doc = objects.document("fixture", result, None, None)
+        self.assertEqual(doc["params"]["ball_picker"]["name"], "kalman")
+        self.assertEqual(doc["params"]["ball_tracker"], "ballistic")
+        self.assertEqual(doc["params"]["racket_detector"]["name"], "guided")
+        self.assertEqual(doc["ball_fill"], [9])
+        self.assertIsNone(doc["ball"][9][2])
+        self.assertEqual(doc["ball"][8][2], .85)
 
 
 class GuidedTests(unittest.TestCase):

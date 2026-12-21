@@ -75,10 +75,14 @@ def limits(xy, scale):
 
 def blend(raw, smooth, scale, fps):
     """Trust high-confidence observations most during fast motion. Leave interpolated samples alone."""
+    from scipy.ndimage import maximum_filter1d
+
     if len(raw) < 2:
         return smooth
     step = np.linalg.norm(np.diff(smooth, axis=0), axis=2)
     speed = np.fmax(np.pad(step, ((1, 0), (0, 0))), np.pad(step, ((0, 1), (0, 0)))) * fps / scale[:, None]
+    # At the apex of a swing the instantaneous speed can be zero.
+    speed = maximum_filter1d(np.nan_to_num(speed), 2 * max(1, round(.04 * fps)) + 1, axis=0)
     weight = np.clip((speed - 1.) / 5., 0, 1) * np.clip(raw[:, :, 2], 0, 1)
     delta = raw[:, :, :2] - smooth
     return smooth + np.nan_to_num(weight[..., None] * delta)
