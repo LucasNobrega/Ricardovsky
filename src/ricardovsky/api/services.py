@@ -491,7 +491,9 @@ class LabelService(Service):
                     taken[pending[1]] = "done"
                 if mode == "sequential":
                     total = round(v["fps"] * v["duration_s"])
-                    first = next((n for n in range(total) if n not in taken), None)
+                    start = pending[1] + 1 if pending and pending[0] == vid else 0
+                    order = ((start + offset) % total for offset in range(total))
+                    first = next((n for n in order if n not in taken), None)
                     if first is None:
                         raise NotFound("All frames reviewed.")
                     # During prefetch the preceding frame may still be open in the editor.
