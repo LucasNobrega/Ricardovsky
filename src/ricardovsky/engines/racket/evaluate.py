@@ -30,7 +30,7 @@ def labels(rv):
     return out
 
 
-def cache(rv, out, pose, detector, weights, log=print):
+def cache(rv, out, pose, detector, weights, log=print, selector=None):
     """Each labelled clip's detections and pose into out/<clip>.json, skipping the ones already there."""
     out.mkdir(parents=True, exist_ok=True)
     gt = labels(rv)
@@ -40,7 +40,7 @@ def cache(rv, out, pose, detector, weights, log=print):
             continue
         video = str(Path(rv) / "videos" / f"{clip}.mp4")
         doc, *_ = pose.run(video)
-        dets = detector.detect(video, weights)
+        dets = detector.detect(video, weights, pose=doc["smooth"], selector=selector)
         dst.write_text(json.dumps({"fps": doc["fps"], "smooth": doc["smooth"], "id_switches": doc["id_switches"],
                                    "dets": dets, "gt": gt[clip]}))
         log(f"{i + 1}/{len(gt)} {clip}: {len(dets)} frames")

@@ -434,11 +434,21 @@ def eval_racket(args):
     from ricardovsky.engines.racket import evaluate
 
     racket = engines(lambda: CTX.engines("racket", **({"tracker": a.tracker} if a.tracker else {})))
+    pose, detector = CTX.pose(), racket["detector"]
+    weights = detector.weights(DATA.models)
     cached = DATA.root / "eval" / "racketvision"
-    evaluate.cache(Path(a.rv), cached, CTX.pose(), racket["detector"], racket["detector"].weights(DATA.models))
+    if detector.name != "yolo" or pose.smoother.name != "savitzky_golay":
+        from ricardovsky.storage.experiments import digest, fingerprint
+
+        key = fingerprint({"detector": detector.name, "params": asdict(detector.params), "weights": digest(weights.read_bytes()),
+                           "selector": asdict(racket["selector"].params), "pose": asdict(pose.params),
+                           "smoother": pose.smoother.name, "dataset": str(Path(a.rv).resolve())})
+        cached = cached / key
+    evaluate.cache(Path(a.rv), cached, pose, detector, weights, selector=racket["selector"])
     clips = [json.loads(f.read_text()) for f in sorted(cached.glob("*.json"))]
     tracker = racket["tracker"]
     report = (f"# Racket tracking (TLD-0028): `{type(tracker).__name__}`\n\nParams: `{asdict(tracker.params)}`\n\n"
+              + f"Detector `{detector.name}` with `{asdict(detector.params)}`, smoother `{pose.smoother.name}`\n\n"
               + evaluate.score(clips, racket["selector"], tracker, a.wide))
     print(report)
     if a.out:

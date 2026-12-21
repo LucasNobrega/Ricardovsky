@@ -97,6 +97,11 @@ max_gap_s = 0.3                          # held, interp: fill only this close to
 huber = 0.3                              # held: an angle this far from the fit counts less, radians
 reject = 0.7                             # held: a detection this far from the fit is wrong and replaced, radians
 
+[racket.guided]                         # set [racket] detector = "guided" to use wrist-guided crops
+radius = 3.5                            # crop margin in forearms
+min_imgsz = 384                         # lower bound on adaptive image size
+retry = true                            # retry full frame when no reachable handle is found
+
 [racket.interp]                          # interp's own values, over [racket]'s when tracker = "interp"
 max_gap_s = 0.3
 

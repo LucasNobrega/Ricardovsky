@@ -31,7 +31,7 @@ class YoloRacketDetector(RacketDetector):
     def weights(self, models):
         return models / self.FILE
 
-    def detect(self, video, weights, progress=None, total=None):
+    def detect(self, video, weights, progress=None, total=None, *, pose=None, hand=None, selector=None):
         from ultralytics import YOLO
 
         out = []

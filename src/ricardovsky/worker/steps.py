@@ -195,7 +195,8 @@ class ObjectsStep(Step):
         """The near racket per frame ({box, kp, tracked} or None), one entry per frame like the ball: the selector's
         choice in each frame, then the tracker (TLD-0028) fills the frames between and replaces the wrong ones."""
         frames = ball["frames"]
-        every = self.racket["detector"].detect(video, weights, progress=progress, total=frames)
+        every = self.racket["detector"].detect(video, weights, progress=progress, total=frames, pose=pose, hand=hand,
+                                                selector=self.racket["selector"])
         near = self.racket["selector"].near
         chosen = [near(rs, pose[f] if f < len(pose) else None, hand)
                   for f, rs in enumerate(every[:frames] + [[]] * (frames - len(every)))]
@@ -213,6 +214,7 @@ class ObjectsStep(Step):
                 "play": b["play"],
                 "racket": rackets,
                 "params": {**self.ball["detector"].record(), **asdict(self.track.params),
+                           "racket_detector": {"name": self.racket["detector"].name, **asdict(self.racket["detector"].params)},
                            "racket_model": racket_weights.name if rackets is not None else None,
                            "racket_tracker": {"name": self.racket["tracker"].name, **asdict(self.racket["tracker"].params)},
                            "commit": commit}}
