@@ -7,7 +7,9 @@ import numpy as np
 
 from ricardovsky import config
 from ricardovsky.app import App
-from ricardovsky.engines.ball.kalman import KalmanPicker
+from ricardovsky.domain.geometry import METRES, Camera, CourtCameras, follow
+from ricardovsky.engines.ball.ekf import CourtMotion, observation
+from ricardovsky.engines.ball.kalman import KalmanParams, KalmanPicker
 from ricardovsky.engines.ball.track import (
     BallisticFlightTracker,
     BallTrack,
@@ -124,6 +126,102 @@ class BallTests(unittest.TestCase):
         self.assertEqual(picks[13], cands[13][0])
         self.assertEqual(picks[14], cands[14][0])
         self.assertEqual(picks[24], cands[24][0])
+
+
+class CourtFilterTests(unittest.TestCase):
+    width, height, fps = 1280, 720, 30
+
+    @staticmethod
+    def camera(offset=0.):
+        # Known pinhole, looking along the court from 8 m above the near end.
+        centre = np.array([offset, -28., 8.])
+        forward = np.array([0., 28., -8.])
+        forward /= np.linalg.norm(forward)
+        right = np.array([1., 0., 0.])
+        rotation = np.stack([right, np.cross(forward, right), forward])
+        k = np.array([[1400., 0., 640.], [0., 1400., 360.], [0., 0., 1.]])
+        return Camera(k @ np.column_stack([rotation, -rotation @ centre]))
+
+    @classmethod
+    def lines(cls, offset=0.):
+        return cls.camera(offset).project(np.c_[METRES, np.zeros(len(METRES))])
+
+    def ball(self, f, offset=0.):
+        t = f / self.fps
+        xyz = [5*t, 0., 1.5 + 3.4*t - 4.905*t*t]
+        return (*self.camera(offset).project([xyz])[0], .9)
+
+    def test_jacobian_and_prediction(self):
+        camera = self.camera()
+        xyz = np.array([1., -8., 2.])
+        pixel, h = observation(camera, xyz)
+        for j, step in enumerate(np.eye(3) * 1e-6):
+            moved, _ = observation(camera, xyz + step)
+            np.testing.assert_allclose((moved - pixel) / 1e-6, h[:, j], atol=1e-5)
+        np.testing.assert_equal(h[:, 3:], 0.)
+        self.assertIsNone(observation(camera, [0., -40., 0.]))
+        motion = CourtMotion.start(0, self.ball(0), self.width, KalmanParams(), camera)
+        np.testing.assert_allclose(observation(camera, motion.state[:3])[0], self.ball(0)[:2])
+        self.assertGreater(motion.cov[1, 1], motion.cov[0, 0] * 100)
+        motion.state[:] = [0., -10., 1., 3., 20., 5.]
+        state, _ = motion.predict(.5)
+        np.testing.assert_allclose(state, [1.5, 0., 2.27375, 3., 20., .095], atol=1e-9)
+
+    def test_depth_motion_and_rejected_measurement(self):
+        camera = self.camera()
+
+        def candidate(f):
+            t = f / self.fps
+            return (*camera.project([[2*t, -16*t, 1.5 + 3.5*t - 4.905*t*t]])[0], .9)
+
+        motion = CourtMotion.start(0, candidate(0), self.width, KalmanParams(), camera)
+        for f in range(1, 24):
+            self.assertEqual(motion.update(f, [candidate(f)], self.fps, camera), candidate(f))
+        self.assertLess(motion.state[1], -8.)
+        self.assertGreater(motion.state[2], 0.)
+        np.testing.assert_allclose(motion.cov, motion.cov.T, atol=1e-9)
+        self.assertGreater(np.linalg.eigvalsh(motion.cov).min(), 0.)
+        before = motion.state.copy()
+        x, y, _ = candidate(24)
+        self.assertIsNone(motion.update(24, [(x - 90, y, .99)], self.fps, camera))
+        self.assertEqual(motion.frame, 23)
+        np.testing.assert_equal(motion.state, before)
+
+    def test_camera_move_during_occlusion(self):
+        shots = [(0, 21, self.lines()), (21, 29, self.lines(1.4))]
+        cameras = CourtCameras(follow(shots), self.width, self.height)
+        # Hidden just as the camera starts moving. A distractor continues the old pixel path.
+        cands = {f: [self.ball(f)] for f in range(11)}
+        actual = self.ball(16, 1.4 * 6 / 14.5)
+        cands[16] = [self.ball(16), actual]
+        flat = KalmanPicker(KalmanParams(use_court=False)).pick(cands, self.fps, self.width, camera=cameras)
+        self.assertEqual(flat[16], self.ball(16))
+        self.assertEqual(cameras.available, 0)
+        picks = KalmanPicker().pick(cands, self.fps, self.width, camera=cameras)
+        self.assertEqual(set(picks), set(cands))
+        self.assertEqual(picks[16], actual)
+        self.assertEqual(cameras.available, len(cands))
+        self.assertEqual(KalmanPicker().pick(cands, self.fps, self.width, cuts=[12], camera=cameras)[16],
+                         self.ball(16))
+
+    def test_worker_calibration_and_fallback(self):
+        objects = App(DataDir(".")).steps()["objects"]
+        objects.ball["picker"] = KalmanPicker()
+        cands = {f: [self.ball(f)] for f in range(22)}
+        with patch.object(objects.ball["detector"], "weights", return_value=None), patch.object(
+                objects.ball["detector"], "detect", return_value=(cands, 22, self.fps, (self.width, self.height))):
+            for lines, calibrated in [(self.lines(), True), ([[1., 2.]] * len(METRES), False),
+                                      ((METRES * [30., -15.] + [640., 360.]).tolist(), False), (None, False)]:
+                result = objects.ball_track("fixture", [(0, 22, lines)], [], None)
+                counts = objects.document("fixture", result, None, None)["params"]["ball_camera_frames"]
+                self.assertGreater(counts["calibrated" if calibrated else "unavailable"], 0)
+                self.assertEqual(counts["unavailable" if calibrated else "calibrated"], 0)
+                self.assertEqual(result["dets"][12], self.ball(12))
+
+    def test_invalid_acceleration(self):
+        for value in [0., np.inf, np.nan]:
+            with self.assertRaises(ValueError):
+                KalmanParams(acceleration_mps2=value)
 
 
 class AdaptiveTests(unittest.TestCase):

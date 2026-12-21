@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from ricardovsky.domain import court as model
-from ricardovsky.domain.geometry import Court, courts, follow
+from ricardovsky.domain.geometry import Court, CourtCameras, courts, follow
 from ricardovsky.domain.movement import court_track, near_only, on_court, the_players
 
 
@@ -177,18 +177,21 @@ class ObjectsStep(Step):
         return self.summary(ball, rackets)
 
     def ball_track(self, video, shots, pose, progress):
+        shots = [(s, e, k if k and Court(k).usable() else None) for s, e, k in shots]
         frame_courts = follow(shots)  # #23: the court gliding across camera moves; a cut is where a run starts
         cuts = [c[0] for c, prev in zip(frame_courts, [None, *frame_courts]) if prev is None or c[2] != prev[2]]
         detector = self.ball["detector"]
         dets, frames, fps, (width, height) = detector.detect(video, detector.weights(self.data.models), cuts=cuts,
                                                              progress=progress)
-        dets = self.ball["picker"].pick(dets, fps, width, on_court(shots), cuts=cuts)  # {frame: (x, y, conf)}
+        cameras = CourtCameras(frame_courts, width, height)
+        dets = self.ball["picker"].pick(dets, fps, width, on_court(shots), cuts=cuts, camera=cameras)
         court_of = courts(shots)
         track, filled, events, dropped = self.track.clean(
             {f: d[:2] for f, d in dets.items()}, frames, fps, width, cuts=cuts, pose=pose,
             ground=lambda f, xy: Court(court_of[f]).to_metres(xy) if f in court_of else None,
             court=(model.DOUBLES, model.HALF_LENGTH))
         return {"dets": dets, "frames": frames, "fps": fps, "width": width, "height": height, "track": track,
+                "camera_frames": {"calibrated": cameras.available, "unavailable": cameras.missing},
                 "filled": filled, "events": events, "dropped": dropped, "play": self.track.play(track, fps), "cuts": cuts}
 
     def rackets(self, video, weights, pose, hand, ball, cuts, progress):
@@ -215,6 +218,7 @@ class ObjectsStep(Step):
                 "racket": rackets,
                 "params": {**self.ball["detector"].record(), **asdict(self.track.params),
                            "ball_picker": {"name": self.ball["picker"].name, **asdict(self.ball["picker"].params)},
+                           "ball_camera_frames": b.get("camera_frames"),
                            "ball_tracker": self.track.tracker.name,
                            "racket_detector": {"name": self.racket["detector"].name, **asdict(self.racket["detector"].params)},
                            "racket_model": racket_weights.name if rackets is not None else None,
