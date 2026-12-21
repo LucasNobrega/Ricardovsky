@@ -8,7 +8,7 @@ Ricardovsky is a local tennis video analysis app. Start with a recording from
 behind the baseline. Follow the player, ball and racket through a swing, then
 step through the original frames to check what the software detected.
 
-[Local setup](docs/guide.md#setup) · [Architecture](docs/architecture.md) · [Analytics](docs/guide.md#analytics) · [Model experiments](docs/mlops.md) · [Roadmap](docs/roadmap.md)
+[Local setup](docs/guide.md#setup) · [Architecture](docs/architecture.md) · [Algorithms](docs/algorithms/README.md) · [Analytics](docs/guide.md#analytics) · [Model experiments](docs/mlops.md) · [Roadmap](docs/roadmap.md)
 
 ## Review a forehand
 
