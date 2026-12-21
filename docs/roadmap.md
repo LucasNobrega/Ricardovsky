@@ -201,6 +201,19 @@ Use the [evaluation protocol](#data-science-opportunities) for all phases. Histo
 | unforced errors | B | 15+ (needs a reliable point and stroke model) |
 | tips ("move towards the ball", "turn your torso sooner", "split step later") | B | 15 |
 
+## Vision algorithm backlog
+
+Keep current defaults until paired validation on the same reviewed phone recordings. The first implementation sequence is **2 → 1 → 3**. Track runtime per video minute alongside accuracy. Reserve the final test for the selected configuration.
+
+| ID | Algorithm | Status | Acceptance evidence |
+|---|---|---|---|
+| 2 | Racket detection v2 | Opt-in · validate | Compare wrist-guided player crops and adaptive resolution with full-frame YOLO. Report near-player recall, PCK, false positives on empty frames and latency by racket size. |
+| 1 | Ball tracking v2 | Opt-in · validate | Compare Kalman association and physics-based gap reconstruction with nearest and quadratic tracking. Measure occlusion error, wrong associations and hit/bounce recall around turns. |
+| 3 | Pose refinement | Opt-in · validate | Compare adaptive smoothing and projected limb constraints with Savitzky–Golay. Measure joint jitter, wrist peak timing, bone-length outliers and downstream stroke F1. |
+| 4 | Player tracking v2 | Planned · phase 7 | Combine appearance embeddings, motion prediction and re-identification. Count ID switches and recoveries after occlusions and changeovers. |
+| 5 | Court detection v2 | Planned · phase 6 | Refine homographies over time with camera motion compensation and geometric consistency checks. Measure line reprojection error and drift during pans. |
+| 6 | Rally segmentation | Planned · phase 9 | Separate preparation, active play, interruptions and point endings. Score boundaries and missed rallies against reviewed points. |
+
 ## Phases
 
 ### 1 · Body pose ✅

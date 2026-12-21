@@ -56,7 +56,7 @@ class NearestPicker(CandidatePicker):
 
     Params = TrackParams
 
-    def pick(self, cands, fps, width, ground=None):
+    def pick(self, cands, fps, width, ground=None, cuts=()):
         p = self.params
         pts = self.places(cands, width, ground)
         out, last, ends = {}, None, (min(cands, default=0), max(cands, default=0))
@@ -155,6 +155,34 @@ class QuadraticFlightTracker(FlightTracker):
         return [fl for fl in out if len(fl) >= self.params.min_points]
 
 
+@register("ball.tracker", "ballistic")
+class BallisticFlightTracker(QuadraticFlightTracker):
+    """Local constant-acceleration bridges anchored to the observed ends of an occlusion."""
+
+    def bridge(self, fit, frames, index, dets, fps, width):
+        a, b = frames[index:index + 2]
+        neighbors = frames[max(0, index - 4):index + 6]
+        # Least-squares curvature around a straight chord. The correction vanishes at both ends.
+        left, right = np.array(dets[a]), np.array(dets[b])
+
+        def chord(t):
+            return left + t[:, None] * (right - left)
+
+        u = (np.array(neighbors) - a) / (b - a)
+        basis = u * (u - 1)
+        residual = np.array([dets[f] for f in neighbors]) - chord(u)
+        if not np.any(basis):
+            return []
+        curvature = basis @ residual / (basis @ basis)
+        t = np.linspace(0., 1., b - a + 1)
+        path = chord(t) + (t * (t - 1))[:, None] * curvature
+        # Reject implausible acceleration through a turn or a jump, even inside a surviving chain.
+        if np.linalg.norm(np.diff(path, axis=0), axis=1).max() > self.params.max_speed * width / fps:
+            return []
+        error = np.linalg.norm(path - fit(np.arange(a, b + 1)), axis=1)
+        return path[1:-1] if error.max() <= self.params.tol * width else []
+
+
 @register("ball.events", "court")
 class CourtEventClassifier(EventClassifier):
     """- within the near player's reach (pose: the pose file's smooth keypoints per frame): a hit;
@@ -202,7 +230,7 @@ class BallTrack:
         for run in self.tracker.flights(dets, cuts, fps, width):
             for fl, q in run:
                 kept.update(fl)
-                filled += self.fill(track, fl, q, dets, fps)
+                filled += self.fill(track, fl, q, dets, fps, width)
             for (before, q0), (after, q1) in pairwise(run):
                 if before[-1] == after[0]:  # an outlier-free gap between flights is not an event we saw
                     f, xy = after[0], dets[after[0]]
@@ -229,14 +257,14 @@ class BallTrack:
                 out.append([round(start, 2), round(end, 2)])
         return out
 
-    def fill(self, track, fl, q, dets, fps):
+    def fill(self, track, fl, q, dets, fps, width):
         """The flight's detections into track, and its gaps up to max_gap_s from its fit; the frames filled."""
         filled = []
         for f in fl:
             track[f] = tuple(map(float, dets[f]))
-        for a, b in pairwise(fl):
+        for i, (a, b) in enumerate(pairwise(fl)):
             if 1 < b - a <= self.params.max_gap_s * fps + 1:
-                for f in range(a + 1, b):
-                    track[f] = tuple(map(float, q(f)))
+                for f, point in enumerate(self.tracker.bridge(q, fl, i, dets, fps, width), a + 1):
+                    track[f] = tuple(map(float, point))
                     filled.append(f)
         return filled

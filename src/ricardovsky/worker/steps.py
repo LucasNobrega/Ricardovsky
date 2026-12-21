@@ -182,7 +182,7 @@ class ObjectsStep(Step):
         detector = self.ball["detector"]
         dets, frames, fps, (width, height) = detector.detect(video, detector.weights(self.data.models), cuts=cuts,
                                                              progress=progress)
-        dets = self.ball["picker"].pick(dets, fps, width, on_court(shots))  # {frame: (x, y, conf)}
+        dets = self.ball["picker"].pick(dets, fps, width, on_court(shots), cuts=cuts)  # {frame: (x, y, conf)}
         court_of = courts(shots)
         track, filled, events, dropped = self.track.clean(
             {f: d[:2] for f, d in dets.items()}, frames, fps, width, cuts=cuts, pose=pose,
@@ -195,7 +195,8 @@ class ObjectsStep(Step):
         """The near racket per frame ({box, kp, tracked} or None), one entry per frame like the ball: the selector's
         choice in each frame, then the tracker (TLD-0028) fills the frames between and replaces the wrong ones."""
         frames = ball["frames"]
-        every = self.racket["detector"].detect(video, weights, progress=progress, total=frames)
+        every = self.racket["detector"].detect(video, weights, progress=progress, total=frames, pose=pose, hand=hand,
+                                                selector=self.racket["selector"])
         near = self.racket["selector"].near
         chosen = [near(rs, pose[f] if f < len(pose) else None, hand)
                   for f, rs in enumerate(every[:frames] + [[]] * (frames - len(every)))]
@@ -213,6 +214,9 @@ class ObjectsStep(Step):
                 "play": b["play"],
                 "racket": rackets,
                 "params": {**self.ball["detector"].record(), **asdict(self.track.params),
+                           "ball_picker": {"name": self.ball["picker"].name, **asdict(self.ball["picker"].params)},
+                           "ball_tracker": self.track.tracker.name,
+                           "racket_detector": {"name": self.racket["detector"].name, **asdict(self.racket["detector"].params)},
                            "racket_model": racket_weights.name if rackets is not None else None,
                            "racket_tracker": {"name": self.racket["tracker"].name, **asdict(self.racket["tracker"].params)},
                            "commit": commit}}

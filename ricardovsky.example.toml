@@ -31,7 +31,7 @@ min_test_rackets = 100                   # legacy key name: local validation dec
 [pose]
 estimator = "yolo"                       # registered: yolo (YOLO pose + tracker)
 stitcher = "height"                      # registered: height (the near player across id switches and cuts)
-smoother = "savitzky_golay"              # registered: savitzky_golay
+smoother = "savitzky_golay"              # savitzky_golay or adaptive (limb constraints and speed-dependent smoothing)
 model = "yolo26m-pose.pt"                # pose weights
 tracker = "botsort.yaml"                 # ultralytics tracker config
 conf = 0.5                               # min keypoint confidence to trust
@@ -65,7 +65,7 @@ samples = 40                             # points per model line when scoring
 [ball]
 detector = "tracknet_v3"                 # registered: tracknet_v3 (RacketVision's TrackNetV3)
 picker = "nearest"                       # registered: nearest (one candidate per frame)
-tracker = "quadratic"                    # registered: quadratic (flights, one quadratic in time each)
+tracker = "quadratic"                    # quadratic or ballistic (local bridges anchored to observations)
 events = "court"                         # registered: court (hit or bounce where two flights meet)
 thr = 0.5                                # heatmap threshold of a candidate
 batch = 8                                # frames per GPU batch
@@ -83,6 +83,11 @@ play_min_s = 0.5                         # a rally needs the ball seen this long
 play_before_s = 1.5                      # kept before a rally's first ball (the serve's routine), seconds
 play_after_s = 1.0                       # kept after its last ball, seconds
 
+[ball.kalman]                           # set [ball] picker = "kalman" to predict candidate locations
+measurement_noise = 0.003               # image widths at confidence 1
+acceleration_noise = 3.0                # image widths per second squared
+gate = 4.0                              # standard deviations from the prediction
+
 [racket]
 detector = "yolo"                        # registered: yolo (make train-racket's fine-tuned YOLO26-pose)
 selector = "wrist"                       # registered: wrist (the racket at the racket-hand wrist)
@@ -96,6 +101,11 @@ stiff = 2.0                              # held: the stiffer fit that finds the 
 max_gap_s = 0.3                          # held, interp: fill only this close to a detection, seconds
 huber = 0.3                              # held: an angle this far from the fit counts less, radians
 reject = 0.7                             # held: a detection this far from the fit is wrong and replaced, radians
+
+[racket.guided]                         # set [racket] detector = "guided" to use wrist-guided crops
+radius = 3.5                            # crop margin in forearms
+min_imgsz = 384                         # lower bound on adaptive image size
+retry = true                            # retry full frame when no reachable handle is found
 
 [racket.interp]                          # interp's own values, over [racket]'s when tracker = "interp"
 max_gap_s = 0.3

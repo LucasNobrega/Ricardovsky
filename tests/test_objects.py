@@ -147,7 +147,7 @@ def test_objects_step_tracks_the_racket():
     from ricardovsky.worker.steps import ObjectsStep
 
     near, smooth, _ = held_swing()
-    detector = SimpleNamespace(detect=lambda video, weights, progress=None, total=None: [[r] if r else [] for r in near])
+    detector = SimpleNamespace(detect=lambda video, weights, progress=None, total=None, **kwargs: [[r] if r else [] for r in near])
     step = SimpleNamespace(racket={"detector": detector, "selector": WristSelector(), "tracker": HeldRacketTracker()})
     out = ObjectsStep.rackets(step, "v.mp4", "w.pt", smooth, "right", {"frames": 60, "fps": 25}, [], lambda x: None)
     assert len(out) == 60 and [o["tracked"] for o in out[28:33]] == [False, True, True, True, False]
