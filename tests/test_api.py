@@ -502,6 +502,17 @@ def test_labels():
         [st] = c.get("/api/labelling/racket/stats").json()
         assert st == {"video_id": vid, "filename": "label-clip.mp4", "done": 1, "empty": 0, "skipped": 1, "objects": 2}, st
 
+        ordered = f"/api/labelling/racket/next?mode=sequential&video={vid}"
+        assert c.get("/api/labelling/racket/next?mode=sequential").status_code == 422
+        assert c.get(f"{ordered}&pending_video={vid}&pending_frame=0").json()["frame"] == 1
+        for n in range(20):
+            if n in (5, 12):  # already saved or skipped
+                continue
+            frame = c.get(ordered).json()
+            assert (frame["video_id"], frame["frame"], frame["total_frames"]) == (vid, n, 20)
+            assert c.put(f"/api/labelling/racket/{vid}/{n}", json={"status": "skipped"}).status_code == 200
+        assert c.get(ordered).status_code == 404
+
         # the file replaced by a shorter cut under the same name: a frame past its new end fails once, and the
         # video's length follows the file from then on, so no frame past it is offered again
         make_clip(VIDEOS / "label-clip.mp4", frames=8)

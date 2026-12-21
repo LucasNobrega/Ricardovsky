@@ -31,9 +31,29 @@ class FrameEditor {
 
   controls() {
     $("task").replaceChildren(...Object.entries(tasks).map(([k, t]) => new Option(t.label, k)));
-    const reload = (e) => { e.target.blur(); this.pre = null; this.next(); };
+    const reload = (e) => {
+      e.target.blur();
+      this.back = [];
+      this.show(null, null, "Loading…", false);
+      this.next();
+    };
     $("task").onchange = (e) => { this.task = e.target.value; reload(e); };
-    $("video").onchange = $("mode").onchange = reload;
+    $("mode").onchange = reload;
+    $("video").onchange = (e) => {
+      const id = $("video").value;
+      const url = new URL(location.href);
+      if (id) url.searchParams.set("video", id);
+      else url.searchParams.delete("video");
+      history.replaceState(null, "", url);
+      this.videoMode();
+      reload(e);
+    };
+    $("video-search").oninput = () => {
+      const terms = $("video-search").value.toLowerCase().trim().split(/\s+/);
+      for (const option of $("video").options) {
+        option.hidden = !!option.value && !terms.every(t => option.text.toLowerCase().includes(t));
+      }
+    };
     $("save").onclick = () => this.save("done");
     $("none").onclick = () => this.saveEmpty();
     $("undo").onclick = () => this.undoOne();
@@ -81,7 +101,10 @@ class FrameEditor {
     } catch (e) {
       if (request !== this.request) return;
       this.pre = null;
-      return this.show(null, null, e.status === 404 && $("mode").value !== "active" ? "No frame left to label here: pick another video or mode." : `Could not load a frame: ${e.message}`);
+      if (e.status === 404 && $("mode").value === "sequential" && e.message.includes("All frames reviewed")) {
+        return this.show(null, null, "All frames reviewed for this video.", false);
+      }
+      return this.show(null, null, e.status === 404 && $("mode").value !== "active" ? "No frames match this sampling mode. Select a video and choose Every frame to review adjacent frames." : `Could not load a frame: ${e.message}`);
     }
     if (!got.img) { // past the end of a file replaced by a shorter one (the server has corrected its length), or a bad frame
       this.pre = null;
@@ -92,7 +115,7 @@ class FrameEditor {
     this.show(got.f, got.img);
   }
 
-  show(f, img, msg) {
+  show(f, img, msg, error = true) {
     this.drag = null;
     this.asked = false;
     $("point-tools").replaceChildren();
@@ -101,14 +124,14 @@ class FrameEditor {
     this.img = img;
     this.pre = null;
     if (!f) {
-      say($("frame-info"), msg, true);
+      say($("frame-info"), msg, error);
       return this.draw();
     }
     const l = f.label;
     this.objects = structuredClone(l ? l.objects : f.guess);
     this.source = l ? l.source : f.guess.length ? "guess" : "manual";
     Object.assign(this, { sel: -1, placing: null, undo: [], view: { z: 1, ox: 0, oy: 0 } });
-    say($("frame-info"), `${f.filename} · frame ${f.frame} · ${(f.frame / f.fps).toFixed(2)} s` +
+    say($("frame-info"), `${f.filename} · frame ${f.frame}${f.total_frames ? " / " + (f.total_frames - 1) : ""} · ${(f.frame / f.fps).toFixed(2)} s` +
       (f.reason ? " · " + f.reason : "") +
       (l ? ` · already ${l.status === "skipped" ? "skipped" : "labelled"}` : f.guess.length ? " · the model's guess, dashed" : ""));
     this.fit();
@@ -134,11 +157,13 @@ class FrameEditor {
       this.asked = true;
       return say($("msg"), "The guess unchanged: is every racket in the frame boxed? N again to save it.");
     }
+    const request = this.request;
     try {
       await api.put(`/api/labelling/${this.task}/${f.video_id}/${f.frame}`, { status, objects: this.objects, source: this.source });
     } catch (e) {
       return say($("msg"), `Not saved: ${e.message}`, true);
     }
+    if (request !== this.request) return;
     const n = this.objects.length, what = tasks[this.task].label.toLowerCase();
     this.back.push([f.video_id, f.frame]);
     this.counts();
@@ -157,12 +182,13 @@ class FrameEditor {
     }
     const prev = this.back.pop();
     if (!prev) return say($("msg"), "Nothing to undo.");
-    const shown = this.cur;
+    const shown = this.cur, img = this.img, request = this.request = {};
     try {
       const got = await this.fetchFrame(`/api/labelling/${this.task}/${prev[0]}/${prev[1]}`);
+      if (request !== this.request) return;
       if (!got.img) return say($("msg"), `Frame ${prev[1]} can't be decoded any more.`, true);
       this.show(got.f, got.img);
-      if (shown) this.pre = Promise.resolve(await this.fetchFrame(`/api/labelling/${this.task}/${shown.video_id}/${shown.frame}`));
+      if (shown) this.pre = Promise.resolve({ f: shown, img });
     } catch (e) {
       say($("msg"), `Could not go back: ${e.message}`, true);
     }
@@ -442,9 +468,19 @@ class FrameEditor {
     }));
   }
 
+  videoMode() {
+    const selected = !!$("video").value;
+    $("mode").querySelector('[value="sequential"]').disabled = !selected;
+    $("mode").value = selected ? "sequential" : "random";
+  }
+
   async videos() {
     const vs = await api.get("/api/videos");
-    $("video").append(...vs.filter((v) => v.exists).map((v) => new Option(v.filename, v.id)));
+    const available = vs.filter(v => v.exists).sort((a, b) => a.filename.localeCompare(b.filename));
+    $("video").append(...available.map(v => new Option(v.filename, v.id)));
+    const id = new URLSearchParams(location.search).get("video");
+    if (available.some(v => String(v.id) === id)) $("video").value = id;
+    this.videoMode();
   }
 }
 
