@@ -8,7 +8,8 @@ BASE = "http://localhost:8000"
 
 def shortcuts(page):
     page.route("**/api/videos", lambda r: r.fulfill(json=[
-        {"filename": "test.mp4", "id": 1, "exists": True, "fps": 30, "duration_s": 10}
+        {"filename": "test.mp4", "id": 1, "exists": True, "fps": 30, "duration_s": 10,
+         "picks": {"near": [], "far": []}}
     ]))
     page.route("**/api/videos/1/stroke-sets", lambda r: r.fulfill(json=[]))
     page.add_init_script("""
