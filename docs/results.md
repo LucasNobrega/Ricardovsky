@@ -10,6 +10,8 @@ Scored with PCK@0.1, the share of keypoints within 0.1 of the racket box's longe
 
 | Date | Model | Trained on | Scored on | PCK@0.1 | Box recall | Weakest keypoint | Decision |
 |---|---|---|---|---|---|---|---|
+| 2026-12-21 | Kaggle run 2: 106 epochs on a T4 in 6.9 h, batch 16, imgsz 960. Meant for the new labels, but Kaggle mounted the old dataset version | RacketVision + the same 377 frames as run 1 | RacketVision val (767) | 0.702 | 0.922 | handle 0.494 | kept run 1: 0.702 < 0.707 |
+| | | | Our val (19) | 0.269 | 0.316 | | |
 | 2026-12-21 | Kaggle run 1: 126 epochs on a T4 in 8.4 h, best epoch 112, batch 16, imgsz 960 | RacketVision + our 377 frames (310 rackets) | RacketVision test (892 rackets) | **0.682** | 0.907 | handle 0.511 | test, after promotion |
 | | | | RacketVision val (767 rackets) | **0.707** | **0.922** | handle 0.494 | **promoted**: beats 0.678 |
 | | | | Our val (19 rackets) | **0.290** | **0.368** | left 0.158 | |
@@ -21,7 +23,7 @@ The same runs measured by ultralytics on its validation set, as box mAP50 / mAP5
 - **Kaggle run 1** (698 images: RacketVision plus 11 of ours): box 0.905 / 0.517, pose 0.912 / 0.687.
 - **2026-12-20 local** (687 RacketVision images): box 0.893 / 0.490, pose 0.897 / 0.660.
 
-Kaggle run 2 was pushed on 2026-12-21 with our 555 training frames (586 rackets). Its result will be added when it finishes.
+Our 555 training frames (586 rackets) haven't been trained on yet: run 2 read the old dataset version.
 
 ### Near-racket coverage on our clips (2026-12-21)
 
