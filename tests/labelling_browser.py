@@ -81,7 +81,7 @@ if __name__ == "__main__":
         for check in [shortcuts, racket]:
             tab = browser.new_page()
             errors = []
-            tab.on("pageerror", errors.append)
+            tab.on("pageerror", lambda error, log=errors: log.append(str(error)))
             check(tab)
             assert not errors, errors
             tab.close()
