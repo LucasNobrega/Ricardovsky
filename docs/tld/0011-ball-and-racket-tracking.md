@@ -1,6 +1,6 @@
 # TLD-0011: Ball and racket tracking
 
-**Status:** Approved · **Date:** 2026-12-19 · **PR:** #25 (ball), #30 (racket)
+**Status:** Implemented · **Date:** 2026-12-19 · **PR:** #25 (ball), #30 (racket)
 
 ## Goal
 
@@ -132,15 +132,17 @@ One entry per decoded frame, in source pixels, like the pose file. `ball_fill` l
   - Djokovic US Open serves (4280 frames): ball in 54 %, 373 dropped;
   - Nadal (34 918 frames, ~1 h of GPU) and Alcaraz (no pose file) not measured.
   - Events have no labels to score against: a first cut, to be checked on the page.
-- [ ] **Racket:** keypoint accuracy (PCK at 10 % of the box) on the RacketVision tennis test split; near-racket coverage on our clips.
-- [ ] **Tests (CPU, in CI):**
+- [x] **Racket:** keypoint accuracy (PCK at 10 % of the box) on the RacketVision tennis test split; near-racket coverage on our clips ([results](../results.md#racket-keypoints-yolo26s-pose-5-points)):
+  - RacketVision test (892 rackets): PCK 0.658 for the first model (2026-12-20), **0.682** for the Kaggle model promoted on 2026-12-21; handle 0.41 → 0.51; box recall 0.922 → 0.907;
+  - near-racket coverage on our 17 posed videos (120 sampled frames each with the wrist seen): the racket found in 39 % → **66 %** of them, before the tracker fills. Our labels come from these videos, so this is partly in-sample.
+- [x] **Tests (CPU, in CI):** `tests/test_objects.py` (flight, cut, bounce in metres, near racket), `tests/test_api.py` (`test_migrate_from_v1` through migration 6, the objects file and the 409 before a pose)
   - a synthetic flight with outliers and a gap → outliers dropped, gap filled, nothing across a cut or a bounce;
   - a bounce mapped through a known homography to the right metres;
   - the near racket is the one nearest the wrist, and none beyond a forearm;
   - migration 6 keeps every job;
   - the API serves the file and refuses the step before a pose file exists.
-- [ ] **Page:** the Ball and Racket layers draw and survive a reload, with no console errors; checked once in the browser.
-- [ ] Architecture, roadmap and README updated; CI green.
+- [x] **Page** (#25, #30): the Ball and Racket layers draw and survive a reload, with no console errors; checked once in the browser.
+- [x] Architecture, roadmap and README updated; CI green.
 
 ## Rollout and rollback
 
