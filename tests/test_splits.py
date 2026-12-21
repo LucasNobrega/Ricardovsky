@@ -164,11 +164,15 @@ class Workflow(unittest.TestCase):
         (own / "images" / "val").mkdir(parents=True)
         (own / "manifest.json").write_text(json.dumps({"split_hash": splits.load(self.data)["hash"]}))
         candidate = root / "fixture.pt"
-        candidate.write_bytes(b"fixture")
+        import torch
+        torch.save({"train_args": {"model": "yolo26s-pose.pt", "imgsz": 960, "batch": 16},
+                    "train_results": {"epoch": [1, 2, 3], "time": [3600.0, 7200.0, 9000.0]}}, candidate)
         self.data.models.mkdir()
         with patch.object(RacketTrainer, "train", return_value=candidate), patch.object(RacketTrainer, "pck", return_value=(0.8, {}, 1, 120)) as score:
             cli.train_racket([])
             self.assertEqual([call.kwargs["split"] for call in score.call_args_list], ["val", "val"])
+            record = json.loads((self.data.models / YoloRacketDetector.FILE).with_suffix(".json").read_text())
+            self.assertEqual(record["training"], {"base": "yolo26s-pose.pt", "imgsz": 960, "batch": 16, "epochs": 3, "hours": 2.5})
             cli.final_racket([])
             score.assert_called_with(self.data.models / YoloRacketDetector.FILE, split="test", root=own)
 

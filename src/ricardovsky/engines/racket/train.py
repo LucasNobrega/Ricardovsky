@@ -241,6 +241,16 @@ def better(new, current, min_test):
     return n > c, f"{key} validation PCK@0.1 {n:.3f} against the current model's {c:.3f}"
 
 
+def training(weights):
+    """How these weights were trained, read from the ultralytics checkpoint itself, so a Kaggle run records its own
+    settings: base, image size, batch, epochs run and hours."""
+    import torch
+    ck = torch.load(weights, map_location="cpu", weights_only=False)
+    args, res = ck.get("train_args") or {}, ck.get("train_results") or {}
+    return {"base": args.get("model"), "imgsz": args.get("imgsz"), "batch": args.get("batch"),
+            "epochs": len(res.get("epoch") or []) or None, "hours": round(res["time"][-1] / 3600, 2) if res.get("time") else None}
+
+
 def promote(models, file, best, record):
     """The new weights and their record in place of the current ones, which stay as .prev.pt and .prev.json."""
     out = Path(models) / file
