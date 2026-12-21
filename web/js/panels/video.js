@@ -155,6 +155,7 @@ export class MetadataForm {
       $("m-date").focus();
       return say($("meta-msg"), "Not saved: the date must be a real day as dd/mm/yyyy, e.g. 17/03/2013.", true);
     }
+    if (!$("m-slowdown").reportValidity()) return;
     const player = $("m-player").value.trim() || null;
     const body = {
       player,

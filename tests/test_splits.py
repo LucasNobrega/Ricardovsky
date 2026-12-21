@@ -11,7 +11,12 @@ import numpy as np
 
 from ricardovsky.app import App
 from ricardovsky.domain.splits import PARTITIONS, partition, ranges, reviewed_labels
-from ricardovsky.engines.racket.train import FailureCounts, RacketExport, RacketTrainer, better
+from ricardovsky.engines.racket.train import (
+    FailureCounts,
+    RacketExport,
+    RacketTrainer,
+    better,
+)
 from ricardovsky.engines.racket.yolo import YoloRacketDetector
 from ricardovsky.engines.strokes.evaluate import StrokeEvaluator
 from ricardovsky.engines.strokes.train import reviewed_examples

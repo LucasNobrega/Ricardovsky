@@ -17,7 +17,6 @@ from ricardovsky.domain.geometry import Court, Net, framing, glides
 from ricardovsky.domain.labelling import TASKS, candidates, check, guess, priority, task, windows
 from ricardovsky.domain.motion import stroke_motion
 from ricardovsky.domain.movement import ankles, stroke_stats, track_of, video_stats
-
 from ricardovsky.domain.splits import racket_split
 from ricardovsky.storage import splits
 
@@ -408,7 +407,7 @@ class LabelService(Service):
             raise NotFound(f"frame {n} could not be decoded")
         return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()
 
-    def frame(self, name, vid, n):
+    def frame(self, name, vid, n, suggestion=None):
         """The frame to label: the video's size and fps, the frame's label if any, and the model's guess."""
         task(name)
         with self.session() as s:
@@ -416,7 +415,8 @@ class LabelService(Service):
             self.inside(video, n)
             label = s.labels.get(name, vid, n)
         return {"video_id": vid, "filename": video["filename"], "frame": n, "fps": video["fps"],
-                "width": video["width"], "height": video["height"], "label": label, "guess": self.guess(name, video, n)}
+                "width": video["width"], "height": video["height"], "label": label,
+                "guess": self.guess(name, video, n) if suggestion is None else suggestion}
 
     def guess(self, name, video, n):
         """The near racket the objects step found at that frame; [] for another task or without an objects file.
@@ -457,11 +457,13 @@ class LabelService(Service):
                 path = self.app.api.videos.objects_file(video["id"])
                 track = json.loads(path.read_text()).get("racket") or []
                 pick = priority(track, eligible)
+                if pick:
+                    n, reason = pick
+                    suggestion = guess(track[n], video["width"], video["height"])
             except (NotFound, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
                 continue
             if pick:
-                n, reason = pick
-                return {**self.frame(name, video["id"], n), "reason": reason}
+                return {**self.frame(name, video["id"], n, suggestion), "reason": reason}
         raise NotFound("No eligible training frames with saved racket tracks. Try Anywhere or another training video.")
 
     def next(self, name, vid=None, mode="random", pending=None):
