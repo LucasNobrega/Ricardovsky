@@ -14,7 +14,7 @@ class PoseParams:
     max_wait_s: float = 0.5  # stitch: longest wait between two tracks of the player
     min_height: float = 0.5  # stitch: a re-seed after a cut is at least this share of the first seed's height
     min_seed_s: float = 1.0  # stitch: shortest track that can seed
-    max_overlap_s: float = 0.5  # stitch: longest overlap at a cross-fade
+    max_overlap_s: float = 0.5  # ordinary overlap limit, doubled for sustained crossfades
     max_fps: float = 30.0  # pose on every k-th frame, k = round(fps / max_fps), the smoother fills between; 0: every frame
     players: str = "both"  # "both": the far player too, as a second track (needs the court, TLD-0022); "near": only the near one
 
