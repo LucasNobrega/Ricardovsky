@@ -16,7 +16,6 @@ class FrameEditor {
     this.source = "manual"; // "guess" while the guess is untouched
     this.sel = -1; // the selected object
     this.placing = null; // the point of the selected object the next click places
-    this.hidden = false; // H: the next point placed is hidden
     this.undo = []; // the objects before each edit
     this.back = []; // the frames shown before, for Z on an untouched frame
     this.pre = null; // the next frame, fetched while this one is labelled
@@ -49,9 +48,9 @@ class FrameEditor {
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, n = Number(k);
     const keys = {
       n: () => this.save("done"), " ": () => this.save("done"), 0: () => this.saveEmpty(), r: () => this.resetZoom(),
-      s: () => this.save("skipped"), z: () => this.undoOne(), h: () => { this.hidden = !this.hidden; this.hint(); },
+      s: () => this.save("skipped"), z: () => this.undoOne(),
       Delete: () => this.sel >= 0 && this.edit(() => { this.objects.splice(this.sel, 1); this.sel = -1; this.placing = null; }),
-      Backspace: () => keys.Delete(), Escape: () => { this.hidden = false; this.placing = null; this.hint(); this.draw(); },
+      Backspace: () => keys.Delete(), Escape: () => { this.placing = null; this.hint(); this.draw(); },
     };
     if (n >= 1 && n <= this.points.length && this.sel >= 0) keys[k] = () => { this.placing = n - 1; this.hint(); };
     if (!keys[k] || !this.cur) return;
@@ -105,7 +104,7 @@ class FrameEditor {
     const l = f.label;
     this.objects = structuredClone(l ? l.objects : f.guess);
     this.source = l ? l.source : f.guess.length ? "guess" : "manual";
-    Object.assign(this, { sel: -1, placing: null, hidden: false, undo: [], view: { z: 1, ox: 0, oy: 0 } });
+    Object.assign(this, { sel: -1, placing: null, undo: [], view: { z: 1, ox: 0, oy: 0 } });
     say($("frame-info"), `${f.filename} · frame ${f.frame} · ${(f.frame / f.fps).toFixed(2)} s` +
       (l ? ` · already ${l.status === "skipped" ? "skipped" : "labelled"}` : f.guess.length ? " · the model's guess, dashed" : ""));
     this.fit();
@@ -166,8 +165,8 @@ class FrameEditor {
   }
 
   remember() {
-    const { objects, source, sel, placing, hidden } = this;
-    this.undo.push(structuredClone({ objects, source, sel, placing, hidden }));
+    const { objects, source, sel, placing } = this;
+    this.undo.push(structuredClone({ objects, source, sel, placing }));
   }
 
   edit(fn) { // every change: undoable, and the guess is no longer the model's
@@ -182,7 +181,7 @@ class FrameEditor {
     const o = this.objects[this.sel];
     let text = "";
     if (o && this.placing !== null) {
-      text = `Click the ${tasks[this.task].point_labels[this.placing]} (${this.placing + 1})${this.hidden ? ", hidden" : ""}. Esc stops.`;
+      text = `Click the ${tasks[this.task].point_labels[this.placing]} (${this.placing + 1}), middle-click if it is hidden. Esc stops.`;
     } else if (o) text = "Selected: drag it, Delete removes it, 1 to 5 places a point again.";
     $("place-hint").textContent = text;
     const tools = $("point-tools");
@@ -234,6 +233,7 @@ class FrameEditor {
   pointer() {
     const c = this.canvas;
     c.addEventListener("pointerdown", (e) => this.down(e));
+    c.addEventListener("mousedown", (e) => e.button === 1 && e.preventDefault()); // no autoscroll on middle-click
     c.addEventListener("pointermove", (e) => this.move(e));
     c.addEventListener("pointerup", (e) => this.up(e));
     c.addEventListener("contextmenu", e => {
@@ -254,7 +254,6 @@ class FrameEditor {
       if (this.sel !== i) {
         this.sel = i;
         this.placing = null;
-        this.hidden = false;
       }
     });
     const label = tasks[this.task].point_labels[k];
@@ -292,10 +291,12 @@ class FrameEditor {
   }
 
   down(e) {
-    if (!this.cur || e.button !== 0) return;
-    this.canvas.setPointerCapture(e.pointerId);
+    const hidden = e.button === 1; // middle-click: the point is hidden, placed where it would be
+    if (!this.cur || (e.button !== 0 && !hidden)) return;
     const p = this.clamp(this.toSrc(e));
-    if (this.placing !== null && this.sel >= 0) return this.place(p);
+    if (this.placing !== null && this.sel >= 0) return this.place(p, hidden);
+    if (hidden) return;
+    this.canvas.setPointerCapture(e.pointerId);
     const h = this.hit(p);
     this.remember(); // a drag is one edit; a click that moves nothing is popped on up
     if (!h) return (this.drag = { kind: "new", from: p, to: p });
@@ -305,11 +306,10 @@ class FrameEditor {
     this.draw();
   }
 
-  place(p) {
+  place(p, hidden) {
     this.edit(() => {
       const o = this.objects[this.sel];
-      o.points[this.placing] = [...p.map((v) => Math.round(v * 10) / 10), this.hidden ? 1 : 2];
-      this.hidden = false;
+      o.points[this.placing] = [...p.map((v) => Math.round(v * 10) / 10), hidden ? 1 : 2];
       const rest = o.points.findIndex((q, k) => k > this.placing && !q);
       this.placing = rest >= 0 ? rest : null;
     });
