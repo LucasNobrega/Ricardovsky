@@ -151,6 +151,8 @@ Open [localhost:8000](http://localhost:8000). **Upload video** on Home adds a fi
 
 ### Manual and live labels
 
+Open **Keyboard shortcuts · Edit** below the viewer to remap playback, marks, stroke types, replay and live holds. Choose **Save shortcuts** to apply them in this browser. To go back, choose **Restore defaults** and save. A live hold takes priority over a mark on the same key while Live is on. Other conflicts block saving. The guide uses the defaults.
+
 Label strokes in the panel beside the video: pause, step with `,` / `.`, press `Q` at the start, `W` at contact, `E` at the end, a number `1`–`9` for the type, then `Enter`. **Delete last** (`Backspace`) deletes the last stroke you added, live or by hand. Or press `L` for **Live** and hold a key through each stroke while the video plays: `Q` backhand, `W` serve, `E` forehand, `A` / `D` backhand / forehand slice, `S` anything else ([TLD-0030](tld/0030-live-stroke-labelling.md)).
 
 ### Motion
@@ -159,7 +161,7 @@ Label strokes in the panel beside the video: pause, step with `,` / `.`, press `
 
 ### Training data
 
-**Racket** (`/training`) labels frames for the models: each racket in a frame boxed with its 5 points, starting from the model's guess; `N` saves and shows the next frame ([TLD-0026](tld/0026-training-data-page.md)). All shortcuts are under "Keyboard shortcuts" on the page.
+**Racket** (`/training`) labels frames for the models: each racket in a frame boxed with its 5 points, starting from the model's guess; `N` saves and shows the next frame ([TLD-0026](tld/0026-training-data-page.md)). Right-click a point to remove just that point. Select a racket to place, hide, show or remove points by name. Hide keeps the estimated location of an obscured point. Remove leaves it unlabelled. Use `Z` to undo, `R` to reset zoom and `Esc` to stop placing. **Delete** removes the whole selected racket. See **Keys and mouse** on the page.
 
 ### Stroke sets
 

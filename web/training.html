@@ -46,6 +46,11 @@
         <button type="button" id="none" aria-keyshortcuts="0">None here (0)</button>
         <button type="button" id="skip" aria-keyshortcuts="S">Skip (S)</button>
       </div>
+      <div class="actions">
+        <button type="button" id="undo" aria-keyshortcuts="Z">Undo / back (Z)</button>
+        <button type="button" id="reset-zoom" aria-keyshortcuts="R">Reset zoom (R)</button>
+      </div>
+      <div id="point-tools" role="group" aria-label="Selected racket points"></div>
       <p id="msg" class="hint" role="status" aria-live="polite"></p>
       <p class="hint"><strong>Label every racket in the frame, or skip it:</strong> a racket left out is taught as
         background.</p>
@@ -54,15 +59,16 @@
         <dl>
           <dt>Drag on empty space</dt><dd>A new box, then click its points in order</dd>
           <dt>Drag a box, corner, point</dt><dd>Move it</dd>
+          <dt>Right-click a point</dt><dd>Remove just that point. Select a racket to edit points by name.</dd>
           <dt>N or Space</dt><dd>Save the frame, next</dd>
           <dt>0</dt><dd>Save: nothing to label here</dd>
           <dt>S</dt><dd>Skip (unsure: never used)</dd>
           <dt>Z</dt><dd>Undo; on an untouched frame, back to the previous one</dd>
           <dt>Delete</dt><dd>Remove the selected racket</dd>
           <dt>1 to 5</dt><dd>Place that point of the selected racket again</dd>
-          <dt>H</dt><dd>The next point is hidden (placed where it would be)</dd>
+          <dt>H</dt><dd>Toggle hidden placement for the next point</dd>
           <dt>Esc</dt><dd>Stop placing: the rest stay out</dd>
-          <dt>Wheel</dt><dd>Zoom at the cursor</dd>
+          <dt>Wheel</dt><dd>Zoom at the cursor. R resets zoom</dd>
         </dl>
         <p class="hint">A dashed racket is the model's guess: N accepts it as it is.</p>
       </details>
