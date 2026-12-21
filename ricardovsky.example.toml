@@ -64,7 +64,7 @@ samples = 40                             # points per model line when scoring
 
 [ball]
 detector = "tracknet_v3"                 # registered: tracknet_v3 (RacketVision's TrackNetV3)
-picker = "nearest"                       # registered: nearest (one candidate per frame)
+picker = "nearest"                       # nearest or kalman (court-aware 3D EKF with 2D fallback)
 tracker = "quadratic"                    # quadratic or ballistic (local bridges anchored to observations)
 events = "court"                         # registered: court (hit or bounce where two flights meet)
 thr = 0.5                                # heatmap threshold of a candidate
@@ -84,8 +84,10 @@ play_before_s = 1.5                      # kept before a rally's first ball (the
 play_after_s = 1.0                       # kept after its last ball, seconds
 
 [ball.kalman]                           # set [ball] picker = "kalman" to predict candidate locations
+use_court = true                        # false forces the 2D Kalman baseline
+acceleration_mps2 = 12.0                # 3D acceleration noise, metres per second squared
 measurement_noise = 0.003               # image widths at confidence 1
-acceleration_noise = 3.0                # image widths per second squared
+acceleration_noise = 3.0                # 2D only, image widths per second squared
 gate = 4.0                              # standard deviations from the prediction
 
 [racket]

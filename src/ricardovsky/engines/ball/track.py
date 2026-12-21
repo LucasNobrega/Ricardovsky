@@ -56,7 +56,7 @@ class NearestPicker(CandidatePicker):
 
     Params = TrackParams
 
-    def pick(self, cands, fps, width, ground=None, cuts=()):
+    def pick(self, cands, fps, width, ground=None, cuts=(), camera=None):
         p = self.params
         pts = self.places(cands, width, ground)
         out, last, ends = {}, None, (min(cands, default=0), max(cands, default=0))

@@ -3,6 +3,7 @@ the court model; the Camera comes out of that homography; the Net is drawn throu
 its court, gliding across a camera move (#23). numpy + OpenCV."""
 import itertools
 import math
+from bisect import bisect_right
 
 import cv2
 import numpy as np
@@ -86,6 +87,14 @@ class Court:
         h, _ = cv2.findHomography(METRES, np.array(self.keypoints, float), 0)
         return h
 
+    def usable(self):
+        """Can this keyframe support ground-plane mapping, even if 3D calibration fails?"""
+        points = np.asarray(self.keypoints, float)
+        if points.shape != METRES.shape or not np.isfinite(points).all():
+            return False
+        h = self.homography()
+        return h is not None and np.isfinite(h).all() and np.linalg.matrix_rank(h) == 3
+
     def to_metres(self, point):
         """An image point on the ground -> court metres."""
         return self.metres([point])[0]
@@ -156,6 +165,8 @@ class Camera:
         a, b = c[:, 0], c[:, 1]
         lhs = np.array([a[0] * b[0] + a[1] * b[1], a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2])
         rhs = -np.array([a[2] * b[2], a[2] ** 2 - b[2] ** 2])
+        if not lhs.any():
+            return None
         w = lhs @ rhs / (lhs @ lhs)  # 1 / f²
         return w ** -0.5 if w > 0 and 0.2 * width < w ** -0.5 < 20 * width else None
 
@@ -166,6 +177,63 @@ class Camera:
     def project(self, pts):
         q = np.column_stack([pts, np.ones(len(pts))]) @ self.p.T
         return (q[:, :2] / q[:, 2:]).round(1).tolist()
+
+
+class CourtCameras:
+    """Metric cameras for follow() segments. Fit only the keyframes queried by the picker."""
+
+    def __init__(self, segments, width, height):
+        self.segments, self.size = segments, (width, height)
+        self.starts = [s[0] for s in segments]
+        self.cache = {}
+        self.available = self.missing = 0
+
+    def calibrate(self, keypoints):
+        # All keyframe lists live in self.segments and can occur in multiple adjacent segments.
+        key = id(keypoints)
+        if key not in self.cache:
+            self.cache[key] = self.fit(keypoints)
+        return self.cache[key]
+
+    def fit(self, keypoints):
+        if not keypoints:
+            return None
+        h = Court(keypoints).homography()
+        if h is None or not np.isfinite(h).all():
+            return None
+        try:
+            camera = Camera.from_homography(h, *self.size)
+        except np.linalg.LinAlgError:
+            return None
+        if camera is None:
+            return None
+        # A homography can fit painted lines even when the pinhole assumptions are wrong.
+        q = np.c_[METRES, np.ones(N)] @ camera.plane(0).T
+        if not np.isfinite(q).all() or (q[:, 2] <= 0).any():
+            return None
+        errors = q[:, :2] / q[:, 2:] - keypoints
+        rms = np.sqrt(np.mean(np.sum(errors**2, axis=1)))
+        return camera if rms <= .01 * self.size[0] else None
+
+    def view(self, frame):
+        i = bisect_right(self.starts, frame) - 1
+        if i < 0 or frame >= self.segments[i][1]:
+            return None
+        start, _, _, a, b, t = self.segments[i]
+        first = self.calibrate(a)
+        if a is b or first is None:
+            return first
+        last = self.calibrate(b)
+        if last is None:
+            return None
+        # Both matrices use the same metric scale. Interpolate only within a continuous camera move.
+        return Camera(first.p + t[frame - start] * (last.p - first.p))
+
+    def __call__(self, frame):
+        camera = self.view(frame)
+        self.available += camera is not None
+        self.missing += camera is None
+        return camera
 
 
 class Net:
