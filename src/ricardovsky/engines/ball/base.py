@@ -24,7 +24,7 @@ class BallDetector(Strategy, ABC):
 
 class CandidatePicker(Strategy, ABC):
     @abstractmethod
-    def pick(self, cands, fps, width, ground=None):
+    def pick(self, cands, fps, width, ground=None, cuts=()):
         """One detection per frame, {frame: (x, y, conf)}, from {frame: [(x, y, conf), ...]}. ground(frames, points) ->
         (n, 2) court metres of image points on the ground, NaN where the frame has no court; or None."""
 
@@ -34,6 +34,10 @@ class FlightTracker(Strategy, ABC):
     def flights(self, dets, cuts, fps, width):
         """[[(frames, fit), ...] per run of the ball]: each run's flights, consecutive ones sharing their boundary frame;
         fit(frame) -> (x, y) along the flight."""
+
+    def bridge(self, fit, frames, index, dets, fps, width):
+        """Positions inside a short gap after frames[index]. An empty result leaves it unresolved."""
+        return [fit(f) for f in range(frames[index] + 1, frames[index + 1])]
 
 
 class EventClassifier(Strategy, ABC):

@@ -65,7 +65,7 @@ samples = 40                             # points per model line when scoring
 [ball]
 detector = "tracknet_v3"                 # registered: tracknet_v3 (RacketVision's TrackNetV3)
 picker = "nearest"                       # registered: nearest (one candidate per frame)
-tracker = "quadratic"                    # registered: quadratic (flights, one quadratic in time each)
+tracker = "quadratic"                    # quadratic or ballistic (local bridges anchored to observations)
 events = "court"                         # registered: court (hit or bounce where two flights meet)
 thr = 0.5                                # heatmap threshold of a candidate
 batch = 8                                # frames per GPU batch
@@ -82,6 +82,11 @@ play_gap_s = 2.5                         # rallies (#52): the ball unseen this l
 play_min_s = 0.5                         # a rally needs the ball seen this long, seconds
 play_before_s = 1.5                      # kept before a rally's first ball (the serve's routine), seconds
 play_after_s = 1.0                       # kept after its last ball, seconds
+
+[ball.kalman]                           # set [ball] picker = "kalman" to predict candidate locations
+measurement_noise = 0.003               # image widths at confidence 1
+acceleration_noise = 3.0                # image widths per second squared
+gate = 4.0                              # standard deviations from the prediction
 
 [racket]
 detector = "yolo"                        # registered: yolo (make train-racket's fine-tuned YOLO26-pose)

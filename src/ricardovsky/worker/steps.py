@@ -182,7 +182,7 @@ class ObjectsStep(Step):
         detector = self.ball["detector"]
         dets, frames, fps, (width, height) = detector.detect(video, detector.weights(self.data.models), cuts=cuts,
                                                              progress=progress)
-        dets = self.ball["picker"].pick(dets, fps, width, on_court(shots))  # {frame: (x, y, conf)}
+        dets = self.ball["picker"].pick(dets, fps, width, on_court(shots), cuts=cuts)  # {frame: (x, y, conf)}
         court_of = courts(shots)
         track, filled, events, dropped = self.track.clean(
             {f: d[:2] for f, d in dets.items()}, frames, fps, width, cuts=cuts, pose=pose,
@@ -214,6 +214,8 @@ class ObjectsStep(Step):
                 "play": b["play"],
                 "racket": rackets,
                 "params": {**self.ball["detector"].record(), **asdict(self.track.params),
+                           "ball_picker": {"name": self.ball["picker"].name, **asdict(self.ball["picker"].params)},
+                           "ball_tracker": self.track.tracker.name,
                            "racket_detector": {"name": self.racket["detector"].name, **asdict(self.racket["detector"].params)},
                            "racket_model": racket_weights.name if rackets is not None else None,
                            "racket_tracker": {"name": self.racket["tracker"].name, **asdict(self.racket["tracker"].params)},
