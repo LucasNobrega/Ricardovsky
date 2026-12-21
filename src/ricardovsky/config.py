@@ -25,7 +25,7 @@ DEFAULTS = {
     "strokes": {},
 }
 ENGINES = {  # section -> {key naming an implementation: (registry kind, default implementation)}
-    "pose": {"estimator": ("pose.estimator", "yolo"), "stitcher": ("pose.stitcher", "height"),
+    "pose": {"estimator": ("pose.estimator", "yolo"), "stitcher": ("pose.stitcher", "largest"),
              "smoother": ("pose.smoother", "savitzky_golay")},
     "court": {"detector": ("court.detector", "line_fit")},
     "ball": {"detector": ("ball.detector", "tracknet_v3"), "picker": ("ball.picker", "nearest"),
