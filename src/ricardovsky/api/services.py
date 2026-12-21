@@ -14,7 +14,15 @@ import cv2
 from ricardovsky.domain import court as model
 from ricardovsky.domain.errors import Conflict, Invalid, NoSpace, NotFound, TooLarge
 from ricardovsky.domain.geometry import Court, Net, framing, glides
-from ricardovsky.domain.labelling import TASKS, candidates, check, guess, priority, task, windows
+from ricardovsky.domain.labelling import (
+    TASKS,
+    candidates,
+    check,
+    guess,
+    priority,
+    task,
+    windows,
+)
 from ricardovsky.domain.motion import stroke_motion
 from ricardovsky.domain.movement import ankles, stroke_stats, track_of, video_stats
 from ricardovsky.domain.splits import racket_split
