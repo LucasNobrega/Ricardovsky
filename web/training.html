@@ -34,10 +34,13 @@
       <h2 id="training-h">Racket labels</h2>
       <label for="task">Task</label>
       <select id="task"></select>
+      <label for="video-search">Find a video</label>
+      <input id="video-search" type="search" placeholder="Search by filename" aria-controls="video">
       <label for="video">Video</label>
       <select id="video"><option value="">All videos (the least labelled first)</option></select>
       <label for="mode">Frames</label>
       <select id="mode">
+        <option value="sequential" disabled>Every frame · in order</option>
         <option value="active">Active learning · uncertain training frames</option>
         <option value="random" selected>Anywhere</option>
         <option value="strokes">Around strokes (the racket fastest)</option>

@@ -48,24 +48,25 @@ class LineMask:
 
 
 class LineExtractor:
-    """Hough segments merged into lines: (horizontals top to bottom, the others left to right), each as (a, b, c)
-    with a x + b y + c = 0 and (a, b) a unit normal."""
+    """Group fitted lines by their angle to the strongest line, independent of camera roll."""
 
     def __init__(self, p):
         self.p = p
 
     def __call__(self, mask):
-        h, w = mask.shape
+        w = mask.shape[1]
         segs = cv2.HoughLinesP(mask, 1, np.pi / 360, threshold=50, minLineLength=w // 20, maxLineGap=w // 100)
-        out = {True: [], False: []}
-        for _, angle, pts, length in self.clusters([] if segs is None else segs.reshape(-1, 4).astype(float), w):
-            vx, vy, x0, y0 = cv2.fitLine(np.float32(pts), cv2.DIST_L2, 0, 0.01, 0.01).ravel()  # all endpoints of the line
+        if segs is None:
+            return [], []
+        clusters = self.clusters(segs.reshape(-1, 4).astype(float), w)
+        first, second = [], []
+        for _, _, pts, _ in sorted(clusters, key=lambda c: -c[3]):
+            vx, vy, x0, y0 = cv2.fitLine(np.float32(pts), cv2.DIST_L2, 0, 0.01, 0.01).ravel()
             n = np.array([-vy, vx])
-            horizontal = min(angle, np.pi - angle) < np.radians(25)
-            out[horizontal].append((length, np.array([*n, -n @ (x0, y0)])))
-        keep = {k: [line for _, line in sorted(v, key=lambda t: -t[0])[:self.p.max_lines]] for k, v in out.items()}
-        return (sorted(keep[True], key=lambda ln: (-ln[2] - ln[0] * w / 2) / ln[1]),  # by y where it crosses the middle column
-                sorted(keep[False], key=lambda ln: (-ln[2] - ln[1] * h / 2) / ln[0]))  # by x where it crosses the middle row
+            group = first if not first or abs(n @ first[0][:2]) > np.cos(np.radians(25)) else second
+            if len(group) < self.p.max_lines:
+                group.append(np.array([*n, -n @ (x0, y0)]))
+        return first, second
 
     @staticmethod
     def clusters(segs, w):
@@ -87,8 +88,7 @@ class LineExtractor:
 
 
 class HypothesisGenerator:
-    """Every pair of image horizontals x every pair of image verticals, matched to every pair of model horizontals x
-    model verticals: a 4-point homography each, kept when it shows a plausible court."""
+    """Match both assignments of the two image line families to the model axes."""
 
     def __init__(self, metres):
         self.metres = metres
@@ -106,7 +106,13 @@ class HypothesisGenerator:
             return np.zeros((0, 3, 3))
         hs, ok = self.homographies(np.array(src, float), np.array(dst, float))
         hs = hs[ok]
-        return hs[self.plausible(hs, wid, hgt)]
+        hs = hs[self.plausible(hs, wid, hgt)]
+        # The markings are symmetric under a half turn. Choose the lower end as
+        # near, or the left end when the centre line runs across the screen.
+        dx, dy = (hs[:, :2, 1] - hs[:, :2, 2] * hs[:, 2:, 1]).T
+        flip = np.where(abs(dy) < 0.1 * abs(dx), dx < 0, dy > 0)
+        hs[flip, :, :2] *= -1
+        return hs
 
     @staticmethod
     def quads(horiz, vert, wid, hgt):
@@ -119,7 +125,12 @@ class HypothesisGenerator:
                                                 itertools.combinations(range(len(vert)), 2)):
             quad = [cross(horiz[i], vert[k]), cross(horiz[i], vert[l]), cross(horiz[j], vert[k]), cross(horiz[j], vert[l])]
             if np.all(np.isfinite(quad)) and not np.any(np.abs(quad) > 4 * max(wid, hgt)):
-                yield quad
+                # Order clockwise, then turn a quarter turn to exchange court axes.
+                a, b, c, d = quad
+                if np.linalg.det([b - a, c - a]) < 0:
+                    a, b, c, d = b, a, d, c
+                yield [a, b, c, d]
+                yield [c, a, d, b]
 
     @staticmethod
     def homographies(src, dst):
@@ -138,9 +149,7 @@ class HypothesisGenerator:
         return h.reshape(n, 3, 3), ok
 
     def plausible(self, hs, wid, hgt):
-        """Which homographies show a court as a camera behind the near baseline sees it: the doubles corners in front of
-        the camera, a convex quadrilateral, the far baseline above and narrower than the near one, and big enough to
-        read (a court squashed onto the net tape or one line also scores well on line pixels, so it is ruled out)."""
+        """Require a convex, readable court in front of the camera at any orientation."""
         c = hs @ np.c_[self.metres[:4], np.ones(4)].T  # far left, far right, near left, near right
         if not len(c):
             return np.zeros(0, bool)
@@ -155,8 +164,7 @@ class HypothesisGenerator:
         convex = np.all([t > 0 for t in turns], 0)  # clockwise on screen (y down)
         area = 0.5 * np.abs(sum(cross2(quad[i], quad[(i + 1) % 4]) for i in range(4)))
         far_w, near_w = np.hypot(*(fr - fl).T), np.hypot(*(nr - nl).T)
-        return (front & convex & (fl[:, 1] < nl[:, 1]) & (fr[:, 1] < nr[:, 1]) & (far_w < near_w)
-                & (far_w > 0.1 * wid) & (area > 0.05 * wid * hgt))
+        return front & convex & (np.minimum(far_w, near_w) > 0.1 * wid) & (area > 0.05 * wid * hgt)
 
 
 class CourtScorer:

@@ -479,6 +479,8 @@ class LabelService(Service):
         the video is drawn first, weighted towards the least labelled. pending: (video, frame) shown but not saved
         yet, counted as labelled (the page fetches the next frame while you label). 404 when none is left."""
         task(name)
+        if mode == "sequential" and vid is None:
+            raise Invalid("Choose a video to label frame by frame.")
         choices = []
         with self.session() as s:
             for v in self.pool(s, vid, mode):
@@ -487,6 +489,12 @@ class LabelService(Service):
                 taken = s.labels.frames(name, v["id"])
                 if pending and pending[0] == v["id"]:
                     taken[pending[1]] = "done"
+                if mode == "sequential":
+                    total = round(v["fps"] * v["duration_s"])
+                    first = next((n for n in range(total) if n not in taken), None)
+                    if first is None:
+                        raise NotFound("All frames reviewed.")
+                    return {**self.frame(name, vid, first), "total_frames": total}
                 wins = windows(s.strokes.of_video(v["id"]), v["fps"]) if mode == "strokes" else None
                 c = candidates(round(v["fps"] * v["duration_s"]), v["fps"], taken, wins)
                 if len(c):

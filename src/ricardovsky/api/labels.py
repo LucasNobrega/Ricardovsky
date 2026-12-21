@@ -38,7 +38,7 @@ def frame_image(vid: int, n: int):
 
 
 @router.get("/api/labelling/{task}/next")
-def next_frame(task: str, video: int | None = None, mode: Literal["random", "strokes", "active"] = "random",
+def next_frame(task: str, video: int | None = None, mode: Literal["random", "strokes", "active", "sequential"] = "random",
                pending_video: int | None = None, pending_frame: int | None = None):
     pending = (pending_video, pending_frame) if pending_video is not None and pending_frame is not None else None
     return labels().next(task, video, mode, pending)
