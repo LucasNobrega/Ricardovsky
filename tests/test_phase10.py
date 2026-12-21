@@ -7,7 +7,13 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 
-from ricardovsky.engines.strokes import decoding, kinematics, learned, supervision, train
+from ricardovsky.engines.strokes import (
+    decoding,
+    kinematics,
+    learned,
+    supervision,
+    train,
+)
 from ricardovsky.engines.strokes.fusion import FusionParams, FusionStrokeSpotter
 from ricardovsky.worker import experiments, stroke_options
 from tests.test_strokes import ball_turning, forehand_swing, pose

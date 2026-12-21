@@ -3,18 +3,19 @@ import io
 import json
 import platform
 import subprocess
+import time
 from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
 
 from ricardovsky.domain.movement import court_track, near_only
 from ricardovsky.engines.strokes import kinematics, learned
-from ricardovsky.worker import stroke_options
 from ricardovsky.engines.strokes import train as training
 from ricardovsky.engines.strokes.evaluate import StrokeEvaluator
 from ricardovsky.storage.data_dir import DataDir
 from ricardovsky.storage.experiments import Experiments, digest, fingerprint
 from ricardovsky.worker import splits as plans
+from ricardovsky.worker import stroke_options
 
 SPOTTERS = ("learned", "hybrid", "fusion")
 
@@ -85,7 +86,7 @@ def dataset(ctx, args, rules, record):
     record["split_hash"] = plan["hash"] if plan else None
     record["protocol"]["coverage"] = "reviewed" if plan else "legacy"
     reserved = stroke_options.reserve(plan, args)
-    videos, cameras = library(ctx, plan, args.view)
+    videos, cameras = library(ctx, plan)
     held = holdouts(args, plan, cameras, holdout)
     splits = {"train": {}, holdout: {}}
     if reserved:
@@ -117,15 +118,15 @@ def assembled(record, cameras, splits, test):
     return {key: [ex for group in rows.values() for ex in group] for key, rows in splits.items()}, test
 
 
-def library(ctx, plan, view):
+def library(ctx, plan):
     with ctx.db.session(read_only=True) as s:
         videos = plans.select(s, plan, {"train", "validation"})
         cameras = s.videos.cameras()
-        views = s.videos.viewpoints() if view else {}
+        views = s.videos.viewpoints()
         for v in videos:
             v["camera"] = cameras.get(v["filename"])
-            if view:
-                v["viewpoint"] = views.get(v["filename"])
+            if isinstance(views, dict) and v["filename"] in views:
+                v["viewpoint"] = views[v["filename"]]
             v["shots"] = s.court.shots_of(v["filename"])
     return videos, cameras
 
@@ -152,7 +153,8 @@ def prediction(spotter, v, pose, objects, shots):
     pose.update(camera=v.get("camera"), viewpoint=v.get("viewpoint"))
     pred, far = near_only(spotter.detect(pose, v["hand"] or "right", objects), court_track(pose, shots), pose["fps"])
     scope = {k: v[k] for k in ("reviewed", "duration_s", "players") if k in v}
-    return {"name": v["filename"], "fps": v["fps"], "labels": v["labels"], "pred": pred, "far": far, **scope}
+    return {"name": v["filename"], "fps": v["fps"], "labels": v["labels"], "pred": pred, "far": far,
+            "view": v.get("viewpoint") or v.get("camera") or "unknown", **scope}
 
 
 def report(data, test, sources, spotters, net):
@@ -164,11 +166,21 @@ def report(data, test, sources, spotters, net):
         for key, spotter in spotters.items():
             if key != "fusion":
                 spotter.net = net
-            results[key].append(prediction(spotter, v, pose, objects, v["shots"]))
+            start = time.perf_counter()
+            row = prediction(spotter, v, pose, objects, v["shots"])
+            results[key].append({**row, "inference_s": time.perf_counter() - start})
     scores = {key: StrokeEvaluator(rows) for key, rows in results.items()}
     return ("\n".join(f"# {key} on the held-out videos\n\n{score.report()}" for key, score in scores.items()),
-            {key: {**score.diagnostics(), "videos": {v["name"]: StrokeEvaluator([v]).diagnostics()
-                                                        for v in results[key]}} for key, score in scores.items()})
+            {key: breakdown(score, results[key]) for key, score in scores.items()})
+
+
+def breakdown(score, rows):
+    groups = {}
+    for row in rows:
+        groups.setdefault(row.get("view", "unknown"), []).append(row)
+    return {**score.diagnostics(),
+            "views": {key: StrokeEvaluator(group).diagnostics() for key, group in groups.items()},
+            "videos": {v["name"]: StrokeEvaluator([v]).diagnostics() for v in rows}}
 
 
 def metadata(args, spotters):

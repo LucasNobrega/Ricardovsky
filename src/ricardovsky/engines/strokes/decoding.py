@@ -1,10 +1,12 @@
 """Opt-in temporal decoding and late fusion. Times in seconds unless explicitly frame indices."""
+from itertools import pairwise
+
 import numpy as np
 
 
 def segments(n, cuts):
     edges = [0, *sorted({int(f) for f in cuts if 0 < f < n}), n]
-    return zip(edges, edges[1:])
+    return pairwise(edges)
 
 
 def peaks(p, gap):
@@ -12,7 +14,7 @@ def peaks(p, gap):
     from scipy.signal import find_peaks
 
     ids = find_peaks(np.r_[0., p, 0.], distance=gap, prominence=.2)[0] - 1
-    for i, j in zip(ids, ids[1:]):
+    for i, j in pairwise(ids):
         valley = i + int(np.argmin(p[i:j]))
         if p[valley] < .65 * min(p[i], p[j]):
             yield valley
@@ -28,7 +30,7 @@ def decode(prob, cuts, threshold, minimum, gap):
                 continue
             a, b = int(block[0]), int(block[-1]) + 1
             edges = [a, *(a + i for i in peaks(p[a:b], gap)), b]
-            for i, j in zip(edges, edges[1:]):
+            for i, j in pairwise(edges):
                 if j - i >= minimum and p[i:j].max() >= 1 - threshold:
                     yield i, j
 

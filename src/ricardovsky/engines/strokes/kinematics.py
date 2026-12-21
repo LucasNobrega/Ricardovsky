@@ -1,4 +1,6 @@
 """Optional 2D features. All coordinates are in the mirrored racket-hand convention."""
+from itertools import pairwise
+
 import numpy as np
 
 from ricardovsky.engines.strokes.decoding import segments
@@ -14,7 +16,7 @@ def fill(points):
     """Interpolate at most three missing ticks at 25 Hz, bounded on both sides."""
     for joint in points.transpose(1, 0, 2):
         seen = np.flatnonzero(np.isfinite(joint).all(1))
-        for a, b in zip(seen[:-1], seen[1:]):
+        for a, b in pairwise(seen):
             if 1 < b - a <= 4:
                 joint[a:b + 1] = np.linspace(joint[a], joint[b], b - a + 1)
 

@@ -47,7 +47,7 @@ def features(pose, hand, robust=False):
         cuts = np.searchsorted(resample(n, pose["fps"]), pose.get("id_switches", []))
         x, quality = kinematics.normalize(p, cuts)
         encoded = encode(x)
-        encoded[cuts[cuts < len(x)].astype(int), :] = reset_motion(encoded[cuts[cuts < len(x)].astype(int)])
+        encoded.reshape(len(x), 17, 5)[cuts[cuts < len(x)], :, 3:] = 0
         return np.column_stack([encoded, quality]).astype(np.float32)
     hips, shoulders = p[:, [L_HIP, R_HIP]].mean(axis=1), p[:, [L_SH, R_SH]].mean(axis=1)
     torso = np.linalg.norm(shoulders - hips, axis=1)
@@ -57,16 +57,11 @@ def features(pose, hand, robust=False):
     return encode(x)
 
 
-def reset_motion(x):
-    x.reshape(len(x), 17, 5)[:, :, 3:] = 0
-    return x
-
-
 def encode(x):
     seen = np.isfinite(x[..., 0])
     x = np.where(seen[..., None], x, 0.0)
     d = np.diff(x, axis=0, prepend=x[:1]) * (seen & np.roll(seen, 1, axis=0))[..., None]
-    return np.concatenate([x, seen[..., None], d], axis=2).reshape(len(x), -1).astype(np.float32)
+    return np.concatenate([x, seen[..., None], d], axis=2).reshape(len(x), N_FEATURES).astype(np.float32)
 
 
 def cues(spotter, pose, hand, objects=None):
@@ -89,6 +84,10 @@ def cues(spotter, pose, hand, objects=None):
 def inputs(spotter, pose, hand, objects, options):
     cuts = sorted(set(pose.get("id_switches", [])) | set((objects or {}).get("cuts", [])))
     x = features({**pose, "id_switches": cuts}, hand, options.get("robust"))
+    if not len(x):
+        return np.empty((0, kinematics.channels(options)), dtype=np.float32)
+    if options.get("fusion_params"):
+        spotter = FusionStrokeSpotter(FusionParams(**options["fusion_params"]))
     parts = [x]
     if options.get("view"):
         parts.append(kinematics.view(x, pose.get("viewpoint") or pose.get("camera")))
@@ -242,8 +241,7 @@ class LearnedStrokeSpotter(FusionStrokeSpotter):
 
 @register("strokes.spotter", "hybrid")
 class HybridStrokeSpotter(LearnedStrokeSpotter):
-    """Fusion's strokes (start, contact, end), each typed by the net (TLD-0033): fusion finds strokes better, the net
-    names them better. Without weights, fusion's types; type_from says which."""
+    """Classify rule proposals, optionally merging learned proposals. Fall back to rules without weights."""
 
     def detect(self, pose, hand="right", objects=None):
         strokes = FusionStrokeSpotter.detect(self, pose, hand, objects)
@@ -258,6 +256,8 @@ class HybridStrokeSpotter(LearnedStrokeSpotter):
             return decoding.reconcile(strokes, proposed, prob, body, FPS, CLASSES,
                                       self.params.min_gap_s, [c / body.fps for c in body.cuts])
         prob = self.prob(net, pose, hand, objects) if strokes else None
+        if strokes and not len(prob):
+            return [{**s, "type_from": "rules"} for s in strokes]
         for s in strokes:
             a = min(round(s["start_s"] * FPS), len(prob) - 1)
             e = max(min(round(s["end_s"] * FPS) + 1, len(prob)), a + 1)

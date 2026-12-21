@@ -1,7 +1,7 @@
 """Experiment controls and provenance for Phase 10."""
 import json
 import math
-from dataclasses import replace
+from dataclasses import asdict, replace
 
 from ricardovsky.domain.splits import components
 from ricardovsky.engines.strokes import learned, supervision
@@ -18,7 +18,10 @@ def configure(args, spotters):
         if key != "hybrid":
             changes.pop("candidate_fusion", None)
         spotter.params = replace(spotter.params, **changes)
-    return {k: getattr(args, k) for k in FEATURES if getattr(args, k)}
+    options = {k: getattr(args, k) for k in FEATURES if getattr(args, k)}
+    if args.cues or args.racket:
+        options["fusion_params"] = asdict(spotters["fusion"].params)
+    return options
 
 
 def reserve(plan, args):
