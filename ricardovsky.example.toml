@@ -122,6 +122,7 @@ end_speed = 2.0                          # end: the racket wrist slows below thi
 end_max_s = 1.0
 start_fallback_s = 1.0
 end_fallback_s = 0.6
+valid_contacts = false                  # Phase 10: reject implausible turns before ranking
 search_s = 0.1                           # fusion: the ball's turn looked for this far either side of the wrist peak, seconds
 fit_frames = 6                           # fusion: ball points fitted each side of the turn
 turn = 0.5                               # fusion: the ball's velocity changes by this share of its speed (a hit)
@@ -132,3 +133,10 @@ wrist_reach = 2.5                        # fusion: or to the racket wrist when t
 ball_side = 0.3                          # fusion: forehand when the ball is this far to the racket side of the hips
 head_conf = 0.3                          # fusion: a racket point below this confidence is unseen
 filled_racket = false                    # fusion: the racket filled by [racket] tracker counts as seen (TLD-0028)
+
+[strokes.learned]
+decode_v2 = false                        # hysteresis, shot boundaries and local peak splitting
+
+[strokes.hybrid]
+candidate_fusion = false                 # admit independent learned proposals
+decode_v2 = false                        # decode those proposals with hysteresis

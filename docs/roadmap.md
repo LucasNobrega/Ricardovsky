@@ -253,6 +253,8 @@ Points from the ball's events: a serve starts a point; it ends when the ball bou
 - a score sheet the player can correct, which also fixes the point boundaries.
 
 ### 10 · Strokes v2: fusion 🔨
+[Phase 10 experiments](stroke-experiments.md) cover P0 detection and features, P1 supervision and calibration, and P2 graph, masked reconstruction and multi-scale models. Implemented as opt-in candidates. Next, run paired validation and record per-view results.
+
 [Fusion](tld/0016-strokes-v2-fusion.md) uses ball and pose cues to estimate contact. The [hybrid](tld/0033-hybrid-stroke-spotter.md) uses the temporal network for classification. Evaluate on player-disjoint phone recordings before changing defaults. Track which corrections are eligible for retraining (#19).
 
 ### 11 · Swing metrics 2D ✅ implemented

@@ -136,7 +136,10 @@ def predictions(spotter, plan=None, role="validation"):
 
     videos, missing = [], []
     with CTX.db.session(read_only=True) as s:  # read-only: labels never change here
-        labelled = [(v, s.court.shots_of(v["filename"])) for v in splits.select(s, plan, {role})]
+        cameras = s.videos.cameras()
+        views = s.videos.viewpoints()
+        labelled = [({**v, "camera": cameras.get(v["filename"]), "viewpoint": views.get(v["filename"])},
+                     s.court.shots_of(v["filename"])) for v in splits.select(s, plan, {role})]
     for v, shots in labelled:
         path = DATA.pose_path(v["filename"])
         if not path.is_file():
@@ -158,10 +161,30 @@ def train_strokes(args):
                    help="hold out every video with this camera (Details): a view the model never trained on")
     p.add_argument("--steps", type=int, default=3000)
     p.add_argument("--speed", type=float, default=8.0, help="crops played up to this many times slower or faster (1: off, #69)")
+    for flag, help_text in {
+        "robust": "interpolate short gaps and fall back to shoulder anchoring",
+        "bio": "projected joint angles, reach and motion",
+        "view": "body-relative motion and camera metadata",
+        "augment": "random joint dropout and camera roll",
+        "racket": "racket head position and motion relative to the wrist",
+        "graph": "spatial skeleton graph convolution",
+        "multiscale": "parallel temporal receptive fields",
+        "multitask": "separate detection, type and timed-contact heads (frozen split)",
+        "hard-negatives": "mine reviewed background online (frozen split)",
+        "prioritize": "write train-only review candidates (frozen split)",
+        "decode-v2": "hysteresis and peak splitting",
+        "valid-contacts": "rank physically valid ball contacts",
+        "candidate-fusion": "merge independent hybrid proposals",
+    }.items():
+        p.add_argument("--" + flag, action="store_true", help=help_text)
+    p.add_argument("--pretrain", type=int, default=0, metavar="STEPS", help="masked joint reconstruction steps")
+    p.add_argument("--calibrate", metavar="VIDEO", help="reserve this frozen train group for temperature scaling")
     p.add_argument("--cues", action="store_true", help="the rules' when as input too (TLD-0033 step 2): retrain after a [strokes] change")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("-o", "--out", type=Path, help="also export the run to a new .pt and .json outside managed folders")
     a = p.parse_args(args)
+    if a.pretrain < 0:
+        p.error("pretrain steps must be nonnegative")
     if a.steps < 1 or not math.isfinite(a.speed) or not 1 <= a.speed <= 256:
         p.error("steps must be positive and speed must be between 1 and 256")
     from ricardovsky.worker import experiments

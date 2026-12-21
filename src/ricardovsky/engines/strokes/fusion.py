@@ -15,6 +15,7 @@ HEAD = [0, 1, 3, 4]  # the racket's top, bottom (head base), left and right keyp
 
 @dataclass(frozen=True)
 class FusionParams(StrokeParams):
+    valid_contacts: bool = False  # rank only physically plausible contacts
     search_s: float = 0.1  # contact: the ball's turn is looked for this far either side of the wrist-speed peak
     fit_frames: int = 6  # contact: ball points fitted on each side of the turn (at least 3)
     turn: float = 0.5  # contact: the ball's velocity changes by this share of its speed or more (a hit, not a pass)
@@ -39,9 +40,13 @@ class FusionStrokeSpotter(RuleStrokeSpotter):
         b = super().body(pose, hand)
         n, p = len(b.pts), self.params
         b.ball, b.head, b.meets = np.full((n, 2), np.nan), np.full((n, 2), np.nan), {}
+        b.cuts = sorted(set(pose["id_switches"]) | set((objects or {}).get("cuts", [])))
+        b.conf = np.zeros(n)
+        b.uncertainty = {}
         for f, xy in enumerate((objects or {}).get("ball", [])[:n]):
             if xy is not None and xy[2] is not None:  # conf None: filled from a fit, not seen
                 b.ball[f] = xy[:2]
+                b.conf[f] = xy[2]
         for f, r in enumerate(((objects or {}).get("racket") or [])[:n]):
             kp = np.array(r["kp"], float)[HEAD] if r and (p.filled_racket or not r.get("tracked")) else None
             if kp is not None and (kp[:, 2] >= p.head_conf).sum() >= 2:
@@ -63,32 +68,63 @@ class FusionStrokeSpotter(RuleStrokeSpotter):
             return b.meets[c]
         p, seen = self.params, np.flatnonzero(np.isfinite(b.ball[:, 0]))
         s_max, k, best = max(1, round(p.search_s * b.fps)), max(3, p.fit_frames), None
-        for s in range(c - s_max, c + s_max + 1):
-            pre, post = seen[seen <= s][-k:], seen[seen > s][:k]
-            if len(pre) < 3 or len(post) < 3 or s - pre[0] > k + s_max or post[-1] - s > k + s_max:
-                continue
-            qa, qb = (np.polyfit(f - c, b.ball[f], 2) for f in (pre, post))  # (3, 2): one quadratic per coordinate
-            if max(self.rms(q, f - c, b.ball[f]) for q, f in ((qa, pre), (qb, post))) / b.torso[c] > p.fit_tol:
-                continue  # a side mixes two objects (the ball and a spot), or isn't one flight
-            grid = np.arange(pre[-1], post[0] + 1e-9, 0.05) - c
-            xa, xb = (np.stack([np.polyval(q[:, i], grid) for i in (0, 1)], -1) for q in (qa, qb))
-            inside = np.abs(grid) <= s_max  # the meeting point too stays within search_s of the wrist peak
-            if not inside.any():
-                continue
-            grid, xa, xb = grid[inside], xa[inside], xb[inside]
-            i = int(np.argmin(np.linalg.norm(xa - xb, axis=1)))
-            gap = float(np.linalg.norm(xa[i] - xb[i])) / b.torso[c]
-            if best is None or gap < best[0]:
-                va, vb = (np.array([np.polyval(np.polyder(q[:, j]), grid[i]) for j in (0, 1)]) for q in (qa, qb))
-                best = (gap, c + grid[i], (xa[i] + xb[i]) / 2, va, vb)
+        if p.valid_contacts:
+            group = np.searchsorted(b.cuts, c, side="right")
+            seen = seen[np.searchsorted(b.cuts, seen, side="right") == group]
+        times = []
+        for split in range(c - s_max, c + s_max + 1):
+            pre, post = seen[seen <= split][-k:], seen[seen > split][:k]
+            candidate = self.candidate(b, c, pre, post, k, s_max, split)
+            if candidate:
+                times.append(float(candidate[1]))
+                if best is None or candidate[0] < best[0]:
+                    best = candidate
         b.meets[c] = None
-        if best is not None:
-            _, t, xy, va, vb = best
-            fast = max(np.linalg.norm(va), np.linalg.norm(vb))  # px per frame
-            turned = fast * b.fps / b.torso[c] >= p.ball_speed and np.linalg.norm(va - vb) >= p.turn * fast
-            if turned and self.at_racket(b, round(float(t)), xy):
-                b.meets[c] = (round(float(t), 2), xy)
+        if best and self.plausible(b, c, *best[1:]):
+            b.meets[c] = (round(float(best[1]), 2), best[2])
+            if p.valid_contacts:
+                b.uncertainty[c] = round((max(times) - min(times)) / b.fps, 4)
         return b.meets[c]
+
+    def plausible(self, b, c, t, xy, va, vb):
+        p = self.params
+        fast = max(np.linalg.norm(va), np.linalg.norm(vb))
+        turned = fast * b.fps / b.torso[c] >= p.ball_speed and np.linalg.norm(va - vb) >= p.turn * fast
+        return turned and self.at_racket(b, round(float(t)), xy)
+
+    def flight(self, b, c, frames):
+        # Trim at most one outlier, leaving at least four samples for checking residuals.
+        q = np.polyfit(frames - c, b.ball[frames], 2)
+        if self.params.valid_contacts and len(frames) >= 5:
+            fit = np.column_stack([np.polyval(col, frames - c) for col in q.T])
+            residual = np.linalg.norm(fit - b.ball[frames], axis=1)
+            if residual.max() > self.params.fit_tol * b.torso[c]:
+                frames = np.delete(frames, residual.argmax())
+                q = np.polyfit(frames - c, b.ball[frames], 2)
+        return q, self.rms(q, frames - c, b.ball[frames])
+
+    def candidate(self, b, c, pre, post, k, s_max, s):
+        p = self.params
+        if len(pre) < 3 or len(post) < 3 or s - pre[0] > k + s_max or post[-1] - s > k + s_max:
+            return None
+        (qa, ra), (qb, rb) = (self.flight(b, c, frames) for frames in (pre, post))
+        if max(ra, rb) / b.torso[c] > p.fit_tol:
+            return None
+        grid = np.arange(pre[-1], post[0] + 1e-9, 0.05) - c
+        xa, xb = (np.stack([np.polyval(q[:, i], grid) for i in (0, 1)], -1) for q in (qa, qb))
+        inside = np.abs(grid) <= s_max  # the meeting point too stays within search_s of the wrist peak
+        if not inside.any():
+            return None
+        grid, xa, xb = grid[inside], xa[inside], xb[inside]
+        i = int(np.argmin(np.linalg.norm(xa - xb, axis=1)))
+        gap = float(np.linalg.norm(xa[i] - xb[i])) / b.torso[c]
+        va, vb = (np.stack([np.polyval(np.polyder(q[:, j]), grid[i]) for j in (0, 1)]) for q in (qa, qb))
+        t, xy = c + grid[i], (xa[i] + xb[i]) / 2
+        if p.valid_contacts:
+            if not self.plausible(b, c, t, xy, va, vb):
+                return None
+            gap += (ra + rb) / b.torso[c] + .05 * (1 - b.conf[np.r_[pre, post]].mean())
+        return gap, t, xy, va, vb
 
     @staticmethod
     def rms(q, t, xy):
@@ -99,6 +135,8 @@ class FusionStrokeSpotter(RuleStrokeSpotter):
     def at_racket(self, b, f, xy):
         """The point is within reach of the racket head seen within 2 frames of f, else of the racket wrist."""
         p, near = self.params, range(max(f - 2, 0), min(f + 3, len(b.head)))
+        if p.valid_contacts:
+            near = [g for g in near if not any(min(g, f) < cut <= max(g, f) for cut in b.cuts)]
         heads = [b.head[g] for g in near if np.isfinite(b.head[g, 0])]
         if heads:
             return min(np.linalg.norm(xy - h) for h in heads) / b.torso[f] <= p.reach

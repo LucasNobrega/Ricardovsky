@@ -1,4 +1,6 @@
 """One-to-one stroke scoring inside explicitly reviewed intervals (TLD-0037)."""
+from statistics import median
+
 from ricardovsky.domain.splits import ranges, reviewed_labels
 from ricardovsky.engines.strokes.base import TYPES
 
@@ -56,6 +58,8 @@ class StrokeEvaluator:
 
     def __init__(self, videos):
         self.count = len(videos)
+        self.inference = sum(v.get("inference_s", 0) for v in videos)
+        self.seconds = sum(b - a for v in videos for a, b in (v.get("reviewed") or []))
         self.unscoped = sum(v.get("reviewed") is None for v in videos)
         self.videos = [allocate(w) for video in videos for w in windows(video)]
         self.skipped = sum(len(v["spans"]) for v in self.videos)
@@ -72,7 +76,13 @@ class StrokeEvaluator:
         grid = {a: row.copy() for a, row in self.confusion.items()}
         for _, p, lab in self.live_pairs:
             grid[lab["type"]][p["type"]] += 1
-        return {**totals, "all_confusion": grid}
+        errors = [abs(p["contact_s"] - lab["contact_s"]) for _, p, lab in self.pairs]
+        spreads = [p["contact_spread_s"] for v in self.videos for p in v["pred"] + v["live"] if "contact_spread_s" in p]
+        rate = (self.predicted - totals["matches"]) * 60 / self.seconds if self.seconds and not self.unscoped else None
+        return {**totals, "all_confusion": grid, "inference_s": self.inference or None,
+                "ball_contacts_with_spread": len(spreads), "median_candidate_spread_s": median(spreads) if spreads else None,
+                "timed_matches": len(errors), "median_matched_error_ms": median(errors) * 1000 if errors else None,
+                "false_positives_per_reviewed_minute": rate}
 
     def overall(self):
         labels = sum(len(v["labels"]) for v in self.videos) + self.skipped
