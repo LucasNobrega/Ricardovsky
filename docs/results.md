@@ -2,6 +2,8 @@
 
 Every model result so far, newest first within each model. Each row gives the data the model was scored on, its numbers and what was decided. The design and the full tables are in the linked TLDs. The weights and their `.json` stay in `data/models/` ([MLOps](mlops.md#what-is-recorded)), and a new result adds a row here.
 
+See the [21 December ML review](ml-review-2026-12-21.md) for pooled stroke results, the local racket validation split and the next experiments.
+
 ## Racket keypoints (YOLO26s-pose, 5 points)
 
 Scored with PCK@0.1, the share of keypoints within 0.1 of the racket box's longer side, and with box recall, the share of labelled rackets found. Validation decides promotion, and test is reported once per promoted model.
@@ -36,15 +38,15 @@ On RacketVision's 43 test clips (199 frames where the near player holds the rack
 
 ### Cross-validation, 4 folds by video (2026-12-21)
 
-All 16 labelled videos (1,181 labels). Each video is scored by a net that never saw it. The net uses speed training and no cues.
+All 16 labelled videos (1,181 live intervals and 33 timed contacts). Each video is scored by a net that never saw it. The net uses speed training and no cues.
 
-| Spotter | Finds strokes (F1) | Type right | Contacts, 2 videos (F1) | Right time and type (F1) |
+| Spotter | Live detection F1 | Type right on live matches | Contact F1, 2 videos | Timed joint F1 |
 |---|---|---|---|---|
 | fusion (default) | 0.66 | 410 of 817 (50%) | **0.83** | 0.77 |
 | hybrid | 0.66 | 624 of 817 (76%) | **0.83** | **0.83** |
 | learned | **0.68** | **708 of 895 (79%)** | 0.77 | 0.77 |
 
-The weak spot is compilations filmed from the front, where a forehand looks like a backhand from behind. The 2024 forehand compilation gets 0 of 77 types right with hybrid, and the 2021 one gets 28 of 78.
+Two forehand compilations stand out. Camera angle is a possible explanation. The 2024 forehand compilation gets 0 of 77 types right with hybrid, and the 2021 one gets 28 of 78.
 
 ### Stroke net trained on all labels (2026-12-20, `make experiments`)
 
