@@ -40,3 +40,4 @@
 | [0036](0036-experiment-management.md) | Stroke experiments and model promotion | Implemented (synthetic tests) | — |
 | [0037](0037-evaluation-integrity.md) | Reviewed footage and independent recording groups | Implemented (real-data validation pending) | [#89](https://github.com/LucasNobrega/Ricardovsky/pull/89) |
 | [0038](0038-analytics.md) | Data science dashboard | Implemented | [#90](https://github.com/LucasNobrega/Ricardovsky/pull/90) |
+| [0039](0039-stroke-review-queue.md) | Stroke review queue | Draft | — |
