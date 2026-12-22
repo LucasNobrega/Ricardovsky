@@ -86,7 +86,7 @@ The wrist selector checks handle proximity in forearm lengths, with a torso-base
 
 ### Hands and grip contacts
 
-Run `make hands` once in the worker environment to install MediaPipe and cache verified model weights. The installer retains the worker's OpenCV wheel. Set `hands = false` under `[pose]` to skip the extra CPU pass. Run **Body pose**, **Ball and racket**, then **Strokes** to populate all three stages.
+Run `make hands` once in the worker environment to install MediaPipe and cache verified model weights. The installer retains the worker's OpenCV wheel. Set `hands = false` under `[pose]` to skip the extra pass over the video. `hand_net = "cuda"` runs MediaPipe's two networks on the graphics card, in batches ([hand_net.py](../../src/ricardovsky/engines/pose/hand_net.py)). `"mediapipe"` runs its own package on the CPU, which is also the fallback when CUDA fails. Run **Body pose**, **Ball and racket**, then **Strokes** to populate all three stages.
 
 The [hand detector](../../src/ricardovsky/engines/pose/grip.py) works on independent wrist crops of the selected near player. It associates each detected hand with a body wrist, rejecting distant, ambiguous and duplicate matches. It averages the four finger-base knuckles into a hand centre in source pixels. The optional pose arrays `hands.left` and `hands.right` contain a point or null for each frame. The skeleton draws each observed centre connected to the wrist. COCO-17 is unchanged.
 

@@ -5,6 +5,7 @@ import os
 import urllib.request
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from itertools import batched
 from math import dist
 from pathlib import Path
 from queue import SimpleQueue
@@ -170,6 +171,41 @@ class GripEstimator:
             for landmarks in result.hand_landmarks:
                 hands.append(np.array([[p.x, p.y] for p in landmarks]) * size + [x, y])
         return associate(hands, joints, frame.shape[1], frame.shape[0])
+
+
+class CudaGripEstimator(GripEstimator):
+    """The same two networks on CUDA, a batch of crops at a time (hand_net.py). MediaPipe when CUDA can't."""
+
+    def nets(self):
+        from ricardovsky.engines.pose.hand_net import HandNets
+
+        return HandNets(weights(self.models))
+
+    def detect(self, video, doc, tick):
+        try:
+            return self.batches(self.nets(), video, doc, tick)
+        except (AssertionError, RuntimeError) as error:  # torch without CUDA, no card, or its memory is full
+            logging.getLogger(__name__).warning("Hand landmarks on the CPU, CUDA failed: %s", error)
+            return super().detect(video, doc, tick)
+
+    def batches(self, nets, video, doc, tick):
+        hits = {s: [None] * doc["frames"] for s in WRIST}
+
+        def look(jobs):
+            found = iter(nets([frame[y:y+size, x:x+size] for _, frame, windows, _ in jobs for x, y, size in windows]))
+            for f, _, windows, joints in jobs:
+                hands = [hand * size + [x, y] for x, y, size in windows for hand in next(found)]
+                for side, xy in associate(hands, joints, doc["width"], doc["height"]).items():
+                    hits[side][f] = xy
+        with ThreadPoolExecutor(1) as pool:  # the next frames are decoded while the GPU works
+            waiting = None
+            for jobs in batched(self.jobs(video, doc, tick), 8):  # up to 16 crops, one batch
+                if waiting:
+                    waiting.result()
+                waiting = pool.submit(look, jobs)
+            if waiting:
+                waiting.result()
+        return hits
 
 
 def grips(racket, hands):
