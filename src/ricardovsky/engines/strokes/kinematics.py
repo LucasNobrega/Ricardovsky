@@ -84,6 +84,24 @@ def biomechanics(x):
     return out
 
 
+def facing(x, window=200, clear=.3):
+    """(frames,) bool: the player mostly faces the camera over 8 s, their right shoulder and hip on the picture's left.
+    A body turns with each stroke, so one frame says little; an unclear stretch (a side view) stays as filmed."""
+    f = x[:, :85].reshape(-1, 17, 5)
+    side = np.sign(sum((f[:, right, 0] - f[:, left, 0]) * f[:, right, 2] * f[:, left, 2] for left, right in ((5, 6), (11, 12))))
+    near = np.ones(min(window, len(x)))  # a longer window than the video would change the length
+    return np.convolve(side, near, "same") < -clear * np.maximum(np.convolve(side != 0, near, "same"), 1)
+
+
+def turn(x, where):
+    """x, groups of (x, y, seen, dx, dy), as filmed from the opposite side on the frames where: the same body and racket
+    hand with left and right of the picture swapped. Columns after the last whole group (robust's quality) stay."""
+    out, n = x.copy(), x.shape[1] // 5 * 5
+    out[np.ix_(where, range(0, n, 5))] *= -1
+    out[np.ix_(where, range(3, n, 5))] *= -1
+    return out
+
+
 def view(x, camera):
     """Shoulder-axis projection plus optional recording metadata."""
     f = x[:, :85].reshape(-1, 17, 5)

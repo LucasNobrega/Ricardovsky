@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ricardovsky.engines.strokes import kinematics
 from ricardovsky.engines.strokes.fusion import FusionStrokeSpotter
 from ricardovsky.engines.strokes.learned import (
     CLASSES,
@@ -18,6 +19,7 @@ from ricardovsky.engines.strokes.learned import (
     LearnedStrokeSpotter,
     cues,
     features,
+    inputs,
     targets,
 )
 from ricardovsky.engines.strokes.train import example, frame_scores, stretch, train
@@ -169,6 +171,24 @@ def test_hybrid():
     assert [(s["type"], s["type_from"]) for s in HybridStrokeSpotter().detect(pose)] == [("forehand", "rules")]
 
 
+def test_turn():
+    """--turn: a right-hander filmed from the front reads as the same swing filmed from behind; from behind nothing
+    changes, also in a video shorter than the 8 s window."""
+    rng = np.random.default_rng(3)
+    for plan in ([(1.0, "forehand")], [(3.0, "forehand"), (3.0, "backhand"), (3.0, "forehand")]):
+        pose, _ = sequence(plan, rng)
+        front = {**pose, "smooth": [[[1280 - a, b] for a, b in f] for f in pose["smooth"]]}  # the joints keep their names
+        behind, x = features(pose, "right"), features(front, "right")
+        assert kinematics.facing(x).all() and not kinematics.facing(behind).any() and not np.allclose(x, behind, atol=1e-4)
+        spotter = LearnedStrokeSpotter()
+        for p in (pose, front):
+            assert np.allclose(inputs(spotter, p, "right", None, {"turn": True}), behind, atol=1e-4)
+        assert np.array_equal(inputs(spotter, front, "right", None, {}), x)  # off: as filmed
+        more = {"turn": True, "racket": True, "robust": True}  # robust's two quality columns are not a joint
+        both = [inputs(spotter, p, "right", None, more) for p in (pose, front)]
+        assert both[0].shape == (len(x), N_FEATURES + 7) and np.allclose(*[b[:, :N_FEATURES + 2] for b in both], atol=1e-4)
+
+
 def test_cues():
     """The rules' when as input (TLD-0033 step 2): a peak at fusion's contact, no ball, the wrist speed; stretched
     k times slower, the speed k times smaller; a net trained with them reads them when it detects."""
@@ -248,6 +268,7 @@ if __name__ == "__main__":
     test_score_doubts_the_type_too()
     test_unseen_strokes_are_not_taught()
     test_stretch()
+    test_turn()
     test_hybrid()
     test_spotter()
     print("test_learned: ok")

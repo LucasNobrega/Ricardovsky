@@ -90,12 +90,15 @@ def inputs(spotter, pose, hand, objects, options):
         return np.empty((0, kinematics.channels(options)), dtype=np.float32)
     if options.get("fusion_params"):
         spotter = FusionStrokeSpotter(FusionParams(**options["fusion_params"]))
+    front = kinematics.facing(x) if options.get("turn") else np.zeros(len(x), bool)
+    if front.any():
+        x = kinematics.turn(x, front)
     parts = [x]
     if options.get("view"):
         parts.append(kinematics.view(x, pose.get("viewpoint") or pose.get("camera")))
     if options.get("racket"):
         body = spotter.body(pose, hand, objects)
-        parts.append(kinematics.trajectory(body, resample(len(body.v), body.fps)))
+        parts.append(kinematics.turn(kinematics.trajectory(body, resample(len(body.v), body.fps)), front))
     if options.get("cues"):
         parts.append(cues(spotter, pose, hand, objects))
     if options.get("bio"):

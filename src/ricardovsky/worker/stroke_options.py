@@ -8,7 +8,7 @@ from ricardovsky.engines.strokes import learned, supervision
 from ricardovsky.storage.data_dir import DataDir
 
 FEATURES = ("robust", "bio", "view", "augment", "racket", "graph", "multiscale", "multitask",
-            "hard_negatives", "prioritize", "pretrain", "cues")
+            "hard_negatives", "prioritize", "pretrain", "cues", "turn")
 
 
 def configure(args, spotters):

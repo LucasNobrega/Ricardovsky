@@ -138,6 +138,22 @@ AUC is the chance that a right detection scores above a wrong one (0.5 is a coin
 - **Unlabelled footage.** A detection more than 2 s before the first label or after the last is unknown and left out (65 of 2,146). Between them, a detection without a label counts as wrong. Some are real strokes nobody labelled, so every share is a lower bound.
 - **Tried, not kept.** A logistic fit, checked on folds it never saw, brings the squared error to 0.141 on this score and to 0.126 on all the parts together. It would also learn the missing labels as mistakes, and it is tied to one trained net. Worth another look once whole videos are reviewed.
 
+### Strokes filmed from the front, 2 sets of 5 folds by video (2026-12-23)
+
+27 labelled videos, 1,886 strokes, each video scored by a net that never saw it (3,000 steps, no other option). `--turn` is off by default.
+
+| Folds | Training | Found | Right type too | False | Time and type F1 |
+|---|---|---:|---:|---:|---:|
+| seed 0 | as before | 1,650 | 1,541 | 442 | 0.775 |
+| seed 0 | **`--turn`** | 1,653 | 1,558 | 435 | **0.784** |
+| seed 1 | as before | 1,658 | 1,552 | 525 | 0.763 |
+| seed 1 | **`--turn`** | 1,687 | 1,580 | 499 | **0.776** |
+
+- **Why.** On a slow-motion backhand compilation filmed across the net, nets that never saw it got the type right on 6 of 70 strokes. From the front, a right-hander's backhand moves across the picture like a left-hander's forehand from behind. With `--turn`: 25 and 22 of 70.
+- **The gain is small and not certain.** With the videos resampled, the F1 change is -0.012 to +0.031 on seed 0 and -0.004 to +0.029 on seed 1. Without that compilation it is about level on seed 0 and slightly better on seed 1.
+- **Tried, not kept.** Half the training crops turned at random, whatever the view: 8 more right, 23 more false, F1 0.771 on seed 0.
+- **Tried, not kept: splitting merged strokes.** On the 12 videos run on 23 December, 43 of the 76 missed strokes sit under one detection that covers two or more, 33 of them in three slow-motion videos. Splitting at a dip in the net's probability found about 20 more and added 60 to 75 false ones. Splitting only unusually long detections was level at best, and splitting at cuts slightly worse.
+
 ### The network decides what is a stroke, 4 folds by video (2026-12-22)
 
 All 27 labelled videos, 2,090 strokes. Each video is scored by a net that never saw it (3,000 steps, seed 0, no optional features). No two videos were found to share footage at the same speed. The decoding settings were chosen on three folds and scored on the fourth. Every fold chose the same ones.

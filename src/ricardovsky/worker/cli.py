@@ -184,6 +184,7 @@ def train_strokes(args):
         "bio": "projected joint angles, reach and motion",
         "view": "body-relative motion and camera metadata",
         "augment": "random joint dropout and camera roll",
+        "turn": "a player who faces the camera turned around, as if filmed from behind",
         "racket": "racket head position and motion relative to the wrist",
         "graph": "spatial skeleton graph convolution",
         "multiscale": "parallel temporal receptive fields",
