@@ -7,9 +7,17 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const cell = (tag, props) => Object.assign(document.createElement(tag), props);
 
 export class LibraryTable {
-  constructor(client) { this.api = client; }
+  constructor(client, onChoose) {
+    this.api = client;
+    this.onChoose = onChoose;
+    this.videos = [];
+    this.ids = new Set(); // the videos ticked for Run all (TLD-0043); kept when the table is drawn again
+  }
+
+  chosen() { return this.videos.filter((v) => this.ids.has(v.id)); }
 
   render(videos) {
+    this.videos = videos;
     say($("videos-msg"), videos.length ? "" : "No videos yet. Upload one, or drop a video into data/ and reload.");
     $("videos").hidden = !videos.length;
     $("videos").tBodies[0].replaceChildren(...videos.map((v) => this.row(v)));
@@ -20,7 +28,12 @@ export class LibraryTable {
   row(v) {
     const tr = document.createElement("tr");
     const cells = [[v.player], [dmy(v.played_on)], [v.tournament], [mmss(v.duration_s), "num"], [String(v.stroke_count), "num"]];
-    tr.append(cell("th", { scope: "row", textContent: v.filename }),
+    const name = cell("th", { scope: "row" }), label = cell("label", { className: "inline" });
+    const box = cell("input", { type: "checkbox", checked: this.ids.has(v.id), disabled: !v.exists });
+    box.onchange = () => { this.ids[box.checked ? "add" : "delete"](v.id); this.onChoose(); };
+    label.append(box, v.filename);
+    name.append(label);
+    tr.append(name,
       ...cells.map(([text, cls]) => cell("td", { textContent: text || "—", className: cls || "" })));
     const status = document.createElement("td"), action = document.createElement("td");
     if (v.exists) {

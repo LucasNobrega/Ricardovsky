@@ -135,6 +135,40 @@ def test_cancel_mid_run_keeps_previous_file():
         assert pose_file() == "previous" and no_part(), cancel_at
 
 
+def test_a_step_without_a_result_stops_its_readers():
+    """TLD-0043: with an older pose file in place, the steps queued behind a failed Body pose must not run on it."""
+    (POSES / "a.mp4.json").write_text("previous")
+
+    def after(step, fn):
+        jids = [queue("a.mp4", s) for s in ("court", "pose", "objects", "strokes")]
+        other = queue("b.mp4", "strokes")
+        for s, jid in zip(("court", "pose", "objects"), jids):
+            run_with(fn if s == step else lambda f, p: "ok", jid, name=s)
+            if s == step:
+                break
+        rest = [(job(j)["status"], job(j)["message"]) for j in jids if job(j)["status"] not in ("done", "failed")]
+        assert job(other)["status"] == "queued"
+        with db.connect() as con:
+            con.execute("UPDATE jobs SET status = 'cancelled' WHERE status = 'queued'")
+        return rest
+
+    def broken(filename, progress):
+        raise RuntimeError("no")
+
+    def cancelled(filename, progress):
+        api_cancel(job_of(filename))
+        progress(0.5)
+
+    assert after("court", broken) == [("queued", None)] * 3  # optional: Body pose works without it
+    assert after("pose", broken) == [("cancelled", "Body pose failed")] * 2
+    assert after("pose", cancelled) == [("cancelled", None)] + [("cancelled", "Body pose was cancelled")] * 2
+    assert after("objects", broken) == [("cancelled", "Ball and racket failed")]
+    queue("a.mp4"), (late := queue("a.mp4", "objects"))
+    worker.claim()
+    worker.recover()  # the worker died during Body pose
+    assert (job(late)["status"], job(late)["message"]) == ("cancelled", "Body pose failed")
+
+
 def test_failure_keeps_previous_file():
     (POSES / "a.mp4.json").write_text("previous")
     j = run_with(lambda f, p: fake_pose(f, p, fail_at=5), queue("a.mp4"))

@@ -54,6 +54,8 @@ make train-racket ARGS="--weights racket-best.pt"  # score Kaggle's weights agai
 
 The worker runs the jobs queued from the Pipeline panel (body pose, court, ball, strokes). It runs in the host `.venv` (the app container has no torch and Docker here has no GPU) and shares `data/ricardovsky.db` with the app. `make deploy` starts the app, which migrates the DB, then installs and restarts the worker as the systemd user service `ricardovsky-worker`: it restarts after a crash, and `make down` stops it. A deploy restarts it, so a job running at that moment fails and needs a Retry. Where it runs is `[worker] host` in `ricardovsky.toml`; only `"local"` (this PC) for now ([TLD-0013](tld/0013-managed-worker.md)). A user service starts at login; to start it at boot like the app, run once `sudo loginctl enable-linger $USER`. Only one worker runs per `data/`, so stop the service (`systemctl --user stop ricardovsky-worker`) before `make worker` ([TLD-0007](tld/0007-video-pipeline-runs.md)).
 
+**Run all steps** on the Pipeline panel queues Body pose, Ball and racket and Strokes for the open video. On Home, tick several videos to queue them one after the other. Tick **Find the court first** to run Court before them: a court already found is used without it, and the step is slow where there is none to find. The time shown is rough, from the last runs. If a step fails or is cancelled, the queued steps that need its result are cancelled and say why; the other videos go on. **Cancel all queued** empties the queue and leaves the running step alone. Design: [TLD-0043](tld/0043-run-all-steps.md).
+
 The **Pipeline** panel shows how long each completed step ran, excluding queue time. A speed of **2.00× real time** means the step processed a 10-second clip in 5 seconds. Speed uses the full clip duration even when a step samples frames.
 
 The JSON format and the near-player rule are described in [docs/architecture.md](architecture.md#pipeline). In the rendered video, blue is the player's left side, orange the right side, and the green dots are the raw detections before smoothing.
@@ -176,7 +178,16 @@ Label strokes in the panel beside the video: pause, step with `,` / `.`, press `
 
 Body pose follows the largest detected person by box area at each sampled frame. With a calibrated court it selects separately on each half. A closer bystander can take over the automatic track.
 
-Pause on a clear frame, choose **Pick near player** or **Pick far player**, then click the player. Add another pick after a camera cut if needed. Run **Body pose** again to apply the picks. Use **Clear picks** and rerun to return to automatic selection. The far player requires Court.
+To follow one person instead ([TLD-0041](tld/0041-select-the-player.md)):
+
+1. Stop on a clear frame and choose **Select player** on the picture. Everybody detected in the frame gets a box and a letter. Step to another frame if the player has none.
+2. Click the player, or choose the letter under the picture. `Esc` cancels. **Select far player** does the same for the person across the net, and requires Court.
+3. Run **Body pose** again, then **Ball and racket**, then **Strokes**. The selection wins over size: when the player is lost, the track has a gap and nobody else takes over.
+4. A camera cut or somebody in front can end the tracking. The line under the picture says for how long the player is lost, and **Go to next gap** goes there. Select the player again and rerun.
+
+The same line lists the selections: go to one, or remove it with **×**. To change to another person, tick **Another player** while selecting. **Back to automatic** clears them all; run the steps again to apply it.
+
+Boxes need a pose file that lists everybody, which the default `baseline` pipeline writes. On an older file, or before the first Body pose, a click on the picture still works.
 
 The default in `[pose]` is `stitcher = "largest"`. Existing configurations that explicitly set `stitcher = "height"` keep the earlier track-based strategy.
 

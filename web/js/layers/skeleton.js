@@ -20,8 +20,9 @@ export class SkeletonLayer extends Layer {
     super("pose");
     this.api = client;
     this.video = video; // the selected video, for the names in Details
-    this.pose = null; // the current video's pose file, or null
+    this.pose = null; // the current video's pose file; null: none, undefined: loading
     this.id = null;
+    this.onLoad = null; // called when the pose file, or its absence, is known
     const sel = $("players-on");
     sel.value = localStorage.getItem("players") ?? "both";
     sel.onchange = () => { localStorage.setItem("players", sel.value); this.note(); this.changed(); };
@@ -36,7 +37,7 @@ export class SkeletonLayer extends Layer {
 
   async load(v) {
     this.id = v.id;
-    this.pose = null; // never draw the previous video's skeleton
+    this.pose = undefined; // loading: never draw the previous video's skeleton
     this.changed();
     say($("pose-msg"), "");
     if (!v.exists) return;
@@ -56,6 +57,7 @@ export class SkeletonLayer extends Layer {
     }
     [this.pose, this.msg, this.warn] = [p, msg, warn];
     this.note();
+    this.onLoad?.();
     this.changed();
   }
 
@@ -99,7 +101,8 @@ export class SkeletonLayer extends Layer {
           g.lineWidth = devicePixelRatio;
           this.dot(g, hand, this.lw * 1.6);
         }
-        const who = personName(p.people, f, this.video());
+        const chosen = pose.params?.picks?.[p === pose ? "near" : "far"]?.length; // tracked from a selection (TLD-0041)
+        const who = [personName(p.people, f, this.video()), chosen && "Selected"].filter(Boolean).join(" · ");
         if (who && pts.some(Boolean)) this.tag(g, pts, who);
       }
       if ($("raw-on").checked) this.raw(g, p.raw[measured] || []);

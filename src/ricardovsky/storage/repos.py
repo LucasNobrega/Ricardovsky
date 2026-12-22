@@ -6,6 +6,8 @@ import sqlite3
 from ricardovsky.domain.errors import Conflict, NotFound
 
 NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
+# step -> its name on the page, and the steps that read its result (TLD-0043)
+READ_BY = {"pose": ("Body pose", ("objects", "strokes")), "objects": ("Ball and racket", ("strokes",))}
 
 
 class Repo:
@@ -24,13 +26,14 @@ class VideoRepo(Repo):
 
     SQL = """SELECT v.id, v.filename, p.name AS player, p.hand, v.played_on, v.tournament, v.camera, v.player_person, v.viewpoint, v.recording, v.slowdown,
         v.fps, v.duration_s, v.width, v.height, v.picks,
+        EXISTS (SELECT 1 FROM court_shots c WHERE c.video_id = v.id) AS has_court,
         b.id AS best_set_id, (SELECT count(*) FROM strokes s WHERE s.set_id = b.id) AS stroke_count  -- the best set's (TLD-0012)
         FROM videos v LEFT JOIN players p ON p.id = v.player_id
         LEFT JOIN stroke_sets b ON b.video_id = v.id AND b.is_best"""
 
     @staticmethod
     def row(r):
-        return {**dict(r), "picks": json.loads(r["picks"]) if r["picks"] else {"near": [], "far": []}}
+        return {**dict(r), "has_court": bool(r["has_court"]), "picks": json.loads(r["picks"]) if r["picks"] else {"near": [], "far": []}}
 
     def get(self, vid):
         return self.row(self.one(f"video {vid}", self.SQL + " WHERE v.id = ?", vid))
@@ -357,12 +360,43 @@ class JobRepo(Repo):
         rows = self.con.execute(self.SQL + " WHERE id IN (SELECT max(id) FROM jobs WHERE video_id = ? GROUP BY step)", (vid,))
         return {r["step"]: dict(r) for r in rows}
 
+    def active(self):
+        """Every job queued or running, in the order the worker takes them, with its video's name and length."""
+        return [dict(r) for r in self.con.execute("""SELECT j.id, j.video_id, j.step, j.status, j.progress, v.filename, v.duration_s
+            FROM jobs j JOIN videos v ON v.id = j.video_id WHERE j.status IN ('queued', 'running', 'cancelling') ORDER BY j.id""")]
+
+    def pace(self):
+        """{step: seconds of work per second of video}, over the last 10 finished runs of each step."""
+        return dict(self.con.execute("""SELECT step, sum(wall) / sum(duration_s) FROM (
+                SELECT j.step, v.duration_s, (julianday(j.finished_at) - julianday(j.started_at)) * 86400 AS wall,
+                    row_number() OVER (PARTITION BY j.step ORDER BY j.id DESC) AS n
+                FROM jobs j JOIN videos v ON v.id = j.video_id WHERE j.status = 'done' AND j.started_at IS NOT NULL)
+            WHERE n <= 10 GROUP BY step""").fetchall())
+
+    def cancel_queued(self):
+        """Every queued job, cancelled; how many."""
+        return self.con.execute(f"UPDATE jobs SET status = 'cancelled', finished_at = {NOW} WHERE status = 'queued'").rowcount
+
+    def stop_readers(self, jid):
+        """A job that ended without a result: the steps queued after it that read that result are cancelled, or they
+        would run on the file of an earlier run (TLD-0043)."""
+        job = self.get(jid)
+        if job["status"] in ("failed", "cancelled") and job["step"] in READ_BY:
+            name, readers = READ_BY[job["step"]]
+            why = f"{name} {'failed' if job['status'] == 'failed' else 'was cancelled'}"
+            self.con.execute(f"UPDATE jobs SET status = 'cancelled', message = ?, finished_at = {NOW} WHERE video_id = ?"
+                             f" AND id > ? AND status = 'queued' AND step IN ({', '.join('?' * len(readers))})",
+                             (why, job["video_id"], jid, *readers))
+
     def cancel(self, jid):
         """queued -> cancelled at once; running -> cancelling (the worker stops it). False if it had already ended."""
-        return bool(self.con.execute(
+        done = bool(self.con.execute(
             "UPDATE jobs SET status = iif(status = 'queued', 'cancelled', 'cancelling'),"
             f" finished_at = iif(status = 'queued', {NOW}, NULL)"
             " WHERE id = ? AND status IN ('queued', 'running', 'cancelling')", (jid,)).rowcount)
+        if done:
+            self.stop_readers(jid)
+        return done
 
     def running(self):
         """How many jobs a worker is running now."""
@@ -370,8 +404,11 @@ class JobRepo(Repo):
 
     def recover(self):
         """Jobs a dead worker left behind."""
+        left = self.con.execute("SELECT id FROM jobs WHERE status IN ('running', 'cancelling')").fetchall()
         self.con.execute(f"UPDATE jobs SET status = 'failed', message = 'worker restarted', finished_at = {NOW} WHERE status = 'running'")
         self.con.execute(f"UPDATE jobs SET status = 'cancelled', finished_at = {NOW} WHERE status = 'cancelling'")
+        for (jid,) in left:
+            self.stop_readers(jid)
 
     def claim(self):
         """The oldest queued job, now running ({id, step, filename}); None when the queue is empty. One statement, so atomic."""
@@ -389,9 +426,11 @@ class JobRepo(Repo):
         # cancelling too: a cancel that lands after the last progress write is too late, the result is in place
         self.con.execute(f"UPDATE jobs SET status = ?, message = ?, progress = iif(? = 'done', 1, progress), finished_at = {NOW}"
                          " WHERE id = ? AND status IN ('running', 'cancelling')", (status, message, status, jid))
+        self.stop_readers(jid)
 
     def cancelled(self, jid):
         self.con.execute(f"UPDATE jobs SET status = 'cancelled', finished_at = {NOW} WHERE id = ? AND status = 'cancelling'", (jid,))
+        self.stop_readers(jid)
 
 
 class LabelRepo(Repo):
