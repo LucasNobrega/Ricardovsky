@@ -473,6 +473,9 @@ def test_labels():
         obj = {"box": [10, 10, 30, 40], "points": [[20, 12, 2], [20, 25, 2], [20, 38, 1], None, None]}
         r = c.put(f"/api/labelling/racket/{vid}/5", json={"status": "done", "objects": [obj], "source": "guess"})
         assert r.status_code == 200 and r.json()["objects"] == [obj] and r.json()["source"] == "guess", r.text
+        cut = {**obj, "points": [[20, -8, 0]] + obj["points"][1:]}  # the tip is above the picture: v 0
+        r = c.put(f"/api/labelling/racket/{vid}/5", json={"status": "done", "objects": [cut, obj]})
+        assert r.status_code == 200 and r.json()["objects"] == [cut, obj], r.text
         r = c.put(f"/api/labelling/racket/{vid}/5", json={"status": "done", "objects": [obj, obj]})
         assert len(r.json()["objects"]) == 2 and r.json()["source"] == "manual"
         assert c.get(f"/api/labelling/racket/{vid}/5").json()["label"]["objects"] == [obj, obj]
@@ -486,6 +489,8 @@ def test_labels():
                 (f"/api/labelling/racket/{vid}/6", {"status": "done", "objects": [{**obj, "box": [30, 10, 10, 40]}]}, 422),
                 (f"/api/labelling/racket/{vid}/6", {"status": "done", "objects": [{**obj, "points": obj["points"][:4]}]}, 422),
                 (f"/api/labelling/racket/{vid}/6", {"status": "done", "objects": [{**obj, "points": [[20, 12, 3]] + obj["points"][1:]}]}, 422),
+                *((f"/api/labelling/racket/{vid}/6", {"status": "done", "objects": [{**obj, "points": [p] + obj["points"][1:]}]}, 422)
+                  for p in ([20, -8, 2], [20, 12, 0], [20, -49, 0])),  # outside but seen, inside but outside, too far
                 (f"/api/labelling/ball/{vid}/6", {"status": "done"}, 422),  # unknown task
                 (f"/api/labelling/racket/{vid}/20", {"status": "done"}, 422),  # past the end
                 (f"/api/labelling/racket/{vid}/6", {"status": "maybe"}, 422),

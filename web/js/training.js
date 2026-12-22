@@ -2,10 +2,11 @@
 // and its named points, drawn and edited on a canvas; saved whole per frame. The next frame is fetched while you label.
 // Coordinates are source pixels. GET /api/labelling/tasks, {task}/next, {task}/{video}/{frame}, PUT the same, stats.
 import { $, api, say, token } from "./common.js";
-import { editPoint, fitBox, updateRacket } from "./racket-geometry.js";
+import { editPoint, fitBox, mark, moveRacket, updateRacket } from "./racket-geometry.js";
 import { RacketPreview } from "./racket-preview.js";
 
 const HIT = 8; // CSS pixels: how close the pointer grabs a point or a corner
+const MARGIN = 0.25; // the room shown on each side of the frame, as a share of its width
 const tasks = await api.get("/api/labelling/tasks");
 
 class FrameEditor {
@@ -22,7 +23,8 @@ class FrameEditor {
     this.back = []; // the frames shown before, for Z on an untouched frame
     this.pre = null; // the next frame, fetched while this one is labelled
     this.asked = false; // N on an untouched guess asks once per visit
-    this.view = { z: 1, ox: 0, oy: 0 }; // zoom, and the source pixel at the canvas's top left
+    this.outside = false; // room around the frame, for a racket it cuts
+    this.view = this.home(); // zoom, and the source pixel at the canvas's top left
     this.drag = null;
     this.drafts = new Map();
     this.preview = new RacketPreview(api, () => this.draw());
@@ -32,6 +34,27 @@ class FrameEditor {
   }
 
   get points() { return tasks[this.task].points; }
+
+  get margin() { return this.cur && this.outside ? Math.round(this.cur.width * MARGIN) : 0; }
+
+  get frame() { return { width: this.cur.width, height: this.cur.height, margin: this.margin }; }
+
+  home() { return { z: 1, ox: -this.margin, oy: -this.margin }; }
+
+  showOutside(on) {
+    if (!on && this.objects.some(o => o.points.some(p => p?.[2] === 0))) {
+      say($("msg"), "This frame has points outside the picture. Move or remove them first.");
+      on = true;
+    }
+    $("outside").checked = on;
+    if (on === this.outside) return;
+    this.outside = on;
+    this.view = this.home();
+    this.fit();
+  }
+
+  // Points outside the picture always need the room to be seen.
+  reveal() { if (this.objects.some(o => o.points.some(p => p?.[2] === 0))) this.showOutside(true); }
 
   controls() {
     $("task").replaceChildren(...Object.entries(tasks).map(([k, t]) => new Option(t.label, k)));
@@ -80,6 +103,11 @@ class FrameEditor {
     $("undo").onclick = () => this.undoOne();
     $("reset-zoom").onclick = () => this.resetZoom();
     $("skip").onclick = () => this.save("skipped");
+    $("outside").checked = false; // a reload may restore the box, not the view
+    $("outside").onchange = (e) => {
+      e.target.blur();
+      this.showOutside(e.target.checked);
+    };
     document.addEventListener("keydown", (e) => this.key(e));
   }
 
@@ -94,7 +122,7 @@ class FrameEditor {
     }
     const keys = {
       n: () => this.save("done"), " ": () => this.save("done"), 0: () => this.saveEmpty(), r: () => this.resetZoom(),
-      s: () => this.save("skipped"), z: () => this.undoOne(),
+      s: () => this.save("skipped"), o: () => this.showOutside(!this.outside), z: () => this.undoOne(),
       Delete: () => this.sel >= 0 && this.edit(() => { this.objects.splice(this.sel, 1); this.sel = -1; this.placing = null; }),
       Backspace: () => keys.Delete(), Escape: () => { this.placing = null; this.hint(); this.draw(); },
     };
@@ -229,8 +257,9 @@ class FrameEditor {
     this.asked = false;
     $("point-tools").replaceChildren();
     $("place-hint").textContent = "";
-    if (this.task !== "racket" || this.cur?.video_id !== f?.video_id) this.view = { z: 1, ox: 0, oy: 0 };
+    if (this.task !== "racket" || this.cur?.video_id !== f?.video_id) this.view = null;
     this.cur = f;
+    this.view ??= this.home();
     this.img = img;
     this.pre = null;
     if (!f) {
@@ -249,6 +278,7 @@ class FrameEditor {
     say($("frame-info"), `${f.filename} · frame ${f.frame}${f.total_frames ? " / " + (f.total_frames - 1) : ""} · ${(f.frame / f.fps).toFixed(2)} s` +
       (f.reason ? " · " + f.reason : "") +
       (draft ? " · draft" : copy ? " · copied from previous frame" : l ? ` · already ${l.status === "skipped" ? "skipped" : "labelled"}` : f.guess.length ? " · the model's guess, dashed" : ""));
+    this.reveal();
     this.fit();
     this.hint();
     this.pre = this.fetchFrame(this.query(f)); // the next one, while this one is labelled
@@ -295,6 +325,7 @@ class FrameEditor {
       Object.assign(this, this.undo.pop());
       this.asked = false;
       say($("msg"), "Edit undone.");
+      this.reveal();
       this.hint();
       return this.draw();
     }
@@ -352,7 +383,8 @@ class FrameEditor {
       };
       row.append(`${k + 1}. ${label}`);
       if (point) {
-        button(point[2] === 2 ? "Hide" : "Show", () => this.changePoint(this.sel, k, true));
+        if (point[2]) button(point[2] === 2 ? "Hide" : "Show", () => this.changePoint(this.sel, k, true));
+        else row.append(Object.assign(document.createElement("span"), { textContent: "outside" }));
         button("Remove", () => this.changePoint(this.sel, k));
       } else {
         button("Place", () => { this.placing = k; this.hint(); });
@@ -364,8 +396,9 @@ class FrameEditor {
   // --- view: canvas pixels <-> source pixels ---
   fit() {
     const box = $("canvas-box"), f = this.cur, k = devicePixelRatio;
-    const w = box.clientWidth, h = f ? Math.min((w * f.height) / f.width, innerHeight - 160) : w * 9 / 16;
-    const cw = f ? Math.min(w, (h * f.width) / f.height) : w;
+    const w = box.clientWidth, m = 2 * this.margin, ratio = f ? (f.height + m) / (f.width + m) : 9 / 16;
+    const h = f ? Math.min(w * ratio, innerHeight - 160) : w * ratio;
+    const cw = Math.min(w, h / ratio);
     this.canvas.style.width = `${cw}px`;
     this.canvas.style.height = `${h}px`;
     this.canvas.width = Math.round(cw * k);
@@ -373,14 +406,16 @@ class FrameEditor {
     this.draw();
   }
 
-  scale() { return this.cur ? (this.canvas.width / this.cur.width) * this.view.z : 1; } // canvas pixels per source pixel
+  scale() { return this.cur ? (this.canvas.width / (this.cur.width + 2 * this.margin)) * this.view.z : 1; } // canvas pixels per source pixel
 
   toSrc(e) {
     const r = this.canvas.getBoundingClientRect(), s = this.scale(), k = devicePixelRatio;
     return [this.view.ox + ((e.clientX - r.left) * k) / s, this.view.oy + ((e.clientY - r.top) * k) / s];
   }
 
-  clamp([x, y]) { return [Math.min(Math.max(x, 0), this.cur.width), Math.min(Math.max(y, 0), this.cur.height)]; }
+  clamp([x, y], m = this.margin) {
+    return [Math.min(Math.max(x, -m), this.cur.width + m), Math.min(Math.max(y, -m), this.cur.height + m)];
+  }
 
   // --- mouse ---
   pointer() {
@@ -481,9 +516,9 @@ class FrameEditor {
   place(p, hidden) {
     this.edit(() => {
       const o = this.objects[this.sel];
-      const point = [...p.map(v => Math.round(v * 10) / 10), hidden ? 1 : 2];
+      const point = mark([...p, hidden ? 1 : 2], this.cur);
       if (this.task === "racket") {
-        Object.assign(o, updateRacket(o, editPoint(o.points, this.placing, point, this.cur), this.cur));
+        Object.assign(o, updateRacket(o, editPoint(o.points, this.placing, point, this.frame), this.cur));
       } else o.points[this.placing] = point;
       const rest = o.points.findIndex((q, k) => k > this.placing && !q);
       this.placing = rest >= 0 ? rest : null;
@@ -509,20 +544,21 @@ class FrameEditor {
     if (d.kind === "point") {
       const point = [...p, d.orig.points[d.k][2]];
       if (this.task === "racket") {
-        Object.assign(o, updateRacket(d.orig, editPoint(d.orig.points, d.k, point, this.cur), this.cur));
+        Object.assign(o, updateRacket(d.orig, editPoint(d.orig.points, d.k, point, this.frame), this.cur));
       } else o.points[d.k] = point;
     } else if (d.kind === "box") {
-      // A point can sit outside a resized box. Keep the whole annotation in the image.
+      // A point can sit outside a resized box. Keep the whole annotation in view.
       const [x0, y0, x1, y1] = d.orig.box;
       const points = d.orig.points.filter(Boolean);
       const xs = [x0, x1, ...points.map(q => q[0])], ys = [y0, y1, ...points.map(q => q[1])];
-      const mx = Math.min(Math.max(dx, -Math.min(...xs)), this.cur.width - Math.max(...xs));
-      const my = Math.min(Math.max(dy, -Math.min(...ys)), this.cur.height - Math.max(...ys));
-      o.box = [x0 + mx, y0 + my, x1 + mx, y1 + my];
-      o.points = d.orig.points.map((q) => q && [q[0] + mx, q[1] + my, q[2]]);
-    } else { // a corner: the opposite one stays
+      const m = this.margin;
+      const mx = Math.min(Math.max(dx, -m - Math.min(...xs)), this.cur.width + m - Math.max(...xs));
+      const my = Math.min(Math.max(dy, -m - Math.min(...ys)), this.cur.height + m - Math.max(...ys));
+      Object.assign(o, moveRacket(d.orig, mx, my, this.cur));
+    } else { // a corner: the opposite one stays, and the box stays in the picture
+      const q = this.clamp(p, 0);
       const b = d.orig.box, ax = d.c % 2 ? b[0] : b[2], ay = d.c < 2 ? b[3] : b[1];
-      o.box = [Math.min(ax, p[0]), Math.min(ay, p[1]), Math.max(ax, p[0]), Math.max(ay, p[1])];
+      o.box = [Math.min(ax, q[0]), Math.min(ay, q[1]), Math.max(ax, q[0]), Math.max(ay, q[1])];
     }
     this.draw();
   }
@@ -533,7 +569,7 @@ class FrameEditor {
     if (!d) return;
     if (d.to) d.to = this.clamp(this.toSrc(e));
     if (d.kind === "axis" || d.kind === "width") {
-      const point = p => [...p.map(v => Math.round(v * 10) / 10), 2];
+      const point = p => mark([...p, 2], this.cur);
       const a = point(d.from), b = point(d.to);
       const short = Math.hypot(a[0] - b[0], a[1] - b[1]) < 2;
       if (d.kind === "width") {
@@ -556,7 +592,8 @@ class FrameEditor {
         this.source = "manual";
       }
     } else if (d.kind === "new") {
-      const [x0, x1] = [d.from[0], d.to[0]].sort((a, b) => a - b), [y0, y1] = [d.from[1], d.to[1]].sort((a, b) => a - b);
+      const a = this.clamp(d.from, 0), b = this.clamp(d.to, 0);
+      const [x0, x1] = [a[0], b[0]].sort((p, q) => p - q), [y0, y1] = [a[1], b[1]].sort((p, q) => p - q);
       if (x1 - x0 < 2 || y1 - y0 < 2) { // a click on empty space: deselect
         this.undo.pop();
         this.sel = -1;
@@ -572,7 +609,7 @@ class FrameEditor {
     } else {
       const o = this.objects[d.i];
       o.box = o.box.map((v) => Math.round(v * 10) / 10);
-      o.points = o.points.map((q) => q && [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10, q[2]]);
+      o.points = o.points.map((q) => q && mark(q, this.cur));
       this.source = "manual";
     }
     this.hint();
@@ -580,7 +617,7 @@ class FrameEditor {
   }
 
   resetZoom() {
-    this.view = { z: 1, ox: 0, oy: 0 };
+    this.view = this.home();
     this.draw();
   }
 
@@ -588,10 +625,10 @@ class FrameEditor {
     if (!this.cur) return;
     e.preventDefault();
     const [sx, sy] = this.toSrc(e), z = Math.min(Math.max(this.view.z * (e.deltaY < 0 ? 1.25 : 0.8), 1), 12);
-    const r = this.canvas.getBoundingClientRect(), k = devicePixelRatio, s = (this.canvas.width / this.cur.width) * z;
-    const maxX = this.cur.width - this.canvas.width / s, maxY = this.cur.height - this.canvas.height / s;
-    this.view = { z, ox: Math.min(Math.max(sx - ((e.clientX - r.left) * k) / s, 0), maxX),
-      oy: Math.min(Math.max(sy - ((e.clientY - r.top) * k) / s, 0), maxY) };
+    const r = this.canvas.getBoundingClientRect(), k = devicePixelRatio, m = this.margin, s = (this.canvas.width / (this.cur.width + 2 * m)) * z;
+    const maxX = this.cur.width + m - this.canvas.width / s, maxY = this.cur.height + m - this.canvas.height / s;
+    this.view = { z, ox: Math.min(Math.max(sx - ((e.clientX - r.left) * k) / s, -m), maxX),
+      oy: Math.min(Math.max(sy - ((e.clientY - r.top) * k) / s, -m), maxY) };
     this.draw();
   }
 
@@ -606,6 +643,11 @@ class FrameEditor {
     g.setTransform(s, 0, 0, s, -this.view.ox * s, -this.view.oy * s);
     g.drawImage(this.img, 0, 0);
     const colour = token("--racket"), line = (w) => (g.lineWidth = (w * k) / s);
+    if (this.margin) {
+      line(1);
+      g.strokeStyle = token("--muted");
+      g.strokeRect(0, 0, this.cur.width, this.cur.height);
+    }
     const segment = (a, b) => {
       if (!a || !b) return;
       g.beginPath();
@@ -642,7 +684,7 @@ class FrameEditor {
         g.stroke();
         g.font = `${(12 * k) / s}px system-ui`;
         g.fillStyle = token("--text");
-        g.fillText(String(n + 1), q[0] + (6 * k) / s, q[1] - (6 * k) / s);
+        g.fillText(q[2] ? String(n + 1) : `${n + 1} out`, q[0] + (6 * k) / s, q[1] - (6 * k) / s);
       });
     });
     const d = this.drag;

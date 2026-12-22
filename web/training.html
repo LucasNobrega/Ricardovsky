@@ -69,6 +69,9 @@
       <label id="carry-option" hidden>
         <input type="checkbox" id="carry" checked> Copy a single racket to the next frame
       </label>
+      <label>
+        <input type="checkbox" id="outside" aria-keyshortcuts="O"> Room outside the frame (O)
+      </label>
       <div class="actions" id="frame-nav" hidden>
         <button type="button" id="previous" aria-keyshortcuts="ArrowLeft" disabled>← Previous frame</button>
         <button type="button" id="forward" aria-keyshortcuts="ArrowRight" disabled>Next frame →</button>
@@ -91,6 +94,7 @@
         <dl>
           <dt>Drag on empty space</dt><dd>Draw from tip (1) to handle end (3). Click the head base (2), then drag from left (4) to right (5).</dd>
           <dt>Shift + drag</dt><dd>Draw a box for a partial racket and place individual points.</dd>
+          <dt>O</dt><dd>Racket cut by the edge: show room around the frame and place the missing points where they would be. They keep the racket's shape and are left out of training. The box covers only the visible part.</dd>
           <dt>Drag inside a box</dt><dd>Move the racket and all its points together</dd>
           <dt>Drag a numbered dot</dt><dd>Rotate and scale with 1 or 3. Slide 2 on the axis. Adjust 4 and 5 independently. Drag a corner to resize the box.</dd>
           <dt>Right-click a point</dt><dd>Remove just that point. Select a racket to edit points by name.</dd>

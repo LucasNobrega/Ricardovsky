@@ -273,6 +273,27 @@ def carry_racket(page):
     expect(info).to_contain_text("frame 6")
     assert saved[-1]["objects"][0]["points"] == [
         [50, 10, 2], [70, 30, 2], [90, 50, 2], [50, 30, 2], [70, 10, 2]]
+    # The edge cuts the racket: O makes room, the tip goes above the picture, the box stays in it.
+    page.keyboard.press("o")
+    expect(page.locator("#outside")).to_be_checked()
+    rect = page.locator("#frame").bounding_box()
+
+    def at(x, y):  # 25 px of room on each side of the 100 px frame
+        page.mouse.move(rect["x"] + (x + 25) * rect["width"] / 150, rect["y"] + (y + 25) * rect["height"] / 150)
+
+    page.keyboard.press("Delete")
+    at(50, -20)
+    page.mouse.down()
+    at(50, 60)
+    page.mouse.up()
+    expect(page.locator("#point-tools")).to_contain_text("outside")
+    page.keyboard.press("o")  # refused while a point is out there
+    expect(page.locator("#outside")).to_be_checked()
+    page.keyboard.press("n")
+    expect(info).to_contain_text("frame 7")
+    [cut] = saved[-1]["objects"]
+    assert [round(v) for v in cut["points"][0]] == [50, -20, 0] and cut["points"][2][2] == 2, cut
+    assert cut["box"][1] == 0 and cut["box"][3] < 70, cut
 
 
 if __name__ == "__main__":
