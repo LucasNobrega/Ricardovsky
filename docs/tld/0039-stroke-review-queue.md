@@ -1,6 +1,6 @@
 # TLD-0039: Stroke review queue
 
-**Status:** Approved · **Date:** 2026-12-23 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-23 · **PR:** [#138](https://github.com/LucasNobrega/Ricardovsky/pull/138)
 
 ## Goal
 Review where the stroke detector and the labels disagree, one short clip at a time, with one key per answer. Each answer corrects the labels, so scores become truer and training data better. Today this means comparing two stroke sets on the Strokes page by eye.
