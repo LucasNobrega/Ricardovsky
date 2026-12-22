@@ -67,6 +67,13 @@ def test_export():
     assert f'"{(out / "images" / sa).resolve()}"' in y and "nothing" not in y, y
 
 
+def test_outside():
+    """A point the edge cuts off trains nothing: ultralytics rejects coordinates outside the image."""
+    cut = {"box": [8, 0, 24, 40], "points": [[16, -9, 0], [16, 10, 2], [16, 38, 1], None, None]}
+    assert RacketExport.label(cut, 64, 48).split()[5:] == ["0", "0", "0", "0.250000", "0.208333", "2",
+                                                          "0.250000", "0.791667", "1", "0", "0", "0", "0", "0", "0"]
+
+
 def test_promote():
     new = {"racketvision": {"pck": 0.70, "rackets": 900}, "own": {"pck": 0.60, "rackets": 150}}
     cur = {"racketvision": {"pck": 0.75, "rackets": 900}, "own": {"pck": 0.40, "rackets": 150}}
@@ -86,5 +93,6 @@ def test_promote():
 
 if __name__ == "__main__":
     test_export()
+    test_outside()
     test_promote()
     print("test_racket_dataset: ok")

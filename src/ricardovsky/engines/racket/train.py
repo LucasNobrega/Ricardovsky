@@ -176,7 +176,7 @@ class RacketExport:
     def write(self, rows, out):
         """rows: the done frames [{filename, frame, objects}]; out is rewritten whole. Frames decoded with OpenCV as the
         page shows them, at most WIDTH px wide; a frame with nothing in it gets an empty label file (a negative); a null
-        point is 0 0 0 (left out of the keypoint loss). Returns the manifest (also out/manifest.json)."""
+        point, or one outside the picture (v 0), is 0 0 0 (left out of the keypoint loss). Returns the manifest (also out/manifest.json)."""
         out = Path(out)
         if out.exists():
             shutil.rmtree(out)
@@ -229,7 +229,7 @@ class RacketExport:
         """One YOLO pose line from a label object (source pixels): class, box centre and size, then x y v per point."""
         x0, y0, x1, y1 = o["box"]
         box = f"{(x0 + x1) / 2 / w:.6f} {(y0 + y1) / 2 / h:.6f} {(x1 - x0) / w:.6f} {(y1 - y0) / h:.6f}"
-        pts = " ".join("0 0 0" if p is None else f"{p[0] / w:.6f} {p[1] / h:.6f} {int(p[2])}" for p in o["points"])
+        pts = " ".join("0 0 0" if p is None or not p[2] else f"{p[0] / w:.6f} {p[1] / h:.6f} {int(p[2])}" for p in o["points"])
         return f"0 {box} {pts}\n"
 
 

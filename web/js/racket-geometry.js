@@ -1,6 +1,13 @@
 // Source-pixel geometry. The two sides can be asymmetric and tilted by perspective.
-const clamp = (v, max) => Math.min(max, Math.max(0, v));
+const clamp = (v, max, margin = 0) => Math.min(max + margin, Math.max(0 - margin, v));
 const round = v => Math.round(v * 10) / 10;
+const inside = ([x, y], frame) => x >= 0 && y >= 0 && x <= frame.width && y <= frame.height;
+
+// A rounded point with its visibility: 0 outside the picture (estimated, never trained), else 1 hidden or 2 seen.
+export function mark([x, y, v], frame) {
+  const p = [round(x), round(y)];
+  return [...p, inside(p, frame) ? v || 2 : 0];
+}
 
 export function geometry([tip, base, butt, left, right]) {
   if (!tip || !butt) return null;
@@ -60,10 +67,10 @@ export function traceHead(g, shape) {
   return head.base;
 }
 
-// Move a complete or partial label onto an edited axis. The fixed end stays put.
+// Move a complete or partial label onto an edited axis. The fixed end stays put. frame.margin: the room outside it.
 export function editPoint(points, index, point, frame) {
   const next = points.slice();
-  next[index] = point;
+  next[index] = mark(point, frame);
   const axis = geometry(next);
   if (!axis) return next[0] && next[2] ? points : next;
   const old = geometry(points);
@@ -73,7 +80,7 @@ export function editPoint(points, index, point, frame) {
   function project(t, offset, visibility) {
     const x = center[0] + (t - .5) * dx - offset * dy;
     const y = center[1] + (t - .5) * dy + offset * dx;
-    return [clamp(x, frame.width), clamp(y, frame.height), visibility];
+    return [clamp(x, frame.width, frame.margin), clamp(y, frame.height, frame.margin), visibility];
   }
   if (next[1]) next[1] = project(shape.headRatio, 0, next[1][2]);
   if (shape !== axis) {
@@ -81,13 +88,35 @@ export function editPoint(points, index, point, frame) {
       if (side) next[i + 3] = project(...side, next[i + 3][2]);
     });
   }
-  return next.map(p => p && [round(p[0]), round(p[1]), p[2]]);
+  return next.map(p => p && mark(p, frame));
+}
+
+// The parts of a racket inside the picture, sampled along its shaft, its width and its rim.
+function visibleParts([tip, , butt, left, right], head, frame) {
+  const parts = [];
+  for (let i = 0; i <= 400; i++) {
+    const t = i / 400;
+    for (const [a, b] of [[tip, butt], [left, right]]) {
+      if (a && b) parts.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+    }
+    if (head) {
+      const u = head.a * Math.cos(2 * Math.PI * t), v = head.b * Math.sin(2 * Math.PI * t);
+      const c = Math.cos(head.angle), s = Math.sin(head.angle);
+      parts.push([head.x + u * c - v * s, head.y + u * s + v * c]);
+    }
+  }
+  return parts.filter(p => inside(p, frame));
 }
 
 export function fitBox(points, frame) {
-  const visible = points.filter(Boolean);
-  const xs = visible.map(p => p[0]), ys = visible.map(p => p[1]);
-  const shape = geometry(points), head = headEllipse(shape);
+  const shape = geometry(points);
+  let head = headEllipse(shape), marked = points.filter(Boolean);
+  // A racket cut by the edge: the box holds what the picture shows, not the clamped outline.
+  if (marked.some(p => p[2] === 0)) {
+    const seen = [...marked.filter(p => p[2]), ...visibleParts(points, head, frame)];
+    if (seen.length) [marked, head] = [seen, null];
+  }
+  const xs = marked.map(p => p[0]), ys = marked.map(p => p[1]);
   // At oblique angles the rim extends beyond the four marked points.
   if (head) {
     const {x, y, a, b, angle} = head;
@@ -101,13 +130,25 @@ export function fitBox(points, frame) {
     Math.min(frame.width, Math.max(...xs) + pad), Math.min(frame.height, Math.max(...ys) + pad)].map(round);
 }
 
+const fitted = (o, frame) => o.points.some(Boolean) && fitBox(o.points, frame).every((v, i) => Math.abs(v - o.box[i]) < .2);
+
+// The whole racket shifted. Its box stays in the picture, refitted when the edge cuts the racket.
+export function moveRacket(original, dx, dy, frame) {
+  const points = original.points.map(p => p && mark([p[0] + dx, p[1] + dy, p[2]], frame));
+  if ([...original.points, ...points].some(p => p?.[2] === 0) && fitted(original, frame)) {
+    return {points, box: fitBox(points, frame)};
+  }
+  const [x0, y0, x1, y1] = original.box;
+  return {points, box: [clamp(x0 + dx, frame.width), clamp(y0 + dy, frame.height),
+    clamp(x1 + dx, frame.width), clamp(y1 + dy, frame.height)]};
+}
+
 // Keep manually sized boxes, expanding them only when a point moves outside.
 export function updateRacket(original, points, frame) {
   const box = fitBox(points, frame);
-  const auto = original.points.some(Boolean) && fitBox(original.points, frame).every((v, i) => Math.abs(v - original.box[i]) < .2);
-  if (!auto) {
+  if (!fitted(original, frame)) {
     for (const p of points) {
-      if (p && (p[0] < original.box[0] || p[1] < original.box[1] || p[0] > original.box[2] || p[1] > original.box[3])) {
+      if (p?.[2] && (p[0] < original.box[0] || p[1] < original.box[1] || p[0] > original.box[2] || p[1] > original.box[3])) {
         return {points, box: original.box.map((v, i) => i < 2 ? Math.min(v, box[i]) : Math.max(v, box[i]))};
       }
     }

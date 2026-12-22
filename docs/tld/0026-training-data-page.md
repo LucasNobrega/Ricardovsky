@@ -61,7 +61,7 @@ CREATE TABLE labels (
     status     TEXT NOT NULL CONSTRAINT unknown_status CHECK (status IN ('done', 'skipped')),
     objects    TEXT NOT NULL DEFAULT '[]' CONSTRAINT objects_is_json CHECK (json_valid(objects)),
                -- [{box: [x0, y0, x1, y1], points: [[x, y, v] | null, ...]}], source pixels;
-               -- v: 2 seen, 1 hidden but placed; null: not placed. [] with done: nothing to label in the frame
+               -- v: 2 seen, 1 hidden but placed, 0 outside the picture; null: not placed. [] with done: nothing to label in the frame
     source     TEXT NOT NULL CONSTRAINT unknown_source CHECK (source IN ('manual', 'guess')),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     UNIQUE (task, video_id, frame)
@@ -69,7 +69,9 @@ CREATE TABLE labels (
 ```
 There is one row per labelled frame, with its objects as JSON: a frame is read and written whole, never queried by object. The task has no `CHECK`, so a new task needs no table rebuild; the API checks it against `TASKS`. The worker's `SCHEMA_VERSION` becomes 8.
 
-**Validation at the API:** the task is known; the frame is inside the video; every box has x0 < x1 and y0 < y1 inside the picture; each object has exactly the task's number of points, each one null or inside the picture with v in {1, 2}. Otherwise `422`.
+**Validation at the API:** the task is known; the frame is inside the video; every box has x0 < x1 and y0 < y1 inside the picture; each object has exactly the task's number of points, each one null, inside the picture with v in {1, 2}, or outside it with v 0. Otherwise `422`.
+
+**A racket cut by the edge of the frame** (added 23 December 2026): `O` shows room around the frame, a quarter of its width on each side. A point placed there is saved with v 0: where it would be, estimated. It keeps the racket's shape in the editor, the 3D preview and the copy to the next frame. The export writes it as `0 0 0`, so it is left out of the keypoint loss, and ultralytics rejects coordinates outside the image anyway. The box covers only the visible part, because that is all a detector can see. Before this, such a point was removed or pinned to the edge, and a pinned point teaches a wrong position.
 
 ## Alternatives considered
 - **A mode of the Labelling page:** that page is a video player built around strokes. This tool shows still frames, one at a time, and needs its own keys. A second page shares `common.js` and the API client, not the layout.

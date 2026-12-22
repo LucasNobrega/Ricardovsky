@@ -184,7 +184,7 @@ The default in `[pose]` is `stitcher = "largest"`. Existing configurations that 
 
 ### Training data
 
-**Racket** (`/training`) labels frames for the models: each racket in a frame boxed with its 5 points, starting from the model's guess; `N` saves and shows the next frame ([TLD-0026](tld/0026-training-data-page.md)). Right-click a point to remove just that point. Select a racket to place, hide, show or remove points by name. Hide keeps the estimated location of an obscured point. Remove leaves it unlabelled. Use `Z` to undo, `R` to reset zoom and `Esc` to stop placing. **Delete** removes the whole selected racket. See **Keys and mouse** on the page.
+**Racket** (`/training`) labels frames for the models: each racket in a frame boxed with its 5 points, starting from the model's guess; `N` saves and shows the next frame ([TLD-0026](tld/0026-training-data-page.md)). Right-click a point to remove just that point. Select a racket to place, hide, show or remove points by name. Hide keeps the estimated location of an obscured point. Remove leaves it unlabelled. When the edge of the frame cuts the racket, press `O` for room around the frame and place the missing points where they would be. Those points are left out of training, and the box covers only the visible part. Use `Z` to undo, `R` to reset zoom and `Esc` to stop placing. **Delete** removes the whole selected racket. See **Keys and mouse** on the page.
 
 ### Stroke sets
 

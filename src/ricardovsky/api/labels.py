@@ -22,8 +22,6 @@ class Projection(BaseModel):
 @router.post("/api/labelling/racket/project")
 def project_racket(body: Projection):
     """Stateless preview. The label and video never change."""
-    if any(not (0 <= x <= body.width and 0 <= y <= body.height) for x, y in body.points):
-        return None
     return fit(body.points, body.width, body.height, body.focal)
 
 

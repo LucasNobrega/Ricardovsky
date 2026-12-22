@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { geometry, editPoint, fitBox, traceHead, updateRacket } from "../web/js/racket-geometry.js";
+import { geometry, editPoint, fitBox, mark, moveRacket, traceHead, updateRacket } from "../web/js/racket-geometry.js";
 
 const frame = {width: 200, height: 200};
 const points = [[50, 20, 2], [50, 60, 1], [50, 100, 2], [30, 40, 1], [70, 45, 2]];
@@ -17,6 +17,21 @@ assert.deepEqual(editPoint(partial, 0, [70, 60, 2], frame), [[70, 60, 2], null, 
 assert.deepEqual(editPoint(points, 0, points[2], frame), points);
 assert.deepEqual(editPoint(points, 4, [75, 40, 1], frame).slice(0, 4), points.slice(0, 4));
 assert.deepEqual(fitBox([[0,0,2],null,[0,200,2],null,null], frame).slice(0,2), [0,0]);
+
+// The edge cuts a racket: with a margin its shape stays whole, and the box covers only the visible part.
+const wide = {...frame, margin: 50};
+const cut = editPoint(points, 0, [50, -30, 2], wide);
+assert.deepEqual(cut[0], [50, -30, 0]);
+assert.ok(Math.abs(geometry(cut).headRatio - .5) < .01);
+assert.deepEqual(editPoint(cut, 0, [50, 20, 0], wide)[0], [50, 20, 2]); // back in the picture: seen
+assert.deepEqual(mark([200.04, 5, 2], frame), [200, 5, 2]); // judged after rounding, as the server does
+const diagonal = fitBox([[0, -100, 0], null, [100, 100, 2], null, null], frame);
+assert.ok(diagonal[0] > 38 && diagonal[0] < 50 && diagonal[1] === 0, diagonal); // the shaft enters at x = 50
+const whole = {points, box: fitBox(points, frame)};
+const moved = moveRacket(whole, 0, -40, frame);
+assert.equal(moved.points[0][2], 0);
+assert.deepEqual(moved.box, fitBox(moved.points, frame));
+assert.deepEqual(moveRacket(moved, 0, 40, frame).box, whole.box);
 
 // A wrist offset can bend the raw triplet. Rendering projects the base without
 // changing the original keypoints or their visibility.

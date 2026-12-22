@@ -33,7 +33,8 @@ def task(name):
 
 def check(name, objects, width, height):
     """A frame's objects: each box inside the picture with x0 < x1, y0 < y1; exactly the task's points, each null or
-    [x, y, v] inside the picture with v 2 (seen) or 1 (hidden but placed). Invalid otherwise."""
+    [x, y, v]: v 2 (seen) or 1 (hidden but placed) inside the picture, 0 (the edge cuts it off, so estimated) outside, at
+    most one picture away. Invalid otherwise."""
     n = len(task(name).points)
     for i, o in enumerate(objects):
         x0, y0, x1, y1 = o["box"]
@@ -42,8 +43,12 @@ def check(name, objects, width, height):
         if len(o["points"]) != n:
             raise Invalid(f"object {i}: {len(o['points'])} points, the task has {n}")
         for p in o["points"]:
-            if p is not None and not (0 <= p[0] <= width and 0 <= p[1] <= height and p[2] in (1, 2)):
-                raise Invalid(f"object {i}: a point outside the picture, or v not 1 or 2: {p}")
+            if p is None:
+                continue
+            x, y, v = p
+            inside = 0 <= x <= width and 0 <= y <= height
+            if v not in ((1, 2) if inside else (0,)) or not (-width <= x <= 2 * width and -height <= y <= 2 * height):
+                raise Invalid(f"object {i}: a point needs v 1 or 2 inside the picture, 0 outside it: {p}")
 
 
 def candidates(n, fps, taken, windows=None, min_gap_s=MIN_GAP_S):
