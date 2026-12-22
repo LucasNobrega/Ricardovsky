@@ -311,6 +311,30 @@ def test_hand_landmarks_follow_body_wrists_even_when_crossed():
     assert associate([hand + [13, 0]], joints, 200, 180) == {}  # indistinguishable wrists
 
 
+def test_camera_motion_ahead():
+    """The tracker's camera motion, worked out ahead side by side: the numbers ultralytics gets one frame at a time."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import cv2
+    from ultralytics.trackers.utils.gmc import GMC
+
+    from ricardovsky.engines.pose.yolo import CameraAhead
+
+    world = cv2.GaussianBlur(np.random.default_rng(1).integers(0, 255, (400, 600, 3), np.uint8), (0, 0), 3)
+    world = cv2.normalize(world, None, 0, 255, cv2.NORM_MINMAX)
+    frames = [world[20 + 2 * i:260 + 2 * i, 30 + 5 * i:350 + 5 * i].copy() for i in range(10)]  # a pan
+    frames[6] = np.zeros_like(frames[6])  # a black frame: nothing to follow into it or out of it
+    one = GMC()
+    want = [one.apply(f) for f in frames]
+    with ThreadPoolExecutor(3) as pool:
+        ahead, got = CameraAhead(GMC(), pool), []
+        for i in range(0, 10, 4):
+            ahead.start(frames[i:i + 4])
+            got += [ahead.apply(f) for f in frames[i:i + 4]]
+    assert all(np.array_equal(a, b) for a, b in zip(want, got, strict=True)) and not ahead.jobs
+    assert np.allclose(want[3][:, 2], [-5, -2], atol=.5), want[3]
+
+
 def test_hands_side_by_side():
     """Landmarkers run side by side: each frame's hand lands on its own frame, none is shared, all are closed."""
     import time
