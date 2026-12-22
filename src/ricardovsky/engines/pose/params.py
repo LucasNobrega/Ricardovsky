@@ -6,6 +6,7 @@ from dataclasses import dataclass, fields
 class PoseParams:
     """The pose run's knobs (TLD-0008): defaults here, values from [pose] in ricardovsky.toml, all recorded in params."""
     hands: bool = True
+    hand_net: str = "cuda"  # the hand networks: "cuda", in batches, or "mediapipe": its own package, on the CPU
     model: str = "yolo26m-pose.pt"
     tracker: str = "botsort.yaml"
     conf: float = 0.5  # min keypoint confidence to trust
@@ -31,6 +32,7 @@ class PoseParams:
                  "min_seed_s": (self.min_seed_s >= 0, ">= 0"), "max_overlap_s": (self.max_overlap_s >= 0, ">= 0"),
                  "max_fps": (self.max_fps >= 0, ">= 0 (0: every frame)"),
                  "automatic": (self.automatic in ("follow", "frame"), '"follow" or "frame"'),
+                 "hand_net": (self.hand_net in ("cuda", "mediapipe"), '"cuda" or "mediapipe"'),
                  "players": (self.players in ("both", "near"), '"both" or "near"')}
         for k, (ok, want) in rules.items():
             if not ok:

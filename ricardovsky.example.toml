@@ -30,6 +30,7 @@ min_test_rackets = 100                   # legacy key name: local validation dec
 
 [pose]
 hands = true                             # near player hand landmarks when installed with make hands
+hand_net = "cuda"                        # the hand networks: cuda (in batches) or mediapipe (its own package, on the CPU)
 estimator = "yolo"                       # registered: yolo (YOLO pose + tracker)
 stitcher = "largest"                     # largest box per sample, or height for track-based stitching. Picks override both.
 smoother = "savitzky_golay"              # savitzky_golay or adaptive (limb constraints and speed-dependent smoothing)

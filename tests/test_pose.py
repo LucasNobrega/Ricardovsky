@@ -379,6 +379,54 @@ def test_hands_side_by_side():
         assert Model.closed == 2 * THREADS
 
 
+def test_hands_in_batches():
+    """The CUDA path: crops of many frames in one batch, each hand back on its own frame and wrist; MediaPipe when it fails.
+    And the square cut around a palm: turned fingers up, its landmarks turned back onto the picture."""
+    from ricardovsky.engines.pose.grip import CudaGripEstimator, GripEstimator
+    from ricardovsky.engines.pose.hand_net import HandNets, anchors, palms, turned
+
+    joints = [None] * 17
+    joints[5], joints[6], joints[11], joints[12] = (100, 100), (200, 100), (100, 200), (200, 200)  # torso 100
+    joints[9], joints[10] = (60, 200), (240, 200)
+
+    class Hands(CudaGripEstimator):
+        def nets(self):
+            return lambda crops: [[np.full((21, 2), .5)] if crop.any() else [] for crop in crops]  # a hand in the middle
+
+        def jobs(self, video, doc, tick):
+            for f in range(0, doc["frames"], 2):
+                image = np.zeros((400, 400, 3), np.uint8)
+                image[:, 150:] = f % 4 == 0  # the right wrist's crop has a hand on every second posed frame
+                yield f, image, [(0, 140, 120), (180, 140, 120)], joints
+
+    hits = Hands(None).detect("", {"frames": 50, "width": 400, "height": 400}, None)
+    assert hits["right"] == [[240, 200] if f % 4 == 0 else None for f in range(50)] and not any(hits["left"])
+
+    class Broken(CudaGripEstimator):
+        def nets(self):
+            raise RuntimeError("CUDA out of memory")
+    old, GripEstimator.detect = GripEstimator.detect, lambda self, video, doc, tick: "mediapipe"
+    try:
+        assert Broken(None).detect("", {}, None) == "mediapipe"
+    finally:
+        GripEstimator.detect = old
+
+    # a palm lying on its side: the wrist (point 0) left, the middle knuckle (point 2) right of the centre
+    centres = anchors()
+    assert len(centres) == 2016
+    boxes, scores = np.zeros((2016, 18)), np.zeros(2016)
+    i = int(np.argmin(np.hypot(*(centres - .5).T)))
+    boxes[i:i + 2, 2:4], scores[i:i + 2] = 192 * .2, (.9, .6)  # two boxes of one palm: one hand
+    boxes[i:i + 2, 4], boxes[i:i + 2, 8] = -192 * .1, 192 * .1
+    [palm] = palms(boxes, scores, centres)
+    x, y, side, a = turned(palm)
+    assert np.isclose(a, np.pi / 2) and np.isclose(side, .52) and np.isclose(x - palm[0], .1) and np.isclose(y, palm[1])
+    crop = np.zeros((200, 200, 3), np.uint8)
+    crop[:, round(200 * (x + .15)):] = 255  # white where the fingers point
+    cut = HandNets.cut(crop, (x, y, side, a), 224)
+    assert cut[:30].min() == 255 and cut[-100:].max() == 0, "fingers up"
+
+
 def test_grips_require_a_measured_handle_and_distinct_hand_positions():
     from ricardovsky.engines.pose.grip import grips
 

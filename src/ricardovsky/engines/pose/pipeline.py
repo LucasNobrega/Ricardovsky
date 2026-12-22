@@ -55,13 +55,14 @@ class PosePipeline:
             far = far_raw, self.smooth(far_raw, fps, far_switches), far_switches, who[1]
         doc = contract(video, fps, width, height, raw, sm, self.record(), switches, far, who and who[0])
         if hands:
-            from ricardovsky.engines.pose.grip import GripEstimator
+            from ricardovsky.engines.pose.grip import CudaGripEstimator, GripEstimator
 
             def hand_progress(n):
                 if progress:
                     progress(share + (1-share) * min(n / frames, .99))
 
-            hits = GripEstimator(models).detect(video, doc, hand_progress)
+            finder = CudaGripEstimator if self.params.hand_net == "cuda" else GripEstimator
+            hits = finder(models).detect(video, doc, hand_progress)
             if hits is not None:
                 doc["hands"] = hits
         doc["params"]["hands"] = "hands" in doc
