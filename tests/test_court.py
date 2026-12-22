@@ -112,6 +112,54 @@ def test_quads():
     assert HypothesisGenerator.quads(horiz[:1], vert, 1280, 720).shape == (0, 4, 2)
 
 
+def test_homographies():
+    """The closed form against OpenCV's, one box and quad at a time; a quad with its last three corners in line is dropped."""
+    from ricardovsky.engines.court.line_fit import HypothesisGenerator
+
+    boxes = HypothesisGenerator(np.array(court.METRES, float)).boxes[::7]
+    quads = np.array([CORNERS, [(1050, 150), (1240, 600), (230, 150), (40, 600)], [(0, 0), (1, 1), (5, 5), (2, 2)]], float)
+    got = HypothesisGenerator.homographies(boxes, quads)
+    want = [cv2.getPerspectiveTransform(np.float32(b), np.float32(q)) for q in quads[:2] for b in boxes]
+    assert len(got) == len(want) and np.allclose(got, want, rtol=1e-3, atol=1e-3)
+
+
+def test_searches_back_off():
+    """No court for 3 s, then one: few full searches, and the court is followed back to the keyframe it appears in."""
+    from ricardovsky.engines.court.line_fit import ShotTracker
+
+    class Video:  # 6 s at 30 fps, no cut; each frame carries its number
+        n = 0
+
+        def get(self, prop):
+            return {cv2.CAP_PROP_FPS: 30, cv2.CAP_PROP_FRAME_COUNT: 180}[prop]
+
+        def read(self):
+            self.n += 1
+            return self.n <= 180, np.full((72, 128, 3), self.n, np.uint8)
+
+    class Fit:
+        metres = np.array(court.METRES, float)
+
+        def __init__(self):
+            self.searched = []
+
+        def __call__(self, gray, prev, search=True):
+            i = int(gray[0, 0]) - 1
+            if prev is None:
+                self.searched.append(i)
+            return (TRUTH, 0.9) if i >= 90 and (search or prev is not None) else (None, 0.0)
+
+    shots, searched = {}, {}
+    for fast in (True, False):
+        fake = Fit()
+        tracker = ShotTracker(CourtParams(fast=fast), fake)
+        shots[fast] = [(s["start"], s["end"], s["keypoints"] is None) for s in tracker.shots(*tracker.keyframes(Video(), None))]
+        searched[fast] = fake.searched
+    assert shots[True] == shots[False] == [(0, 89, True), (89, 180, False)], shots
+    assert searched[False] == list(range(0, 91, 3)), searched  # every keyframe
+    assert searched[True] == [0, 3, 9, 21, 36, 51, 66, 81, 96], searched  # the wait doubles up to search_every_s
+
+
 def test_no_court():
     h, score = fit(cv2.cvtColor(frame(with_court=False), cv2.COLOR_BGR2GRAY), np.array(court.METRES), court.LINES, CourtParams())
     assert h is None, score
@@ -311,6 +359,8 @@ if __name__ == "__main__":
     test_camera_angles()
     test_crowd_blobs_do_not_hide_the_court()
     test_quads()
+    test_homographies()
+    test_searches_back_off()
     test_no_court()
     test_run_cuts_and_shots()
     print("ok")

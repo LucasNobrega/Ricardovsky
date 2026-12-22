@@ -63,6 +63,8 @@ min_blob = 0.02                          # lines first from line-pixel blobs thi
 min_score = 0.75                         # a court: this share of its projected lines on line pixels,
 min_length = 1.5                         # adding up to this many frame widths
 samples = 40                             # points per model line when scoring
+fast = true                              # shortcuts that find the same courts sooner; false: every keyframe in full, the slow way
+search_every_s = 0.5                     # fast: no court found: the wait to the next full search doubles up to this, seconds
 
 [ball]
 detector = "tracknet_v3"                 # registered: tracknet_v3 (RacketVision's TrackNetV3)
