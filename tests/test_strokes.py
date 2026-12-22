@@ -77,6 +77,9 @@ def test_no_peak_across_a_cut():
     p = body()
     p[50:, :, 0] += 300  # a camera cut: every point jumps at frame 50, nobody swung
     assert detect(pose(p, cuts=[50])) == []
+    assert detect(pose(p)) == []  # subtracting hip motion also cancels an unmarked pan
+    p[50:, 10, 0] += 300  # the new player also holds the wrist in a different position
+    assert detect(pose(p, cuts=[50])) == []
     assert detect(pose(p)), "without the cut the jump looks like a stroke: the test proves nothing"
 
 

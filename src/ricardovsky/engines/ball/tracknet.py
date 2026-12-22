@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 from ricardovsky.engines.ball.base import BallDetector
+from ricardovsky.engines.ball.colour import ColourTrack
 from ricardovsky.registry import register
 
 W, H = 512, 288  # the model's input size
@@ -18,6 +19,7 @@ SEQ = 4  # frames per input, the last one being the frame the heatmap is for
 @dataclass(frozen=True)
 class TrackNetParams:
     thr: float = 0.5  # heatmap threshold of a candidate blob
+    colour: bool = True  # add moving, round yellow-green candidates in close-ups
     batch: int = 8  # frames per GPU batch (16 runs out of the GTX 1060's memory)
 
 
@@ -57,7 +59,7 @@ class TrackNetV3Detector(BallDetector):
         return tracknet_model.fetch(models / self.FILE, self.URL, self.SHA256)
 
     def record(self):
-        return {"ball_model": self.URL, "ball_sha256": self.SHA256}
+        return {"ball_model": self.URL, "ball_sha256": self.SHA256, "ball_colour": self.params.colour}
 
     @staticmethod
     def peaks(hm, thr, most=3):
@@ -75,10 +77,14 @@ class TrackNetV3Detector(BallDetector):
         fps, total = cap.get(cv2.CAP_PROP_FPS) or 25.0, max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
         self.out, self.pending, self.scale = {}, [], (1.0, 1.0)
         bg, cut, i = Background(fps), set(cuts), 0
+        colour = ColourTrack() if self.params.colour else None
         try:
             while (frame := cap.read()[1]) is not None:
                 self.scale = frame.shape[1] / W, frame.shape[0] / H
-                small = cv2.resize(frame, (W, H)).astype(np.float32) / 255.0  # BGR, as trained
+                resized = cv2.resize(frame, (W, H))
+                if colour:
+                    colour.add(i, resized, i in cut)
+                small = resized.astype(np.float32) / 255.0  # BGR, as trained
                 self.pending.append((i, bg.input(i, small, i in cut)))
                 if len(self.pending) == self.params.batch:
                     self.flush(model, dev)
@@ -90,7 +96,8 @@ class TrackNetV3Detector(BallDetector):
         finally:
             cap.release()
         sx, sy = self.scale
-        return self.out, i, fps, (round(sx * W), round(sy * H))
+        candidates = colour.merge(self.out, self.scale) if colour else self.out
+        return candidates, i, fps, (round(sx * W), round(sy * H))
 
     def flush(self, model, dev):
         from ricardovsky.engines.ball import tracknet_model
