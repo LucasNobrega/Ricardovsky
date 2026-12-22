@@ -51,6 +51,27 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(list(map(len, doc["detections"])), [2, 0, 1])
         self.assertEqual(doc["detections"][0][0]["kp"][0], [10, 20, .9])
 
+    def test_a_larger_bystander_is_never_taken_for_the_player(self):
+        """#111: a coach nearer the camera walks in and stays, 25 fps. The indices within a frame mean nothing."""
+        def player(f, h=200):
+            return 400 + 100 * np.sin(f / 15), 500, h * (.4 + .2 * (f % 20 > 9)), h
+        rows = {f: [player(f)] for f in range(200) if not 100 <= f < 103}  # hidden for three frames
+        rows |= {f: [player(f)] for f in range(240, 300)}  # gone from 200 to 239, then back
+        for f in range(20, 300):
+            rows.setdefault(f, []).insert(f % 2, (900, 520, 140, 300))
+        for f in range(280, 400):  # a cross-fade to a shot from farther away, without the coach
+            rows.setdefault(f, []).append((1500, 400, *player(f, 80)[2:]))
+        boxes = {}
+        for f, row in rows.items():
+            for i, box in enumerate(row):
+                boxes.setdefault(i, {})[f] = box
+        chosen, switches = self.pose().stitcher.stitch(boxes, 25)
+        heights = [boxes[chosen[f]][f][3] if f in chosen else None for f in range(400)]
+        self.assertEqual(heights, [200] * 100 + [None] * 3 + [200] * 97 + [None] * 40 + [200] * 60 + [80] * 100)
+        self.assertEqual(len(switches), 2)
+        by_size = self.pose(automatic="frame").stitcher.stitch(boxes, 25)[0]
+        self.assertEqual({boxes[by_size[f]][f][3] for f in range(20, 300)}, {300})
+
     def test_picked_player_uses_ids_without_filling_missing_joints(self):
         pipe = self.pose(max_fps=0)
         picked = pipe.picked
@@ -64,7 +85,7 @@ class BaselineTests(unittest.TestCase):
 
     def test_fast_video_is_posed_on_every_second_frame(self):
         """TLD-0040: raw holds the measurements, smooth the straight line between two of them, unless it is someone else."""
-        pipe = self.pose()
+        pipe = self.pose(automatic="frame")
         body = np.column_stack([np.arange(17.) * 4, np.arange(17.) * 10, np.full(17, .9)])
         x = {0: 100, 1: 110, 3: 130, 4: 900}  # samples of a 60 fps video: 2 unseen, 4 another person
         boxes = {0: {f: (v, 80, 60, 160) for f, v in x.items()}}

@@ -52,7 +52,7 @@ class HeightStitcher(PlayerStitcher):
                 for d in (1, -1):
                     self.follow(t, d)
             return self.chosen, self.switches()
-        area = {t: sum(w * h for _, _, w, h in b.values()) for t, b in boxes.items() if t not in self.out}
+        area = {t: self.weight(t) for t in boxes if t not in self.out}
         if not area:
             return {}, []
         first = max(area, key=area.get)
@@ -62,6 +62,10 @@ class HeightStitcher(PlayerStitcher):
                 for d in (1, -1):  # d = direction of time
                     self.follow(seed, d)
         return self.chosen, self.switches()
+
+    def weight(self, t):
+        """What seeds are ranked by."""
+        return sum(w * h for _, _, w, h in self.boxes[t].values())
 
     def can_seed(self, t, height, first_height):
         # ponytail: the height gate is relative to the first seed; a shot zoomed far out is skipped (-> gap)

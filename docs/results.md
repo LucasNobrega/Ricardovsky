@@ -168,6 +168,7 @@ Two forehand compilations stand out. Camera angle is a possible explanation. The
 | 2026-12-20 | Pose on 1 frame in k at 60 fps (`[pose] max_fps = 30`) | 2.5× faster (353 s → 143 s). Joint error median 0.002 torso lengths, p95 0.009. Hybrid's strokes the same | [TLD-0034](tld/0034-pose-stride.md) |
 | 2026-12-20 | Who is who across changeovers, simulated on Ferrer | 0 of 24,716 frames on the wrong person | [TLD-0035](tld/0035-one-person-across-changeovers.md) |
 | 2026-12-23 | Every second frame of a 60 fps video measured, the rest estimated: pose, ball, racket | 156 to 89 ms per frame, all steps. Estimated ball F1 0.881 against 0.928 measured | [TLD-0040](tld/0040-every-second-frame.md) |
+| 2026-12-23 | Follow one near player per shot instead of the largest person of each frame | Frames on the wrong person: Fonseca 2,128 to 0, Ferrer 69 to 0, Ruud 76 to 45 | [TLD-0042](tld/0042-follow-one-player.md) |
 
 ## Ball
 

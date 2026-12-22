@@ -44,6 +44,7 @@ min_height = 0.5                         # stitch: a re-seed after a cut is at l
 min_seed_s = 1.0                         # stitch: shortest track that can seed, seconds
 max_overlap_s = 0.5                      # ordinary overlap limit in seconds, doubled for sustained crossfades
 max_fps = 30.0                           # above this rate measure every k-th frame (a 60 fps video: every 2nd, half the time) and fill between; in the baseline pipeline the ball and racket too; 0 = every frame
+automatic = "follow"                     # baseline pipeline, a video without picks: "follow" one near player per shot; "frame": the largest person in each frame, whoever it is
 players = "both"                         # "both": the far player too, as a second track (needs Court first); "near": only the near player
 
 [worker]

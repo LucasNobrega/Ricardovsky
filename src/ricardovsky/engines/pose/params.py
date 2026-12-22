@@ -17,6 +17,7 @@ class PoseParams:
     min_seed_s: float = 1.0  # stitch: shortest track that can seed
     max_overlap_s: float = 0.5  # ordinary overlap limit, doubled for sustained crossfades
     max_fps: float = 30.0  # pose on every k-th frame, k = round(fps / max_fps), the smoother fills between; 0: every frame
+    automatic: str = "follow"  # baseline pipeline, no picks: "follow" one near player per shot, or "frame": the largest in each frame (TLD-0042)
     players: str = "both"  # "both": the far player too, as a second track (needs the court, TLD-0022); "near": only the near one
 
     def __post_init__(self):
@@ -29,6 +30,7 @@ class PoseParams:
                  "max_wait_s": (self.max_wait_s >= 0, ">= 0"), "min_height": (self.min_height > 0, "> 0"),
                  "min_seed_s": (self.min_seed_s >= 0, ">= 0"), "max_overlap_s": (self.max_overlap_s >= 0, ">= 0"),
                  "max_fps": (self.max_fps >= 0, ">= 0 (0: every frame)"),
+                 "automatic": (self.automatic in ("follow", "frame"), '"follow" or "frame"'),
                  "players": (self.players in ("both", "near"), '"both" or "near"')}
         for k, (ok, want) in rules.items():
             if not ok:
