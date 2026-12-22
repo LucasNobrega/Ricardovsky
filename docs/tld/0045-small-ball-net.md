@@ -23,17 +23,17 @@ The estimate is 65 ms times the CPU's ratio. The range goes from the ratio of mu
 **d = 32.** It takes most of what there is to take: the next step down saves about 8 ms more of 140, for 44 % fewer parameters to see a 3 px ball with. `--width 24` is one option away if 32 passes with room to spare.
 
 ## Lowest acceptable F1
-On RacketVision's 43 test clips, right within 15 px at 1080p, as in TLD-0011:
+Proposed: **at most 0.02 under today's network, both measured with `make eval-ball` on the 43 test clips.** The new command does not repeat the 0.918 of TLD-0011, so the limit is on the command's scale:
 
-| | Today | Lowest proposed |
-|---|---|---|
-| Every frame measured | 0.918 | **0.900** |
-| Frames between two measured ones (`--skipped`) | 0.881 | **0.860** |
+| | TLD-0011, TLD-0040 | `make eval-ball` | Lowest proposed |
+|---|---|---|---|
+| Every frame measured | 0.918 | TODAY | **0.880** |
+| Frames between two measured ones (`--skipped`) | 0.881, on 16 clips | to run on the GPU first (5 minutes) | **0.02 under that** |
 
-- **Why 0.900.** A 60 fps video today has half its frames at 0.918 and half at 0.881: 0.90 on average. A network at 0.900 or more, asked on every frame, is as good as that, and at about 19 ms still faster than 65 ms on every second frame. So at 0.900 there is a way to lose nothing at 60 fps; below it there is none. (It would need its own setting: `max_fps` moves the pose and the racket too.)
-- **Why not higher.** One label in 50 is the most it may lose at 25 and 30 fps, and the test set itself is only good to about 0.01 (1947 visible balls in 43 clips).
-- **Why 0.860.** The same loss of about 0.02 on the estimated frames. 0.881 comes from 16 of the clips: today's network gets its number on all 43 first, with the same command, and the limit moves with it.
-- **Below either limit** it stays selectable and today's stays the default. The default changes only with the owner's agreement, whatever the score.
+- **The command is right where it can be checked:** on the 16 clips of TLD-0040 it gives today's network 0.927, against 0.928 there. The other 27 clips are harder. How TLD-0011 got 0.918 on all 43 was not kept; a background from the whole clip does not explain it.
+- **Why 0.02.** A 60 fps video today has half its frames measured and half estimated, and an estimated frame scores 0.047 less: 0.024 less on average. A network at most 0.02 worse, asked on every frame, is still a little better than that, and at about 19 ms faster than 65 ms on every second frame. So within 0.02 there is a way to lose nothing at 60 fps. (It would need its own setting: `max_fps` moves the pose and the racket too.)
+- **Why not less.** At 25 and 30 fps it costs one ball in 50, and the test set itself is only good to about 0.01 (1947 visible balls in 43 clips).
+- **Below the limit** it stays selectable and today's stays the default. The default changes only with the owner's agreement, whatever the score.
 
 ## Design
 ```
@@ -45,7 +45,7 @@ make eval-ball ARGS="--weights ..."      F1 on the 43 test clips and ms per fram
 - **Same network, same input.** The width is read from the weights file, so any width loads in the app's detector, in both pipelines. A missing file fails the job and names the file and the command that makes it. The objects file records the file's name and SHA-256.
 - **Data:** RacketVision's own splits, by match: 350 clips to train (17,494 labelled frames), 38 to validate (1,900). The labels and the validation clips were not on disk; the script fetches what is missing at the pinned revision. The 43 test clips are never opened by it.
 - **Prepared once:** each labelled frame's input, made by the app's own `Background`, and the teacher's heatmap: about 7 GB of pictures. So the teacher runs once, not in every epoch.
-- **Start:** the teacher's own channels, in each layer those its batch norm lets through most, not random weights. It learns much sooner (the check below).
+- **Start:** the teacher's own channels, not random weights: in each layer those its batch norm lets through most. In the last layer a quarter of the places go to the channels that say "ball". The teacher has 11 of those among 64, all weak, and without them no answer can pass 0.45, under the detector's threshold of 0.5.
 - **Loss:** the label's Gaussian plus the teacher's heatmap, both as cross-entropy weighted by the squared error. Where the teacher contradicts the label, only the label counts.
 - **Before each validation** the batch norms' averages are taken again over 256 unchanged training pictures. With the averages of the changed ones, darker and zoomed in, a net that had found every ball stayed under the threshold on plain pictures.
 - **Changes to the pictures**, the same for the background and the 4 frames: mirrored, zoomed in up to 1.25x with the ball inside, darker or slightly brighter. No crop without the ball, no zoom out, no blur: they would hide it.
@@ -53,7 +53,7 @@ make eval-ball ARGS="--weights ..."      F1 on the 43 test clips and ms per fram
 
 | Default | Why |
 |---|---|
-| `--epochs 30` | the published network had 2; about what fits in the hours |
+| `--epochs 30` | the published settings say 2; about what fits in the hours |
 | `--hours 8` | one Kaggle run, preparation included; the learning rate reaches 0 at the first of the two limits |
 | `--batch` 16 on a T4, 8 on the GTX 1060 | what fits in 16 GB in fp16 and in 6 GB in fp32, by estimate |
 | `--lr 0.001`, Adam | what the published network was trained with |
@@ -61,9 +61,17 @@ make eval-ball ARGS="--weights ..."      F1 on the 43 test clips and ms per fram
 | Gaussian of 3.5 px | the published network's own target: label and teacher pass 0.5, the detector's threshold, at the same distance from the ball |
 
 ## Checked on the CPU
-SMOKE
+**The whole chain on real clips:** d = 16, 150 pictures from 3 clips to train, 150 from 3 other matches to validate, 2 threads of a busy machine: 14 minutes to prepare, nearly all of it the teacher, and 4 per epoch of 37 steps. Over 5 epochs the loss on the labels fell from 383 to 68, on the teacher from 361 to 63, and validation F1 rose from 0.305 to 0.676 (the teacher: 0.936). `eval-ball` gave these weights 0.735 on the first 6 test clips, and the app's detector ran them on one. The full run has 117 times the pictures and twice the width.
 
-EVAL
+**The start**, on 64 px windows around the ball: 56 clips to train, 98 windows of 14 others to test, d = 16, 16 windows a step.
+
+| Start | Right after 200 steps | After 800 |
+|---|---|---|
+| random weights | 0 % | 82 % |
+| the strongest channels | 0 % | 96 % |
+| the same, with places for "ball" | 96 % | 96 % |
+
+The second start looked fine here and scored 0 on whole pictures, ten epochs long.
 
 ## Other savings looked at
 | Idea | Finding |
@@ -82,7 +90,7 @@ Nothing implemented: no idea both keeps the output identical and is known to sav
 
 ## Risks
 - RacketVision is broadcast footage. A narrower network may lose more than today's on low amateur cameras, and no labels of ours show it. Compare ball coverage on a few of our videos before changing the default.
-- The Kaggle time is an estimate. The log gives the hours after each epoch, and the time limit holds either way.
+- The Kaggle time is an estimate. The log gives the hours after each epoch, and the time limit holds either way. If validation F1 is still under 0.6 after two epochs, stop the run and keep the quota: the CPU check above got there with 150 pictures.
 
 ## Acceptance criteria
 - [x] `tests/test_ball_train.py`: on synthetic clips the loss falls, a cut run goes on, the weights load in the detector and score, a missing file says so
