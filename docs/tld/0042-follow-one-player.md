@@ -1,6 +1,6 @@
 # TLD-0042: Follow one player, not the largest person of each frame
 
-**Status:** Implemented · **Date:** 2026-12-23 · **PR:** pending
+**Status:** Implemented · **Date:** 2026-12-23 · **PR:** [#152](https://github.com/LucasNobrega/Ricardovsky/pull/152)
 
 ## Goal
 Without a pick, the `baseline` pipeline took the largest person of every frame. A coach who stands nearer the camera than the player is larger, so the pose jumped between the two ([#111](https://github.com/LucasNobrega/Ricardovsky/issues/111)). In one practice video this was 28 % of the frames.
@@ -31,6 +31,8 @@ Both rules on the same saved detections. The people in the picture were linked i
 Ferrer was measured after the rule and its numbers were set.
 
 The other four videos with saved detections (Monfils, Moya, two of Robredo) keep the player in every frame that had one, and an end card of three thumbnails changes thumbnail 3 times instead of 26. In the Australian Open clip the rally shots are the same; shots of the crowd have no right answer.
+
+The Murray forehand's third scene, named in the issue, is right under both rules (83 samples, checked against the saved picks): he is about 8 times larger than any spectator. The picks hold him through it too.
 
 **The far half** (Ferrer, 691 samples, told apart by shirt colour): the largest person is the opponent in 46 and a guard in 529. Following gave 13 and 529, so it is not used there.
 
