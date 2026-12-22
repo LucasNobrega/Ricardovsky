@@ -33,6 +33,9 @@ class CourtParams:
     bright: int = 150  # line pixel: at least this bright (0-255),
     contrast: int = 20  # and this much brighter than the pixels a line-width away on both sides
     max_lines: int = 8  # the longest image lines kept per direction
+    apart: float = 10  # degrees: a line this far from the strongest one can run the other way on the court; within 25 it can
+    # run the same way too. Low behind the baseline the sidelines lie 14 to 25 degrees from it (#27). 25: never both
+    camera: bool = True  # refuse a court that no camera off the court could see, HypothesisGenerator.seen; false: any convex one
     min_blob: float = 0.02  # lines are searched for first in line-pixel blobs this share of the frame width or longer:
     # a crowd, seats and text make many small blobs that join into long false lines and crowd out the court's (#28)
     min_score: float = 0.75  # a fit is a court when this share of its projected lines (in the frame) lies on line pixels
@@ -63,7 +66,8 @@ class LineMask:
 
 
 class LineExtractor:
-    """Group fitted lines by their angle to the strongest line, independent of camera roll."""
+    """Group fitted lines by their angle to the strongest line, independent of camera roll. A line between `apart` and
+    25 degrees from it is in both groups: the scores tell which way it runs."""
 
     def __init__(self, p):
         self.p = p
@@ -78,9 +82,10 @@ class LineExtractor:
         for _, _, pts, _ in sorted(clusters, key=lambda c: -c[3]):
             vx, vy, x0, y0 = cv2.fitLine(np.float32(pts), cv2.DIST_L2, 0, 0.01, 0.01).ravel()
             n = np.array([-vy, vx])
-            group = first if not first or abs(n @ first[0][:2]) > np.cos(np.radians(25)) else second
-            if len(group) < self.p.max_lines:
-                group.append(np.array([*n, -n @ (x0, y0)]))
+            along = abs(n @ first[0][:2]) if first else 1
+            for group, fits in (first, along > np.cos(np.radians(25))), (second, along < np.cos(np.radians(self.p.apart))):
+                if fits and len(group) < self.p.max_lines:
+                    group.append(np.array([*n, -n @ (x0, y0)]))
         return first, second
 
     @staticmethod
@@ -105,8 +110,8 @@ class LineExtractor:
 class HypothesisGenerator:
     """Match both assignments of the two image line families to the model axes."""
 
-    def __init__(self, metres):
-        self.metres = metres
+    def __init__(self, metres, camera=True):
+        self.metres, self.camera = metres, camera
         self.ys = sorted({y for _, y in metres}, reverse=True)  # model horizontals, far (top of the image) to near
         self.xs = sorted({x for x, _ in metres})  # model sidelines and centre line, left to right
         self.boxes = np.array([[(xa, ya), (xb, ya), (xa, yb), (xb, yb)] for (ya, yb), (xa, xb) in itertools.product(
@@ -179,7 +184,29 @@ class HypothesisGenerator:
         convex = np.all([t > 0 for t in turns], 0)  # clockwise on screen (y down)
         area = 0.5 * np.abs(sum(cross2(quad[i], quad[(i + 1) % 4]) for i in range(4)))
         far_w, near_w = np.hypot(*(fr - fl).T), np.hypot(*(nr - nl).T)
-        return front & convex & (np.minimum(far_w, near_w) > 0.1 * wid) & (area > 0.05 * wid * hgt)
+        ok = front & convex & (np.minimum(far_w, near_w) > 0.1 * wid) & (area > 0.05 * wid * hgt)
+        if self.camera:
+            ok[ok] = self.seen(hs[ok], wid, hgt)
+        return ok
+
+    def seen(self, hs, wid, hgt):
+        """Is there a camera that sees each court so? With square pixels and the principal point at the image centre, the
+        best focal length (0.3 to 20 widths) must leave the court's axes at right angles (within 15 degrees) and of one
+        scale (within a third), and the camera not low over the court or just behind a baseline, where the player is:
+        there the near baseline was taken for the service line, and the court's near end is out of the picture."""
+        c = np.array([[1, 0, -wid / 2], [0, 1, -hgt / 2], [0, 0, wid]]) / wid @ hs  # from the centre, in widths
+        x, y = c[:, :, 0], c[:, :, 1]  # the images of the court's axes
+        a = np.array([(x[:, :2] * y[:, :2]).sum(1), (x[:, :2] ** 2 - y[:, :2] ** 2).sum(1)])
+        b = -np.array([x[:, 2] * y[:, 2], x[:, 2] ** 2 - y[:, 2] ** 2])
+        w = np.clip((a * b).sum(0) / np.maximum((a * a).sum(0), 1e-12), 1 / 20 ** 2, 1 / 0.3 ** 2)  # 1 / f², least squares
+        c[:, :2] *= np.sqrt(w)[:, None, None]
+        long_x, long_y = np.linalg.norm(x, axis=1), np.linalg.norm(y, axis=1)
+        square = np.abs((x * y).sum(1)) < 0.25 * long_x * long_y
+        even = np.abs(np.log(long_x / long_y)) < 0.3
+        c /= ((long_x + long_y) / 2)[:, None, None]  # metres
+        axes = np.stack([x, y, np.cross(x, y)], axis=1)
+        at = np.abs(axes @ c[:, :, 2:])[:, :, 0]  # the camera on the court, |x| |y| |z|
+        return square & even & ~(at < [*np.abs(self.metres).max(0) + (0, 2.5), 5]).all(1)
 
 
 class CourtScorer:
@@ -393,7 +420,7 @@ class CourtFit:
     def __init__(self, p, metres, lines):
         self.p, self.metres = p, metres
         self.mask, self.lines = LineMask(p), LineExtractor(p)
-        self.hypotheses, self.scorer = HypothesisGenerator(metres), CourtScorer(p, metres, lines)
+        self.hypotheses, self.scorer = HypothesisGenerator(metres, p.camera), CourtScorer(p, metres, lines)
         self.rough = CourtScorer(replace(p, samples=max(2, p.samples // 5)), metres, lines)
         self.refine = (HuberRefiner if p.fast else CourtRefiner)(metres, lines)
 
@@ -447,8 +474,10 @@ class CourtFit:
         on, off = self.scorer(hs, on_line)
         best = int(np.argmax(on - 0.5 * off))  # Farin: pixels of the model on lines, minus half those off them
         h, sc = self.scorer.verdict(hs[best], on[best], off[best], wid)
-        return (None if h is None else self.refine(h, mask)), sc
-
+        if h is None:
+            return None, sc
+        better = self.refine(h, mask)
+        return better if self.hypotheses.plausible(better[None], wid, hgt)[0] else h, sc
 
     def long_blobs(self, mask):
         """The mask without its blobs shorter than min_blob of the width (both sides of their box)."""
