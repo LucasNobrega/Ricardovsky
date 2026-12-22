@@ -92,6 +92,8 @@ def reversal(objects, body, hand, width):
             point[0], pre[0], post[0] = width-point[0], width-pre[0], width-post[0]
         u, v = point-pre, post-point
         distance = np.linalg.norm(point-body.measured[i])/body.torso[i]
-        if distance < .45 and np.dot(u, v) < 0 and min(np.linalg.norm(u), np.linalg.norm(v)) > .04*body.torso[i]:
+        # An incoming ball travelling towards the camera may barely move in the image.
+        slow, fast = sorted(np.linalg.norm([u, v], axis=1) / body.torso[i])
+        if distance < .45 and np.dot(u, v) < 0 and slow > .01 and fast > .04:
             matches.append((distance, i))
     return min(matches)[1] if matches else None

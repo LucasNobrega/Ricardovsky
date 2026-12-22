@@ -32,23 +32,23 @@ def main():
         assert abs(rows[0]["contact_s"] * pose["fps"] - 162) <= 3
 
 
-def export_fixture(path):
+def export_fixture(path, name=NAME):
     """Store numerical input features only. No source images or model weights."""
     import cv2
     import numpy as np
 
     app = App.get()
-    p = json.loads(app.data.pose_path(NAME).read_text())
-    objects = json.loads(app.data.objects_path(NAME).read_text())
-    joints = np.full((266, 17, 2), np.nan, np.float32)
-    heads = np.full((266, 5, 3), np.nan, np.float32)
+    p = json.loads(app.data.pose_path(name).read_text())
+    objects = json.loads(app.data.objects_path(name).read_text())
+    joints = np.full((len(p["smooth"]), 17, 2), np.nan, np.float32)
+    heads = np.full((len(p["smooth"]), 5, 3), np.nan, np.float32)
     for i, (points, r) in enumerate(zip(p["smooth"], objects["racket"])):
         for j in (5, 6, 9, 10, 11, 12, 15, 16):
             if points[j]:
                 joints[i, j] = points[j]
         if r and not r.get("tracked") and not r.get("inferred"):
             heads[i] = r["kp"]
-    cap = cv2.VideoCapture(str(app.data.video_path(NAME)))
+    cap = cv2.VideoCapture(str(app.data.video_path(name)))
     masks = []
     while (frame := cap.read()[1]) is not None:
         hsv = cv2.cvtColor(cv2.resize(frame, (512, 288)), cv2.COLOR_BGR2HSV)

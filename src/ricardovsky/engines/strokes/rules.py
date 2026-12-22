@@ -131,6 +131,8 @@ class RuleStrokeSpotter(StrokeSpotter):
         """True, False, or None when the wrists are unseen: a two-handed backhand has the wrists together, a forehand
         has them far apart."""
         side = (b.racket[c, 0] - b.other[c, 0]) / b.torso[c]
+        if b.front:
+            side = -side
         return None if np.isnan(side) else bool(side > self.params.fh_spread)
 
     def drop(self, b, c):
