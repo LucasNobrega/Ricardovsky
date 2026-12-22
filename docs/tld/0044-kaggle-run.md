@@ -1,6 +1,6 @@
 # TLD-0044: Train the racket model on Kaggle with one command
 
-**Status:** Proposed · **Date:** 2026-12-23 · **PR:** [#151](https://github.com/LucasNobrega/Ricardovsky/pull/151) · **Issue:** [#150](https://github.com/LucasNobrega/Ricardovsky/issues/150)
+**Status:** Implemented · **Date:** 2026-12-23 · **PR:** [#151](https://github.com/LucasNobrega/Ricardovsky/pull/151) · **Issue:** [#150](https://github.com/LucasNobrega/Ricardovsky/issues/150)
 
 ## Goal
 Three runs on a free Kaggle GPU each took browser steps or a hand-written script, and one was wasted on old labels. Follows [TLD-0027](0027-own-racket-dataset.md).
