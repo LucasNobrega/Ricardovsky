@@ -176,7 +176,16 @@ Label strokes in the panel beside the video: pause, step with `,` / `.`, press `
 
 Body pose follows the largest detected person by box area at each sampled frame. With a calibrated court it selects separately on each half. A closer bystander can take over the automatic track.
 
-Pause on a clear frame, choose **Pick near player** or **Pick far player**, then click the player. Add another pick after a camera cut if needed. Run **Body pose** again to apply the picks. Use **Clear picks** and rerun to return to automatic selection. The far player requires Court.
+To follow one person instead ([TLD-0041](tld/0041-select-the-player.md)):
+
+1. Stop on a clear frame and choose **Select player** on the picture. Everybody detected in the frame gets a box and a letter. Step to another frame if the player has none.
+2. Click the player, or choose the letter under the picture. `Esc` cancels. **Select far player** does the same for the person across the net, and requires Court.
+3. Run **Body pose** again, then **Ball and racket**, then **Strokes**. The selection wins over size: when the player is lost, the track has a gap and nobody else takes over.
+4. A camera cut or somebody in front can end the tracking. The line under the picture says for how long the player is lost, and **Go to next gap** goes there. Select the player again and rerun.
+
+The same line lists the selections: go to one, or remove it with **×**. To change to another person, tick **Another player** while selecting. **Back to automatic** clears them all; run the steps again to apply it.
+
+Boxes need a pose file that lists everybody, which the default `baseline` pipeline writes. On an older file, or before the first Body pose, a click on the picture still works.
 
 The default in `[pose]` is `stitcher = "largest"`. Existing configurations that explicitly set `stitcher = "height"` keep the earlier track-based strategy.
 
