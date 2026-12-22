@@ -2,9 +2,9 @@
 // while one is active. A strokes run adds a stroke set (TLD-0012). onDone[step]() reloads what a finished job wrote.
 import { $, say } from "../common.js";
 import { timing } from "../pipeline-timing.js";
+import { RunAll, STEPS } from "./run-all.js"; // the #<step>-state/-run/-cancel/-progress ids
 
 const ACTIVE = ["queued", "running", "cancelling"];
-const STEPS = { pose: "Body pose", court: "Court", objects: "Ball and racket", strokes: "Strokes" }; // jobs.step -> name; the #<step>-state/-run/-cancel/-progress ids
 const two = (n) => String(n).padStart(2, "0");
 const stamp = (iso) => { // UTC from the API → local dd/mm/yyyy HH:MM
   const d = new Date(iso);
@@ -19,6 +19,7 @@ export class PipelinePanel {
     this.latest = {}; // the current video's latest job of each step
     this.seq = 0; // every refresh() supersedes the ones before it (and their timers)
     this.timer = null;
+    this.all = new RunAll(client, () => (this.video ? [this.video] : []), () => this.refresh());
     for (const step in STEPS) {
       $(`${step}-run`).onclick = (e) => this.action(e, `start ${STEPS[step].toLowerCase()}`, `/api/videos/${this.video.id}/jobs`, { step });
       $(`${step}-cancel`).onclick = (e) => this.latest[step] && this.action(e, "cancel", `/api/jobs/${this.latest[step].id}/cancel`);
@@ -33,7 +34,9 @@ export class PipelinePanel {
       say($(`${step}-state`), "loading…");
     }
     say($("pipeline-msg"), "");
+    say($("run-msg"), "");
     this.refresh();
+    this.all.refresh();
   }
 
   active() { return Object.values(this.latest).some((j) => ACTIVE.includes(j.status)); }
@@ -53,18 +56,17 @@ export class PipelinePanel {
     if (seq !== this.seq) return; // another video was selected, or a newer refresh started, meanwhile
     const was = this.latest;
     this.latest = r.jobs;
-    if (ACTIVE.includes(was.pose?.status) && r.jobs.pose?.status === "done") v.has_pose = true; // strokes can run now
+    const done = Object.keys(STEPS).filter((step) => ACTIVE.includes(was[step]?.status) && r.jobs[step]?.status === "done");
+    for (const step of done) v[`has_${step}`] = true; // strokes can run after the pose; Run all names what it replaces
     this.render(r.worker_online);
-    for (const step in STEPS) {
-      if (ACTIVE.includes(was[step]?.status) && r.jobs[step]?.status === "done") this.onDone[step](); // its result, without a reload
-    }
+    for (const step of done) this.onDone[step](); // its result, without a reload
     if (this.active()) this.timer = setTimeout(() => this.refresh(), 1000);
   }
 
   render(online) {
     const v = this.video;
     $("pipeline-empty").hidden = true;
-    $("steps").hidden = false;
+    $("steps").hidden = $("run-box").hidden = false;
     $("step-video").textContent = v.exists
       ? `✓ ${v.width}×${v.height} · ${v.fps.toFixed(3)} fps · ${v.duration_s.toFixed(1)} s`
       : "missing from data/";
@@ -80,7 +82,7 @@ export class PipelinePanel {
       cancelling: "cancelling…",
       done: `✓ ${[j.finished_at && stamp(j.finished_at), timing(j, v.duration_s), j.message].filter(Boolean).join(" · ")}`,
       failed: `failed: ${j.message || "unknown error"}`,
-      cancelled: "cancelled",
+      cancelled: j.message ? `cancelled: ${j.message}` : "cancelled", // the step before it failed (TLD-0043)
     }[j.status];
   }
 
@@ -114,5 +116,6 @@ export class PipelinePanel {
       if (err.status !== 409) say($("pipeline-msg"), `Could not ${what}: ${err.message}`, true); // 409: the state moved on, the refresh shows it
     }
     await this.refresh();
+    this.all.refresh();
   }
 }
