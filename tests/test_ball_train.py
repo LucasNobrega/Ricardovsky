@@ -71,12 +71,19 @@ def test_loss_is_lowest_at_the_target():
 
 
 def test_slim_starts_from_the_teacher():
-    """At the teacher's own width it is the teacher: every channel taken, each fed by the ones that fed it."""
+    """At the teacher's own width it is the teacher: every channel taken, each fed by the ones that fed it. Narrower, it
+    keeps the channels that say "ball", few and weak: without them its answers stop at the predictor's bias, under 0.5."""
     torch.manual_seed(0)
     teacher, same = TrackNetV3(4).eval(), TrackNetV3(4).eval()
     train.slim(same, {k: v.to(train.DEV) for k, v in teacher.state_dict().items()})
     x = torch.rand(1, 15, 32, 48)
     assert torch.equal(same(x), teacher(x))
+    state = teacher.state_dict()
+    state["predictor.weight"][-1], state["predictor.weight"][-1, 2] = -0.2, 0.1
+    state["up_block_3.conv_2.bn.weight"][2] = 0.5
+    half = TrackNetV3(2)
+    train.slim(half, {k: v.to(train.DEV) for k, v in state.items()})
+    assert sorted(half.predictor.weight[-1].flatten().tolist())[1] > 0, half.predictor.weight[-1]
 
 
 def test_train_then_detect():

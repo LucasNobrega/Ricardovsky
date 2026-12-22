@@ -124,15 +124,20 @@ def validate(net, plain, loader, rows):
 
 def slim(net, teacher):
     """The net started from the teacher's own channels (a state dict): in each layer those its batch norm lets through
-    most. From random weights a net this narrow takes far longer to see the ball at all (TLD-0045)."""
-    state, d = net.state_dict(), teacher["predictor.weight"].shape[1]
-    if state["predictor.weight"].shape[1] > d:
+    most, in the last one a quarter that say "ball" and the rest that say "not the ball" (few say "ball", and without them
+    no answer can pass the threshold). From random weights a narrow net takes far longer to see the ball at all (TLD-0045)."""
+    state, (_, d, _, _) = net.state_dict(), teacher["predictor.weight"].shape
+    n = state["predictor.weight"].shape[1]
+    if n > d:
         raise SystemExit(f"--width: at most {d}, the teacher's")
+    ball = teacher["predictor.weight"][-1, :, 0, 0].argsort()  # the last layer's channels, from "not the ball" to "ball"
+    ends = torch.cat([ball[:n - max(1, n // 4)], ball[-max(1, n // 4):]])
 
     def block(name, into):  # into: the channels kept of what the block reads; returns those kept of what it writes
         for conv, _ in getattr(net, name).named_children():
             at = f"{name}.{conv}"
-            keep = teacher[f"{at}.bn.weight"].abs().topk(len(state[f"{at}.bn.weight"])).indices.sort().values
+            keep = teacher[f"{at}.bn.weight"].abs().topk(len(state[f"{at}.bn.weight"])).indices
+            keep = (ends if at == "up_block_3.conv_2" else keep).sort().values
             state[f"{at}.conv.weight"] = teacher[f"{at}.conv.weight"][keep][:, into]
             for part in ("weight", "bias", "running_mean", "running_var"):
                 state[f"{at}.bn.{part}"] = teacher[f"{at}.bn.{part}"][keep]
