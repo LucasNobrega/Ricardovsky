@@ -1,6 +1,6 @@
 # TLD-0040: Measure every second frame of a fast video
 
-**Status:** Implemented · **Date:** 2026-12-23 · **PR:** —
+**Status:** Implemented · **Date:** 2026-12-23 · **PR:** [#143](https://github.com/LucasNobrega/Ricardovsky/pull/143)
 
 ## Goal
 The pipeline should be about 10x faster on the GTX 1060. Frames at 50 or 60 fps are 80 % of the library, and the `baseline` pipeline measured all of them: `[pose] max_fps = 30` ([TLD-0034](0034-pose-stride.md)) only applied to `motion`. This is the first of three steps. Next: [smaller networks](https://github.com/LucasNobrega/Ricardovsky/issues/141), then [ball and racket only where there is play](https://github.com/LucasNobrega/Ricardovsky/issues/142).
