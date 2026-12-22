@@ -76,3 +76,38 @@ class JointTests(unittest.TestCase):
         clip = swing()
         clip["smooth"][0][6] = clip["raw"][0][6] = None
         self.assertEqual(predict(clip, joint=True)["joint"], [None]*11)
+
+    def test_rigid_fit_handles_swapped_sides_and_a_weak_tip_in_foreshortening(self):
+        clip = swing()
+        points = clip["dets"][5][0][1]
+        for p in points:
+            p[1] = 100 + (p[1] - 100) * .6
+        points[0] = [20, 90, .05]
+        points[3], points[4] = points[4], points[3]
+        out = predict(clip, rigid=True)
+        fit = out["rigid"][5]
+        self.assertIn("joint", out)
+        np.testing.assert_allclose(fit["kp"][0][:2], [100, 64], atol=3)
+        self.assertLess(fit["kp"][3][0], fit["kp"][4][0])
+        self.assertEqual(fit["measured_butt"], [100, 103])
+        self.assertFalse(fit["face_ambiguous"])
+        self.assertGreater(fit["correction_px"][3], 17)
+
+    def test_edge_on_face_does_not_claim_a_side_orientation(self):
+        clip = swing()
+        pts = clip["dets"][5][0][1]
+        pts[3] = pts[4] = [100, 55, .9]
+        mid = predict(clip, rigid=True)["rigid"][5]
+        self.assertTrue(mid["face_ambiguous"])
+        self.assertIsNone(mid["kp"][3])
+        self.assertIsNone(mid["kp"][4])
+        np.testing.assert_allclose(mid["kp"][0][:2], [100, 40], atol=1)
+
+    def test_long_projection_has_lower_support_and_does_not_cross_discontinuous_poses(self):
+        clip = swing(25)
+        out = predict(clip, (1, 24), joint=True)["joint"]
+        self.assertEqual(out[12]["source"][0], "projected")
+        self.assertGreater(out[12]["uncertainty_px"][0], out[2]["uncertainty_px"][0])
+        clip["raw"][8:16] = clip["smooth"][8:16] = [None] * 8
+        broken = predict(clip, (1, 24), joint=True)["joint"]
+        self.assertIsNone(broken[12])

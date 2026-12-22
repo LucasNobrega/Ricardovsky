@@ -32,7 +32,7 @@ def windows(clip, lengths=GAPS):
                 yield a, a + size
 
 
-def predict(clip, window=None, *, selector=None, trackers=None, timings=None, joint=False):
+def predict(clip, window=None, *, selector=None, trackers=None, timings=None, joint=False, rigid=False):
     """Each method starts from fresh selection, with no labels or prior fitted tracks."""
     start, end = window or (0, 0)
     joints = clip["smooth"]
@@ -50,11 +50,15 @@ def predict(clip, window=None, *, selector=None, trackers=None, timings=None, jo
         begin = perf_counter()
         out[tracker.name] = tracker.track(near, joints, hand, clip["fps"], cuts)
         times[tracker.name] = times["raw"] + 1000 * (perf_counter() - begin)
-    if joint:
+    if joint or rigid:
         from ricardovsky.engines.racket.joint import fit
         begin = perf_counter()
         out["joint"] = fit(clip, near, out["held"], boundaries(clip))
         times["joint"] = times["held"] + 1000 * (perf_counter() - begin)
+        if rigid:
+            begin = perf_counter()
+            out["rigid"] = fit(clip, near, out["held"], boundaries(clip), rigid=True)
+            times["rigid"] = times["held"] + 1000 * (perf_counter() - begin)
     return out
 
 

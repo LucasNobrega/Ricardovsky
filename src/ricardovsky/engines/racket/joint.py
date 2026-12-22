@@ -6,7 +6,7 @@ from scipy.optimize import least_squares
 from scipy.sparse import diags, eye, kron, vstack
 
 from ricardovsky.engines.racket.arm import ArmState
-from ricardovsky.engines.racket.track import ARM, HANDLE, TOP
+from ricardovsky.engines.racket.track import ARM, BOTTOM, HANDLE, LEFT, RIGHT, TOP
 
 CONF = .3
 
@@ -59,35 +59,65 @@ def motion(times, scale):
     n = len(times)
     dt = np.diff(times) * 30
     diff = diags((-1 / dt, 1 / dt), (0, 1), shape=(n - 1, n))
-    length = kron(diff, diags([0, 0, .2, .2, .1, 0, 0, 0]))
+    length = kron(diff, diags([0, 0, .2, .2, .05, 0, 0, 0]))
     if n < 3:
         return length.tocsr()
     second = diags((-np.ones(n-2), np.ones(n-2)), (0, 1), shape=(n-2, n-1)) @ diff
     return vstack((length, kron(second, diags(1 / scale))), format="csr")
 
 
-def solve(state, data, times):
+def template(state, data, times):
+    """Robust shot-wide axial proportions. Side labels may flip as the face rolls."""
+    local = state.shape
+    measured = np.isfinite(data[:, 3:, 2])
+    reliable = measured[:, TOP] & measured[:, BOTTOM] & np.isfinite(local[:, BOTTOM, 0])
+    ratios = local[reliable, BOTTOM, 0]
+    ratios = ratios[(ratios > .1) & (ratios < .95)]
+    base = np.median(ratios) if ratios.size else .5
+    butt = local[reliable & measured[:, HANDLE], HANDLE, 0]
+    offset = np.median(butt) if butt.size else 0.
+    both = measured[:, LEFT] & measured[:, RIGHT]
+    cross = local[:, LEFT, 1] - local[:, RIGHT, 1]
+    order = cross[both & reliable & (abs(cross) > .02)]
+    sign = np.sign(np.median(order)) if order.size else -1
+    swap = both & (cross * sign < 0)
+    data[swap, 3 + LEFT:3 + RIGHT + 1] = data[swap, 3 + LEFT:3 + RIGHT + 1][:, ::-1]
+    width = np.linalg.norm(data[:, 3 + LEFT, :2] - data[:, 3 + RIGHT, :2], axis=1) / 2
+    width = interpolate(width, times)
+    mid = (1 + base) / 2
+    shape = np.tile([[1, 0], [base, 0], [offset, 0], [mid, 0], [mid, 0]], (len(times), 1, 1))
+    return shape, width * (sign or -1)
+
+
+def solve(state, data, times, rigid):
     angles = state.angles.copy()
     for col in angles.T:
         good = np.isfinite(col)
         col[good] = np.unwrap(col[good])
     angles = interpolate(angles, times)
     x = np.column_stack((state.shoulder, interpolate(state.lengths, times), angles))
-    shape = interpolate(state.shape, times)
-    regularizer = motion(times, np.array([6, 6, 5, 5, 7, .18, .21, .24]))
-    target = np.nan_to_num(data[:, :4, :2])
-    weight = np.nan_to_num(data[:, :4, 2:]) ** 2 / 2
+    if rigid:
+        shape, width = template(state, data, times)
+    else:
+        shape = interpolate(state.shape, times)
+    count = 8 if rigid else 4
+    regularizer = motion(times, np.array([6, 6, 5, 5, 14, .18, .21, .24]))
+    target = np.nan_to_num(data[:, :count, :2])
+    weight = np.nan_to_num(data[:, :count, 2:]) ** 2 / 2
 
     def project(values):
         p = values.reshape(x.shape)
+        if rigid:
+            shape[:, LEFT, 1] = np.nan_to_num(width) / np.maximum(p[:, 4], 1)
+            shape[:, RIGHT, 1] = -shape[:, LEFT, 1]
         return ArmState(p[:, :2], p[:, 2:5], p[:, 5:], shape).forward()
 
     def residual(values):
         arm, racket = project(values)
-        points = np.concatenate((arm, racket[:, :1]), axis=1)
+        points = np.concatenate((arm, racket[:, :count-3]), axis=1)
         return np.r_[((points - target) * weight).ravel(), regularizer @ values]
 
-    pattern = vstack((kron(eye(len(x)), np.ones((8, 8))), regularizer), format="csr")
+    pattern = vstack((kron(eye(len(x)), np.ones((2 * count, 8))), regularizer), format="csr")
     lower = np.full_like(x, -np.inf)
     lower[:, 2:5] = 0
     result = least_squares(residual, x.ravel(), jac_sparsity=pattern, loss="soft_l1",
@@ -123,8 +153,11 @@ def estimate(arm, points, data, times, i):
             "correction_px": errors, "uncertainty_px": uncertainty, "tracked": errors[TOP] is None}
 
 
-def fit(clip, selected, held, edges):
+def fit(clip, selected, held, edges, *, rigid=False):
     result = [None] * len(selected)
+    wrist = ARM[clip["hand"]][1]
+    missing = [i for i, row in enumerate(clip["smooth"]) if not row or not row[wrist]]
+    edges = sorted(set(edges).union(missing, (i + 1 for i in missing)))
     for start, stop in pairwise(edges):
         times = np.asarray(clip["seconds"][start:stop])
         pose, data, seed = inputs(clip, start, stop, selected, held)
@@ -132,7 +165,17 @@ def fit(clip, selected, held, edges):
         anchors = np.flatnonzero(np.isfinite(data[:, 3 + TOP, 2]) & np.isfinite(state.angles).all(axis=1))
         if not len(anchors):
             continue
-        arm, points = solve(state, data, times)
+        arm, points = solve(state, data.copy(), times, rigid)
         for i in range(anchors[0], anchors[-1]+1):
-            result[start+i] = estimate(arm[i], points[i], data[:, 3:], times, i)
+            row = estimate(arm[i], points[i], data[:, 3:], times, i)
+            butt = data[i, 3 + HANDLE, :2]
+            row["measured_butt"] = butt.tolist() if np.isfinite(butt).all() else None
+            if rigid:
+                row["face_ambiguous"] = bool(np.linalg.norm(points[i, LEFT] - points[i, RIGHT]) < 2)
+                if row["face_ambiguous"]:
+                    for side in (LEFT, RIGHT):
+                        row["source"][side] = "unavailable"
+                        for key in ("kp", "uncertainty_px", "correction_px"):
+                            row[key][side] = None
+            result[start+i] = row
     return result
