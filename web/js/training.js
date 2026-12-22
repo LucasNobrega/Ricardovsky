@@ -2,6 +2,7 @@
 // and its named points, drawn and edited on a canvas; saved whole per frame. The next frame is fetched while you label.
 // Coordinates are source pixels. GET /api/labelling/tasks, {task}/next, {task}/{video}/{frame}, PUT the same, stats.
 import { $, api, say, token } from "./common.js";
+import { editPoint, fitBox, geometry, traceHead, updateRacket } from "./racket-geometry.js";
 
 const HIT = 8; // CSS pixels: how close the pointer grabs a point or a corner
 const tasks = await api.get("/api/labelling/tasks");
@@ -325,10 +326,14 @@ class FrameEditor {
   hint() {
     this.progress();
     const o = this.objects[this.sel];
-    let text = "";
-    if (o && this.placing !== null) {
+    let text = this.task === "racket" ? "Drag from head tip (1) to handle end (3) to start a racket." : "";
+    if (o && this.task === "racket" && this.placing === 1 && o.points[0] && o.points[2]) {
+      text = "Click the head base (2). It snaps to the axis. Middle-click if hidden.";
+    } else if (this.drawingWidth()) {
+      text = "Drag from head left (4) to head right (5), or click each side separately.";
+    } else if (o && this.placing !== null) {
       text = `Click the ${tasks[this.task].point_labels[this.placing]} (${this.placing + 1}), middle-click if it is hidden. Esc stops.`;
-    } else if (o) text = "Drag inside the box to move the racket or drag a numbered dot to adjust one point.";
+    } else if (o) text = "Drag inside to move. Drag 1 or 3 to rotate and scale, 2 to slide the base, or 4 and 5 to adjust width.";
     $("place-hint").textContent = text;
     const tools = $("point-tools");
     tools.replaceChildren();
@@ -382,6 +387,13 @@ class FrameEditor {
     c.addEventListener("mousedown", (e) => e.button === 1 && e.preventDefault()); // no autoscroll on middle-click
     c.addEventListener("pointermove", (e) => this.move(e));
     c.addEventListener("pointerup", (e) => this.up(e));
+    c.addEventListener("pointercancel", () => {
+      if (!this.drag) return;
+      if (this.drag.kind !== "width") Object.assign(this, this.undo.pop());
+      this.drag = null;
+      this.hint();
+      this.draw();
+    });
     c.addEventListener("contextmenu", e => {
       e.preventDefault();
       if (!this.cur || this.drag) return;
@@ -436,18 +448,28 @@ class FrameEditor {
     return null;
   }
 
+  drawingWidth() {
+    const o = this.objects[this.sel];
+    return this.task === "racket" && this.placing === 3 && o && !o.points[3] && !o.points[4];
+  }
+
   down(e) {
     const hidden = e.button === 1; // middle-click: the point is hidden, placed where it would be
-    if (!this.cur || (e.button !== 0 && !hidden)) return;
+    if (!this.cur || this.drag || (e.button !== 0 && !hidden)) return;
     const p = this.clamp(this.toSrc(e));
     const h = this.hit(p);
     if (this.placing !== null && this.sel >= 0 && (hidden || h?.kind !== "point" || h.i !== this.sel)) {
+      if (!hidden && this.drawingWidth()) {
+        this.canvas.setPointerCapture(e.pointerId);
+        this.drag = { kind: "width", from: p, to: p };
+        return;
+      }
       return this.place(p, hidden);
     }
     if (hidden) return;
     this.canvas.setPointerCapture(e.pointerId);
     this.remember(); // a drag is one edit; a click that moves nothing is popped on up
-    if (!h) return (this.drag = { kind: "new", from: p, to: p });
+    if (!h) return (this.drag = { kind: this.task === "racket" && !e.shiftKey ? "axis" : "new", from: p, to: p });
     this.sel = h.i;
     this.drag = { ...h, from: p, orig: structuredClone(this.objects[h.i]), moved: false };
     this.hint();
@@ -457,7 +479,10 @@ class FrameEditor {
   place(p, hidden) {
     this.edit(() => {
       const o = this.objects[this.sel];
-      o.points[this.placing] = [...p.map((v) => Math.round(v * 10) / 10), hidden ? 1 : 2];
+      const point = [...p.map(v => Math.round(v * 10) / 10), hidden ? 1 : 2];
+      if (this.task === "racket") {
+        Object.assign(o, updateRacket(o, editPoint(o.points, this.placing, point, this.cur), this.cur));
+      } else o.points[this.placing] = point;
       const rest = o.points.findIndex((q, k) => k > this.placing && !q);
       this.placing = rest >= 0 ? rest : null;
     });
@@ -473,14 +498,18 @@ class FrameEditor {
         : hit?.kind === "box" ? "move" : hit ? ([0, 3].includes(hit.c) ? "nwse-resize" : "nesw-resize") : "crosshair";
       return;
     }
-    if (d.kind === "new") {
+    if (d.to) {
       d.to = p;
       return this.draw();
     }
     const o = this.objects[d.i], dx = p[0] - d.from[0], dy = p[1] - d.from[1];
     d.moved = true;
-    if (d.kind === "point") o.points[d.k] = [...p, d.orig.points[d.k][2]];
-    else if (d.kind === "box") {
+    if (d.kind === "point") {
+      const point = [...p, d.orig.points[d.k][2]];
+      if (this.task === "racket") {
+        Object.assign(o, updateRacket(d.orig, editPoint(d.orig.points, d.k, point, this.cur), this.cur));
+      } else o.points[d.k] = point;
+    } else if (d.kind === "box") {
       // A point can sit outside a resized box. Keep the whole annotation in the image.
       const [x0, y0, x1, y1] = d.orig.box;
       const points = d.orig.points.filter(Boolean);
@@ -496,11 +525,35 @@ class FrameEditor {
     this.draw();
   }
 
-  up() {
+  up(e) {
     const d = this.drag;
     this.drag = null;
     if (!d) return;
-    if (d.kind === "new") {
+    if (d.to) d.to = this.clamp(this.toSrc(e));
+    if (d.kind === "axis" || d.kind === "width") {
+      const point = p => [...p.map(v => Math.round(v * 10) / 10), 2];
+      const a = point(d.from), b = point(d.to);
+      const short = Math.hypot(a[0] - b[0], a[1] - b[1]) < 2;
+      if (d.kind === "width") {
+        if (short) return this.place(d.from, false);
+        this.edit(() => {
+          const o = this.objects[this.sel];
+          this.objects[this.sel] = updateRacket(o, [...o.points.slice(0, 3), a, b], this.cur);
+          this.placing = null;
+        });
+        return;
+      }
+      if (short) {
+        this.undo.pop();
+        this.sel = -1;
+      } else {
+        const points = [a, null, b, null, null];
+        this.objects.push({points, box: fitBox(points, this.cur)});
+        this.sel = this.objects.length - 1;
+        this.placing = 1;
+        this.source = "manual";
+      }
+    } else if (d.kind === "new") {
       const [x0, x1] = [d.from[0], d.to[0]].sort((a, b) => a - b), [y0, y1] = [d.from[1], d.to[1]].sort((a, b) => a - b);
       if (x1 - x0 < 2 || y1 - y0 < 2) { // a click on empty space: deselect
         this.undo.pop();
@@ -550,6 +603,17 @@ class FrameEditor {
     g.setTransform(s, 0, 0, s, -this.view.ox * s, -this.view.oy * s);
     g.drawImage(this.img, 0, 0);
     const colour = token("--racket"), line = (w) => (g.lineWidth = (w * k) / s);
+    const segment = (a, b) => {
+      if (!a || !b) return;
+      g.beginPath();
+      g.moveTo(a[0], a[1]);
+      g.lineTo(b[0], b[1]);
+      for (const [w, col] of [[3, token("--outline")], [1.5, colour]]) {
+        line(w);
+        g.strokeStyle = col;
+        g.stroke();
+      }
+    };
     this.objects.forEach((o, i) => {
       const [x0, y0, x1, y1] = o.box;
       g.setLineDash(this.source === "guess" ? [(6 * k) / s, (4 * k) / s] : []);
@@ -557,6 +621,16 @@ class FrameEditor {
         line(w);
         g.strokeStyle = col;
         g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      }
+      if (this.task === "racket") {
+        g.beginPath();
+        if (traceHead(g, geometry(o.points))) {
+          line(1.5);
+          g.strokeStyle = colour;
+          g.stroke();
+        }
+        segment(o.points[0], o.points[2]);
+        segment(o.points[3], o.points[4]);
       }
       g.setLineDash([]);
       o.points.forEach((q, n) => {
@@ -574,6 +648,7 @@ class FrameEditor {
       });
     });
     const d = this.drag;
+    if (d?.kind === "axis" || d?.kind === "width") segment(d.from, d.to);
     if (d?.kind === "new") {
       line(1.5);
       g.strokeStyle = colour;

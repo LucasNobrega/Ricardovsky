@@ -193,13 +193,31 @@ def carry_racket(page):
     assert len(saved) == 1
     page.keyboard.press("n")
     expect(info).to_contain_text("frame 3")
-    moved[1] = [48, 41, 1]
+    moved[1] = [44.5, 44.5, 1]  # the hidden base slides on the diagonal axis
     assert saved[1]["objects"] == [{"box": [15, 15, 85, 85], "points": moved}]
     page.keyboard.press("s")
     expect(info).to_contain_text("frame 4")
     for status in ["2 labelled", "1 empty", "1 skipped", "0 draft", "26 unreviewed"]:
         expect(page.locator("#frame-progress")).to_contain_text(status)
     expect(page.locator("#point-tools")).to_be_empty()
+
+    drag(50, 10, 0, 80)
+    expect(page.locator("#place-hint")).to_contain_text("snaps")
+    drag(65, 50, 0, 0)
+    expect(page.locator("#place-hint")).to_contain_text("head left")
+    drag(30, 30, 40, 0)
+    page.keyboard.press("z")
+    expect(page.locator("#place-hint")).to_contain_text("head left")
+    drag(30, 30, 40, 0)
+    page.keyboard.press("n")
+    expect(info).to_contain_text("frame 5")
+    assert saved[-1]["objects"][0]["points"] == [
+        [50, 10, 2], [50, 50, 2], [50, 90, 2], [30, 30, 2], [70, 30, 2]]
+    drag(50, 90, 40, -40)
+    page.keyboard.press("n")
+    expect(info).to_contain_text("frame 6")
+    assert saved[-1]["objects"][0]["points"] == [
+        [50, 10, 2], [70, 30, 2], [90, 50, 2], [50, 30, 2], [70, 10, 2]]
 
 
 if __name__ == "__main__":
