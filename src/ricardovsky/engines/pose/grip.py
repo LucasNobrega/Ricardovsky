@@ -1,14 +1,19 @@
 """Near player's hand joints, in source pixels. Keep the COCO body track intact."""
 import hashlib
 import logging
+import os
 import urllib.request
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from math import dist
 from pathlib import Path
+from queue import SimpleQueue
 from tempfile import NamedTemporaryFile
 
 import cv2
 import numpy as np
 
+THREADS = max(1, min(4, (os.cpu_count() or 2) // 2))  # landmarkers side by side: each uses one core
 WRIST = {"left": 9, "right": 10}
 URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
 SHA256 = "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"
@@ -90,32 +95,71 @@ class GripEstimator:
                                                min_hand_presence_confidence=.4)
         return mp, vision.HandLandmarker.create_from_options(options)
 
-    def detect(self, video, doc, tick):
+    def landmarkers(self):
+        """(mediapipe, THREADS landmarkers), or None when they can't be made."""
+        models = []
         try:
-            mp, detector = self.model()
+            for _ in range(THREADS):
+                mp, model = self.model()
+                models.append(model)
         except (ImportError, OSError, ValueError, RuntimeError) as error:
             logging.getLogger(__name__).warning("Hand landmarks unavailable, using wrists: %s", error)
+            for model in models:
+                model.close()
             return None
-        cap = cv2.VideoCapture(video)
+        return mp, models
+
+    def detect(self, video, doc, tick):
+        if (made := self.landmarkers()) is None:
+            return None
+        mp, models = made
         hits = {s: [None] * doc["frames"] for s in WRIST}
+        free = SimpleQueue()  # a landmarker is not thread-safe: each frame borrows one
+        for model in models:
+            free.put(model)
+
+        def look(frame, windows, joints):
+            model = free.get()
+            try:
+                return self.frame(frame, windows, joints, mp, model)
+            finally:
+                free.put(model)
+
+        def store(f, found):
+            for side, xy in found.result().items():
+                hits[side][f] = xy
+        pool, waiting = ThreadPoolExecutor(THREADS), deque()
         try:
-            with detector as model:
-                for f, raw in enumerate(doc["raw"]):
-                    joints = [p[:2] if p else None for p in raw]
-                    if not cap.grab():
-                        break
-                    tick(f + 1)
-                    if f % doc["params"]["stride"]:
-                        continue
-                    windows = crops(joints, doc["width"], doc["height"])
-                    if windows:
-                        ok, frame = cap.retrieve()
-                        if ok:
-                            for side, xy in self.frame(frame, windows, joints, mp, model).items():
-                                hits[side][f] = xy
+            for f, *job in self.jobs(video, doc, tick):
+                waiting.append((f, pool.submit(look, *job)))
+                if len(waiting) > 2 * THREADS:  # decoding is faster: never hold more than a few frames
+                    store(*waiting.popleft())
+            while waiting:
+                store(*waiting.popleft())
+        finally:
+            pool.shutdown(cancel_futures=True)  # waits for the running ones: a landmarker closes only when idle
+            for model in models:
+                model.close()
+        return hits
+
+    @staticmethod
+    def jobs(video, doc, tick):
+        """(frame number, image, windows, joints) of each posed frame with a wrist to look at."""
+        cap = cv2.VideoCapture(video)
+        try:
+            for f, raw in enumerate(doc["raw"]):
+                if not cap.grab():
+                    break
+                tick(f + 1)
+                if f % doc["params"]["stride"]:
+                    continue
+                joints = [p[:2] if p else None for p in raw]
+                if windows := crops(joints, doc["width"], doc["height"]):
+                    ok, frame = cap.retrieve()
+                    if ok:
+                        yield f, frame, windows, joints
         finally:
             cap.release()
-        return hits
 
     @staticmethod
     def frame(frame, windows, joints, mp, model):
