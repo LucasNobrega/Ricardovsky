@@ -134,6 +134,7 @@ AUC is the chance that a right detection scores above a wrong one (0.5 is a coin
 | joints seen | 0.383 | 0.411 | 0.316 |
 
 - **Sure gains.** The squared error against right or wrong falls from 0.181 to 0.154, and the type AUC rises by 0.07. Both hold when the videos are resampled (95%: 0.016 to 0.038, and 0.013 to 0.168). The two other AUC changes are within noise.
+- **A second round** (other folds, seed 1) agrees: squared error 0.198 to 0.167, type AUC 0.764 to 0.883, right or not 0.790 to 0.805. Telling a real stroke from none falls a little in both rounds (0.780 to 0.758 here), within noise each time.
 - **Unlabelled footage.** A detection more than 2 s before the first label or after the last is unknown and left out (65 of 2,146). Between them, a detection without a label counts as wrong. Some are real strokes nobody labelled, so every share is a lower bound.
 - **Tried, not kept.** A logistic fit, checked on folds it never saw, brings the squared error to 0.141 on this score and to 0.126 on all the parts together. It would also learn the missing labels as mistakes, and it is tied to one trained net. Worth another look once whole videos are reviewed.
 
