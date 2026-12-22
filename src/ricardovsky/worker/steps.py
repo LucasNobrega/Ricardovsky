@@ -118,8 +118,11 @@ is not the player, after a changeover (TLD-0035)."""
             info = s.videos.get(vid)
             shots, person = s.court.shots_of(filename), info["player_person"]
             pose.update(camera=info.get("camera"), viewpoint=info.get("viewpoint"))
-        pred, far = near_only(self.spotter.detect(pose, hand or "right", self.objects(filename)), court_track(pose, shots),
-                              pose["fps"])
+        from ricardovsky.engines.strokes.relative import dominant_hand
+
+        objects = self.objects(filename)
+        hand = dominant_hand(hand, objects)
+        pred, far = near_only(self.spotter.detect(pose, hand, objects), court_track(pose, shots), pose["fps"])
         other = 0
         if person is not None and pose.get("people"):  # the opponent on the near half after a changeover (TLD-0035)
             pred, other = the_players(pred, pose["people"], person, pose["fps"])
@@ -175,6 +178,13 @@ class ObjectsStep(Step):
         if racket_weights.is_file():
             rackets = self.rackets(video, racket_weights, pose, hand, ball, sorted({*ball["cuts"], *doc["id_switches"]}),
                                    lambda x: progress(share + x * (1 - share)))
+            if doc.get("hands"):
+                from ricardovsky.engines.pose.grip import grips
+
+                for f, row in enumerate(rackets):
+                    hands = {side: pts[f] for side, pts in doc["hands"].items() if f < len(pts)}
+                    if contact := grips(row, hands):
+                        row["grips"] = contact
         self.write(self.data.objects_path(filename), self.document(filename, ball, rackets, racket_weights), progress)
         return self.summary(ball, rackets)
 

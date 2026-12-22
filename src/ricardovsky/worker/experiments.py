@@ -12,6 +12,7 @@ from ricardovsky.domain.movement import court_track, near_only
 from ricardovsky.engines.strokes import kinematics, learned
 from ricardovsky.engines.strokes import train as training
 from ricardovsky.engines.strokes.evaluate import StrokeEvaluator
+from ricardovsky.engines.strokes.relative import dominant_hand
 from ricardovsky.storage.data_dir import DataDir
 from ricardovsky.storage.experiments import Experiments, digest, fingerprint
 from ricardovsky.worker import splits as plans
@@ -60,7 +61,7 @@ def sequences(data, v, rules, held, record):
     opts = record["options"]
     pose, objects, hashes = inputs(data, name, held or any(opts.get(k) for k in ("cues", "racket", "robust")))
     pose.update(camera=v["camera"], viewpoint=v.get("viewpoint"))
-    hand = v["hand"] or "right"
+    hand = dominant_hand(v["hand"], objects)
     x = learned.inputs(rules, pose, hand, objects, opts) if pose["smooth"] else None
     if "reviewed" in v:
         examples = training.reviewed_examples(pose, hand, v["labels"], v["reviewed"], encoded=x,
@@ -151,7 +152,8 @@ def validate_split(args, splits, cameras):
 
 def prediction(spotter, v, pose, objects, shots):
     pose.update(camera=v.get("camera"), viewpoint=v.get("viewpoint"))
-    pred, far = near_only(spotter.detect(pose, v["hand"] or "right", objects), court_track(pose, shots), pose["fps"])
+    hand = dominant_hand(v["hand"], objects)
+    pred, far = near_only(spotter.detect(pose, hand, objects), court_track(pose, shots), pose["fps"])
     scope = {k: v[k] for k in ("reviewed", "duration_s", "players") if k in v}
     return {"name": v["filename"], "fps": v["fps"], "labels": v["labels"], "pred": pred, "far": far,
             "view": v.get("viewpoint") or v.get("camera") or "unknown", **scope}

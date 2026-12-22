@@ -26,7 +26,10 @@ class PosePipeline:
         clicks on each player (#49), or None.
         Returns (keypoints file as a dict, raw (frames, 17, 3), smoothed (frames, 17, 2), frame count in the metadata)."""
         fps, meta_frames, width, height = self.probe(video)
-        tick = progress and (lambda n: progress(min(n / max(meta_frames, 1), 0.99)))
+        models = getattr(self.estimator, "models", None)
+        hands = self.params.hands and models is not None and (models / "hand_landmarker.task").is_file()
+        share = .75 if hands else 1.
+        tick = progress and (lambda n: progress(share * min(n / max(meta_frames, 1), 0.99)))
         self.k = k = self.stride(fps)
         boxes, kp, samples = self.estimator.track(video, tick, stride=k)
         # the frames: the last sample is frame (samples - 1) k; the metadata's count when it agrees, else up to k - 1
@@ -49,8 +52,19 @@ class PosePipeline:
             far_raw, far_switches = player("far")
             who = people(video, (raw, switches), (far_raw, far_switches), self.params.conf)  # TLD-0035
             far = far_raw, self.smoother.smooth(far_raw, fps, cuts=far_switches), far_switches, who[1]
-        return (contract(video, fps, width, height, raw, sm, self.record(), switches, far, who and who[0]), raw, sm,
-                meta_frames)
+        doc = contract(video, fps, width, height, raw, sm, self.record(), switches, far, who and who[0])
+        if hands:
+            from ricardovsky.engines.pose.grip import GripEstimator
+
+            def hand_progress(n):
+                if progress:
+                    progress(share + (1-share) * min(n / frames, .99))
+
+            hits = GripEstimator(models).detect(video, doc, hand_progress)
+            if hits is not None:
+                doc["hands"] = hits
+        doc["params"]["hands"] = "hands" in doc
+        return doc, raw, sm, meta_frames
 
     def stride(self, fps):
         """Pose on every k-th frame: a 60 fps video at max_fps 30 takes half the time; 1 below 1.5 x max_fps."""
