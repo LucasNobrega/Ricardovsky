@@ -3,6 +3,7 @@ its result back; a broken rule raises a domain error (domain/errors.py) that the
 import errno
 import json
 import logging
+import math
 import os
 import random
 import time
@@ -13,7 +14,7 @@ import cv2
 
 from ricardovsky.domain import court as model
 from ricardovsky.domain.errors import Conflict, Invalid, NoSpace, NotFound, TooLarge
-from ricardovsky.domain.geometry import Court, Net, framing, glides
+from ricardovsky.domain.geometry import Court, CourtCameras, Net, framing, glides
 from ricardovsky.domain.labelling import (
     TASKS,
     candidates,
@@ -428,7 +429,14 @@ class LabelService(Service):
             video = s.videos.get(vid)
             self.inside(video, n)
             label = s.labels.get(name, vid, n)
-        return {"video_id": vid, "filename": video["filename"], "frame": n, "fps": video["fps"],
+            shots = s.court.shots_of(video["filename"])
+        court = next((kp for start, end, kp in shots if start <= n < end), None)
+        camera = CourtCameras([], video["width"], video["height"]).fit(court) if court else None
+        focal = None
+        if camera:
+            # First row of K R after subtracting the principal point term.
+            focal = round(math.hypot(*(camera.p[0, :3] - video["width"]/2 * camera.p[2, :3])), 1)
+        return {"court_focal_px": focal, "video_id": vid, "filename": video["filename"], "frame": n, "fps": video["fps"],
                 "width": video["width"], "height": video["height"], "label": label,
                 "guess": self.guess(name, video, n) if suggestion is None else suggestion}
 

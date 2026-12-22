@@ -27,6 +27,14 @@ The [editor and playback overlay](../../web/js/racket-geometry.js) derive centre
 
 The API, saved labels and YOLO targets retain their five-point order and visibility flags. Baseline playback draws the measured points. The optional motion overlay projects the displayed head base onto the tip-to-handle axis. It leaves the stored detections intact.
 
+### Racket preview
+
+The [preview selector](../../web/js/racket-preview.js) changes only the drawing. Original 2D aligns an ellipse with the shaft. Projected 2D uses both marked chords so the rim can tilt relative to the shaft. Rigid 3D (default) fits a nominal 685 mm racket with a 340 × 260 mm head and a 22 mm rim thickness.
+
+After all five points are placed, `POST /api/labelling/racket/project` [fits both planar pose candidates](../../src/ricardovsky/domain/racket_projection.py) with IPPE and refines each by minimizing reprojection error. The preview uses the lower RMS error in source pixels. An ambiguous angle means two distinct orientations fit within 1 px RMS of each other. During dragging or when a fit fails, the editor uses Projected 2D. Each fit uses only the current marks and camera parameters.
+
+The camera assumes a centred principal point and square pixels. Focal length comes from the shot's court calibration when available, otherwise it defaults to the image width. Enter a focal length in pixels to override it for this video in this browser. Clear the field to resume automatic selection. Treat depth and tilt as estimates.
+
 ## Design
 ```
 /training (web/training.html, js/training.js)

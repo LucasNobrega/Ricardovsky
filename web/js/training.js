@@ -2,7 +2,8 @@
 // and its named points, drawn and edited on a canvas; saved whole per frame. The next frame is fetched while you label.
 // Coordinates are source pixels. GET /api/labelling/tasks, {task}/next, {task}/{video}/{frame}, PUT the same, stats.
 import { $, api, say, token } from "./common.js";
-import { editPoint, fitBox, geometry, traceHead, updateRacket } from "./racket-geometry.js";
+import { editPoint, fitBox, updateRacket } from "./racket-geometry.js";
+import { RacketPreview } from "./racket-preview.js";
 
 const HIT = 8; // CSS pixels: how close the pointer grabs a point or a corner
 const tasks = await api.get("/api/labelling/tasks");
@@ -24,6 +25,7 @@ class FrameEditor {
     this.view = { z: 1, ox: 0, oy: 0 }; // zoom, and the source pixel at the canvas's top left
     this.drag = null;
     this.drafts = new Map();
+    this.preview = new RacketPreview(api, () => this.draw());
     this.controls();
     this.pointer();
     new ResizeObserver(() => this.fit()).observe($("canvas-box"));
@@ -598,6 +600,7 @@ class FrameEditor {
     const g = this.canvas.getContext("2d"), c = this.canvas;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, c.width, c.height);
+    this.preview.frame(this.cur);
     if (!this.cur || !this.img) return;
     const s = this.scale(), k = devicePixelRatio;
     g.setTransform(s, 0, 0, s, -this.view.ox * s, -this.view.oy * s);
@@ -623,14 +626,9 @@ class FrameEditor {
         g.strokeRect(x0, y0, x1 - x0, y1 - y0);
       }
       if (this.task === "racket") {
-        g.beginPath();
-        if (traceHead(g, geometry(o.points))) {
-          line(1.5);
-          g.strokeStyle = colour;
-          g.stroke();
-        }
-        segment(o.points[0], o.points[2]);
-        segment(o.points[3], o.points[4]);
+        line(1.5);
+        g.strokeStyle = colour;
+        this.preview.draw(g, o, segment, !!this.drag, i === Math.max(0, this.sel));
       }
       g.setLineDash([]);
       o.points.forEach((q, n) => {
