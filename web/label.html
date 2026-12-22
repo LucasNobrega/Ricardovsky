@@ -222,6 +222,13 @@
       <details id="pipeline-box" open>
         <summary><h2 id="pipeline-h">Pipeline</h2></summary>
         <p id="pipeline-empty" class="hint">Select a video to see its processing steps.</p>
+        <div id="run-box" class="run" hidden>
+          <label class="inline" title="Tells the near player from the far one. A court already found is used without this; slow where there is none to find"><input type="checkbox" id="run-court"> Find the court first</label>
+          <button type="button" id="run-all" aria-describedby="run-note">Run all steps</button>
+          <p id="run-note" class="hint"></p>
+          <p id="run-msg" class="hint" role="status"></p>
+          <div id="queue" hidden><span id="queue-text"></span> <button type="button" id="queue-cancel">Cancel all queued</button></div>
+        </div>
         <ol id="steps" class="steps" hidden>
           <li><span class="n" aria-hidden="true">1</span><span class="step-name">Video</span>
             <span id="step-video"></span></li>

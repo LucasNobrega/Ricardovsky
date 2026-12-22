@@ -45,10 +45,12 @@ class VideoService(Service):
     """The library (TLD-0002): the videos in data/, their metadata and their files."""
 
     def view(self, video):
-        """A video as the pages get it. has_pose: a pose file exists, from a pipeline run or from make pose."""
+        """A video as the pages get it. has_pose: a pose file exists, from a pipeline run or from make pose; has_objects:
+        a ball and racket file does."""
         data = self.app.data
         return {**video, "exists": data.video_path(video["filename"]).is_file(),
-                "has_pose": data.pose_path(video["filename"]).is_file()}
+                "has_pose": data.pose_path(video["filename"]).is_file(),
+                "has_objects": data.objects_path(video["filename"]).is_file()}
 
     def suffixes(self):
         return {e.lower() for e in self.app.settings.upload.extensions}  # [upload] extensions (TLD-0008)
@@ -358,23 +360,55 @@ class JobService(Service):
 
     NEEDS_POSE = frozenset({"objects"})  # steps that read the pose file (the strokes step fails in the worker instead, TLD-0012)
 
+    ALL = ("court", "pose", "objects", "strokes")  # Run all (TLD-0043): each step after the ones whose result it reads
+
+    def add(self, s, vid, step):
+        """The new job's id. A pose job still to finish is as good as its file: if it fails, the DB cancels this one too."""
+        video = s.videos.get(vid)
+        if (step in self.NEEDS_POSE and not self.app.data.pose_path(video["filename"]).is_file()
+                and s.jobs.latest(vid).get("pose", {}).get("status") not in ("queued", "running")):
+            raise Conflict(f"{step} needs the body pose: run Body pose first")
+        return s.jobs.add(vid, step)
+
     def queue(self, vid, step):
         with self.session() as s:
-            video = s.videos.get(vid)
-            if step in self.NEEDS_POSE and not self.app.data.pose_path(video["filename"]).is_file():
-                raise Conflict(f"{step} needs the body pose: run Body pose first")
-            return s.jobs.get(s.jobs.add(vid, step))
+            return s.jobs.get(self.add(s, vid, step))
+
+    def queue_all(self, vids, court):
+        """Every step of each video, one video after the other. A video with a job still active is skipped: its new
+        steps would run after the old ones, in the wrong order."""
+        queued, skipped = 0, []
+        with self.session() as s:
+            busy = {j["video_id"] for j in s.jobs.active()}
+            for vid in dict.fromkeys(vids):
+                if vid in busy:
+                    skipped.append(vid)
+                    continue
+                for step in self.ALL if court else self.ALL[1:]:
+                    self.add(s, vid, step)
+                    queued += 1
+        return {"queued": queued, "skipped": skipped}
+
+    def active(self):
+        with self.session() as s:
+            return {"worker_online": self.online(), "jobs": s.jobs.active(), "pace": s.jobs.pace()}
+
+    def cancel_queued(self):
+        with self.session() as s:
+            return {"cancelled": s.jobs.cancel_queued()}
+
+    def online(self):
+        """Whether the worker's heartbeat is fresh."""
+        try:
+            return time.time() - self.app.data.heartbeat.stat().st_mtime < WORKER_TIMEOUT_S
+        except FileNotFoundError:
+            return False
 
     def status(self, vid):
-        """The latest job of each step ({step: job}), and whether the worker's heartbeat is fresh."""
+        """The latest job of each step ({step: job}), and whether the worker is online."""
         with self.session() as s:
             s.videos.get(vid)
-            jobs = s.jobs.latest(vid)
-        try:
-            online = time.time() - self.app.data.heartbeat.stat().st_mtime < WORKER_TIMEOUT_S
-        except FileNotFoundError:
-            online = False
-        return {"worker_online": online, "jobs": jobs}
+            return {"worker_online": self.online(), "jobs": s.jobs.latest(vid)}
 
     def cancel(self, jid):
         """queued -> cancelled at once; running -> cancelling, and the worker stops it at its next progress write."""

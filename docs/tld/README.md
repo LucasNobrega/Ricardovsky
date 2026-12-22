@@ -42,3 +42,4 @@
 | [0038](0038-analytics.md) | Data science dashboard | Implemented | [#90](https://github.com/LucasNobrega/Ricardovsky/pull/90) |
 | [0039](0039-stroke-review-queue.md) | Stroke review queue | Implemented | [#138](https://github.com/LucasNobrega/Ricardovsky/pull/138) |
 | [0040](0040-every-second-frame.md) | Measure every second frame of a fast video | Implemented | [#143](https://github.com/LucasNobrega/Ricardovsky/pull/143) |
+| [0043](0043-run-all-steps.md) | Run every step of a video, or of several, in one action | Proposed | — |

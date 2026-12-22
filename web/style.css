@@ -216,6 +216,12 @@ kbd { font-family: ui-monospace, monospace; font-size: 0.85em; padding: 0 0.3rem
 .step-name { font-weight: 600; }
 .step-state { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem var(--space-1); font-variant-numeric: tabular-nums; }
 .steps progress { width: 8rem; accent-color: var(--accent); }
+.run { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding-bottom: var(--space-2); } /* Run all (TLD-0043), here and on Home */
+.run .hint { flex-basis: 100%; margin: 0; }
+.run button:disabled { color: var(--muted); border-color: var(--border); cursor: not-allowed; }
+.home .run { position: sticky; top: 0; z-index: 1; background: var(--surface); padding-block: var(--space-1); border-bottom: 1px solid var(--border); }
+.videos label { color: inherit; cursor: pointer; }
+#queue { font-variant-numeric: tabular-nums; }
 .steps .off { color: var(--muted); }
 .steps button:disabled { color: var(--muted); border-color: var(--border); cursor: not-allowed; }
 #meta { display: grid; gap: 0.35rem; }
