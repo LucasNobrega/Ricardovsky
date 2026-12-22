@@ -171,7 +171,8 @@ class Run:
         if was["width"] != self.a.width:
             raise SystemExit(f"{self.out / LAST} is a run at width {was['width']}: give another --out, or delete it")
         for name in ("net", "opt", "scaler"):
-            getattr(self, name).load_state_dict(was[name])
+            if was[name]:  # the scaler's is empty after a run in fp32
+                getattr(self, name).load_state_dict(was[name])
         self.before, self.history = was["hours"], was["history"]
         print(f"going on after epoch {len(self.history)}, {self.before:.2f} h", flush=True)
 

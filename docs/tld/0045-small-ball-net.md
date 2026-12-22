@@ -27,10 +27,11 @@ Proposed: **at most 0.02 under today's network, both measured with `make eval-ba
 
 | | TLD-0011, TLD-0040 | `make eval-ball` | Lowest proposed |
 |---|---|---|---|
-| Every frame measured | 0.918 | TODAY | **0.880** |
-| Frames between two measured ones (`--skipped`) | 0.881, on 16 clips | to run on the GPU first (5 minutes) | **0.02 under that** |
+| Every frame measured | 0.918 | 0.900, on 2 in 3 of the labels (CPU) | **0.880** |
+| Frames between two measured ones (`--skipped`) | 0.881, on 16 clips | not run yet | **0.02 under that** |
 
-- **The command is right where it can be checked:** on the 16 clips of TLD-0040 it gives today's network 0.927, against 0.928 there. The other 27 clips are harder. How TLD-0011 got 0.918 on all 43 was not kept; a background from the whole clip does not explain it.
+- **The command is right where it can be checked:** on the 16 clips of TLD-0040 it gives today's network 0.927, against 0.928 there. The other 27 clips are harder. How TLD-0011 got 0.918 on all 43 was not kept; a background from the whole clip does not explain it (tried on 4 of the worst clips).
+- **First, on the GPU, about 10 minutes:** `make eval-ball` and `make eval-ball ARGS=--skipped` for today's network on every label. Both limits move with what they say.
 - **Why 0.02.** A 60 fps video today has half its frames measured and half estimated, and an estimated frame scores 0.047 less: 0.024 less on average. A network at most 0.02 worse, asked on every frame, is still a little better than that, and at about 19 ms faster than 65 ms on every second frame. So within 0.02 there is a way to lose nothing at 60 fps. (It would need its own setting: `max_fps` moves the pose and the racket too.)
 - **Why not less.** At 25 and 30 fps it costs one ball in 50, and the test set itself is only good to about 0.01 (1947 visible balls in 43 clips).
 - **Below the limit** it stays selectable and today's stays the default. The default changes only with the owner's agreement, whatever the score.

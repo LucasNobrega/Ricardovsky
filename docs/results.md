@@ -208,3 +208,4 @@ Two forehand compilations stand out. Camera angle is a possible explanation. The
 | Date | What | Result | Source |
 |---|---|---|---|
 | — | TrackNetV3 with RacketVision's tennis weights, frame alignment check | F1 0.918, or 0.597 shifted by one frame | [TLD-0011](tld/0011-ball-and-racket-tracking.md) |
+| 2026-12-23 | The same network with `make eval-ball`, on 2 in 3 of the labels of the 43 test clips | F1 0.900 (precision 0.938, recall 0.864); 0.927 on the 16 clips of TLD-0040, 0.928 there | [TLD-0045](tld/0045-small-ball-net.md) |
