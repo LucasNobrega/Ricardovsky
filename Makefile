@@ -13,7 +13,7 @@ COMPOSE := RICARDOVSKY_HOST_PORT=$(PORT) RICARDOVSKY_HOST_DATA=$(DATA) RICARDOVS
 PY ?= .venv/bin/python
 APP_PY ?= .venv-app/bin/python
 
-.PHONY: benchmark-racket final-racket split-dataset deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket kaggle-racket train-racket eval-racket train-strokes experiment-strokes experiments compare-experiments promote-model rollback-model
+.PHONY: test-ferrer benchmark-racket final-racket split-dataset deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket kaggle-racket train-racket eval-racket train-strokes experiment-strokes experiments compare-experiments promote-model rollback-model
 
 deploy: ## build and start the web app, wait until healthy, then (re)start the worker service
 	mkdir -p $(DATA) $(VIDEOS)  # else docker creates them as root and the app can't write the DB or uploads
@@ -43,6 +43,9 @@ status: ## container state + health
 	@curl -fsS $(URL)/api/health || echo "not responding"
 	-@systemctl --user status ricardovsky-worker --no-pager --lines 0
 
+test-ferrer: ## full local Ferrer regression, requires the original video, pose and weights
+	$(PY) -m tests.ferrer_video
+
 test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 	$(APP_PY) -m ruff check .
 	$(APP_PY) -m tests.test_api
@@ -60,7 +63,7 @@ test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 	$(PY) -m tests.test_court
 	$(PY) -m tests.test_objects
 	$(PY) -m tests.test_reconstruction
-	$(PY) -m unittest tests.test_joint tests.test_cues
+	$(PY) -m unittest tests.test_joint tests.test_cues tests.test_slow_motion
 	$(PY) -m tests.test_vision
 	$(PY) -m tests.test_racket_dataset
 	$(PY) -m tests.test_learned

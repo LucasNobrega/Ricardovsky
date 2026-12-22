@@ -69,8 +69,8 @@ class Experiments(unittest.TestCase):
                 out[:, 2, 35:65] = 12
                 return out
 
-        for speed, expected in [(1000., "net"), (8., "both")]:
-            params = learned.LearnedParams(candidate_fusion=True, decode_v2=True, min_speed=speed)
+        for travel, expected in [(1000., "net"), (1.15, "both")]:
+            params = learned.LearnedParams(candidate_fusion=True, decode_v2=True, wrist_travel=travel)
             spot = learned.HybridStrokeSpotter(params, Forehand())
             row, = spot.detect(pose(forehand_swing()))
             self.assertEqual((row["type"], row["proposal"]), ("forehand", expected))

@@ -31,7 +31,7 @@ class FusionParams(StrokeParams):
 
 @register("strokes.spotter", "fusion")
 class FusionStrokeSpotter(RuleStrokeSpotter):
-    """v1's candidates (wrist-speed peaks), start and end; contact and class from the ball and the racket where seen."""
+    """Wrist and racket candidates, start and end; contact and class from the ball and the racket where seen."""
 
     Params = FusionParams
 
@@ -61,16 +61,16 @@ class FusionStrokeSpotter(RuleStrokeSpotter):
 
     def meet(self, b, c):
         """(t in frames, (x, y)) where the ball turned at the racket near the wrist-speed peak c, or None. Every split
-        of the ball's points within search_s of c is tried: a quadratic x(t), y(t) through fit_frames points each side,
+        of the ball's points within a quarter swing of c is tried: a quadratic x(t), y(t) through fit_frames points each side,
         meeting between the last point before and the first after; the split whose fits are closest wins. It counts
         only when the ball turned there and the meeting point is within reach of the racket."""
         if c in b.meets:
             return b.meets[c]
         p, seen = self.params, np.flatnonzero(np.isfinite(b.ball[:, 0]))
-        s_max, k, best = max(1, round(p.search_s * b.fps)), max(3, p.fit_frames), None
-        if p.valid_contacts:
-            group = np.searchsorted(b.cuts, c, side="right")
-            seen = seen[np.searchsorted(b.cuts, seen, side="right") == group]
+        a, e = getattr(b, "swing", (c-3, c+3))
+        s_max, k, best = max(2, (e-a)//4), max(3, p.fit_frames), None
+        group = np.searchsorted(b.cuts, c, side="right")
+        seen = seen[np.searchsorted(b.cuts, seen, side="right") == group]
         times = []
         for split in range(c - s_max, c + s_max + 1):
             pre, post = seen[seen <= split][-k:], seen[seen > split][:k]
@@ -89,7 +89,7 @@ class FusionStrokeSpotter(RuleStrokeSpotter):
     def plausible(self, b, c, t, xy, va, vb):
         p = self.params
         fast = max(np.linalg.norm(va), np.linalg.norm(vb))
-        turned = fast * b.fps / b.torso[c] >= p.ball_speed and np.linalg.norm(va - vb) >= p.turn * fast
+        turned = fast * p.fit_frames / b.torso[c] >= .2 and np.linalg.norm(va - vb) >= p.turn * fast
         return turned and self.at_racket(b, round(float(t)), xy)
 
     def flight(self, b, c, frames):
@@ -112,7 +112,7 @@ class FusionStrokeSpotter(RuleStrokeSpotter):
             return None
         grid = np.arange(pre[-1], post[0] + 1e-9, 0.05) - c
         xa, xb = (np.stack([np.polyval(q[:, i], grid) for i in (0, 1)], -1) for q in (qa, qb))
-        inside = np.abs(grid) <= s_max  # the meeting point too stays within search_s of the wrist peak
+        inside = np.abs(grid) <= s_max  # the meeting point too stays inside the swing search window
         if not inside.any():
             return None
         grid, xa, xb = grid[inside], xa[inside], xb[inside]
@@ -144,7 +144,8 @@ class FusionStrokeSpotter(RuleStrokeSpotter):
 
     def forehand(self, b, c):
         m = self.meet(b, c)
-        if m:
+        if m and not b.front and not (hasattr(b, "measured") and np.isfinite(b.measured[c]).all() and
+                                     np.linalg.norm(b.racket[c]-b.other[c]) < .35 * b.torso[c]):
             side = (m[1][0] - b.hips[c, 0]) / b.torso[c]
             if abs(side) > self.params.ball_side:
                 return bool(side > 0)
@@ -152,9 +153,8 @@ class FusionStrokeSpotter(RuleStrokeSpotter):
 
     def drop(self, b, c):
         """The racket head's fall through contact where it is seen at both ends (within 2 frames), else the wrist's."""
-        frame, p = lambda s: round(s * b.fps), self.params
         ends = []
-        for f in (max(c - frame(p.swing_s), 0), min(c + frame(p.swing_s), len(b.pts) - 1)):
+        for f in b.swing:
             seen = [g for g in range(max(f - 2, 0), min(f + 3, len(b.head))) if np.isfinite(b.head[g, 1])]
             ends.append(b.head[min(seen, key=lambda g: abs(g - f)), 1] if seen else np.nan)
         if np.isfinite(ends).all():
