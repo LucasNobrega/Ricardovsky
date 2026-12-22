@@ -23,7 +23,8 @@ def ball_at(clip, f):
 
 
 def make_set(rv):
-    """Three clips of a ball flying over a noisy court, labelled every 2nd frame, hidden at the end: one per split."""
+    """Three clips of a ball flying over a noisy court, labelled every 2nd frame (the
+    validation clip every 6th), hidden at the end: one per split."""
     rng = np.random.default_rng(0)
     for k, split in enumerate(("train", "val", "test")):
         match = f"match{k}"
@@ -38,7 +39,7 @@ def make_set(rv):
             if seen:
                 cv2.circle(frame, ball_at(k, f), 4, (60, 250, 230), -1)
             out.write(frame)
-            if f % 2:
+            if f % (6 if split == "val" else 2) == 1:
                 rows.append(f"{f},{int(seen)},{ball_at(k, f)[0] if seen else 0},{ball_at(k, f)[1] if seen else 0}")
         out.release()
         (rv / "all" / match / "csv" / "000_ball.csv").write_text("\n".join(["Frame,Visibility,X,Y", *rows]) + "\n")
