@@ -3,6 +3,7 @@
 // flight's fit are hollow (not colour alone); a bounce shows as a ring for a moment where it happened.
 import { $, CONFIG, say, token } from "../common.js";
 import { Layer } from "../overlay.js";
+import { geometry, traceHead } from "../racket-geometry.js";
 
 const TRAIL_S = 0.3, EVENT_S = 0.4;
 
@@ -137,11 +138,16 @@ export class RacketLayer extends Layer {
       const wrist = pose.smooth[f]?.[index];
       if (wrist) pts[2] = [wrist[0] * this.canvas.width / pose.width, wrist[1] * this.canvas.height / pose.height, pts[2][2]];
     }
+    const shape = geometry(pts);
     const lw = Math.max(2 * devicePixelRatio, r / 2);
     // Dotted for pose projections, dashed for short gaps and solid for detections.
     g.setLineDash(racket.inferred ? [lw, 1.5 * lw] : racket.tracked ? [3 * lw, 2 * lw] : []);
     for (const [colour, width] of [["--outline", lw + 2 * devicePixelRatio], ["--racket", lw]]) {
-      this.frame(g, pts);
+      g.beginPath();
+      const base = traceHead(g, shape);
+      if (base) pts[1] = [...base, pts[1][2]];
+      g.moveTo(pts[1][0], pts[1][1]);
+      g.lineTo(pts[2][0], pts[2][1]);
       g.strokeStyle = token(colour);
       g.lineWidth = width;
       g.stroke();
@@ -158,14 +164,6 @@ export class RacketLayer extends Layer {
       g.stroke();
     }
     g.globalAlpha = 1;
-  }
-
-  frame(g, [top, bottom, handle, left, right]) { // the head and the shaft, as one path
-    g.beginPath();
-    g.ellipse((top[0] + bottom[0]) / 2, (top[1] + bottom[1]) / 2, Math.hypot(top[0] - bottom[0], top[1] - bottom[1]) / 2,
-      Math.hypot(left[0] - right[0], left[1] - right[1]) / 2, Math.atan2(bottom[1] - top[1], bottom[0] - top[0]), 0, 2 * Math.PI);
-    g.moveTo(bottom[0], bottom[1]);
-    g.lineTo(handle[0], handle[1]);
   }
 }
 

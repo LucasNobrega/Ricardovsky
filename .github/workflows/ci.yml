@@ -63,6 +63,7 @@ jobs:
       - run: node tests/test_search.mjs
       - run: node tests/test_pipeline.mjs
       - run: node tests/test_stroke_review.mjs
+      - run: node tests/test_racket_geometry.mjs
 
   web:
     runs-on: ubuntu-latest
