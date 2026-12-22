@@ -31,7 +31,9 @@ flowchart TD
 
 New worker jobs default to `pipeline = "baseline"` under `[worker]`. Restart the worker after changing this setting. Run **Body pose**, then **Ball and racket**, then **Strokes** for a consistent comparison. Old files keep their original results until each step runs again. Reprocessing replaces generated pose and object files, so save copies before comparing runs.
 
-* **Body pose** runs YOLO on every frame. The largest box per court half wins independently. Explicit player picks use tracker IDs to maintain identity. Neither path interpolates or smooths joints. The compatibility field `smooth` contains the confidence-filtered measurements. The pose file also stores per-frame `detections` with boxes and joint confidences before player selection.
+A video at 50 or 60 fps is measured on every second frame (`[pose] max_fps`, 0 for every frame). The frames between are straight lines between two measurements and are marked as estimates in the files ([TLD-0040](../tld/0040-every-second-frame.md)).
+
+* **Body pose** runs YOLO on each measured frame. The largest box per court half wins independently. Explicit player picks use tracker IDs to maintain identity. Neither path smooths joints. The field `smooth` contains the confidence-filtered measurements and the estimates between them, `raw` the measurements only. The pose file also stores per-frame `detections` with boxes and joint confidences before player selection.
 * **Ball** selects the highest-confidence candidate per frame. Colour and shape checks run on each image independently. TrackNet itself still consumes a frame sequence and background. Flight fitting, event classification and rally skipping are disabled.
 * **Racket** uses wrist proximity for player association only. A missing match leaves a gap. The objects file stores all pre-selection candidates under `raw.ball` and `raw.racket`. The selected measurements remain available as `ball` and `racket`.
 * **Review** on the Strokes page with **Raw detections**. Choose **Both** to see all candidate poses above the joint confidence threshold. Older files can only show measurements they retained.

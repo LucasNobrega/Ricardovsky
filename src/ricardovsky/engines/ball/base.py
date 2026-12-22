@@ -13,9 +13,9 @@ class BallDetector(Strategy, ABC):
         """The weights file in the models dir, fetched if missing."""
 
     @abstractmethod
-    def detect(self, video, weights, cuts=(), progress=None):
+    def detect(self, video, weights, cuts=(), progress=None, stride=1):
         """({frame: [(x, y, conf), ...]} biggest first, frames decoded, fps, (width, height)), in source pixels.
-        cuts: frames where a new shot starts."""
+        cuts: frames where a new shot starts. stride: answer on every stride-th frame only."""
 
     @abstractmethod
     def record(self):

@@ -175,7 +175,8 @@ class ObjectsStep(Step):
             _, hand = s.videos.by_filename(filename)
         racket_weights = self.racket["detector"].weights(self.data.models)
         share = 0.6 if racket_weights.is_file() else 1.0  # of the progress bar: the ball pass, then the racket pass
-        ball = self.ball_track(video, shots, pose, lambda x: progress(x * share))
+        k = self.pipeline.stride(doc["fps"])
+        ball = self.ball_track(video, shots, pose, lambda x: progress(x * share), k)
         rackets = None  # no racket model yet: the page says so
         if racket_weights.is_file():
             rackets = self.rackets(video, racket_weights, pose, hand, ball, sorted({*ball["cuts"], *doc["id_switches"]}),
@@ -190,13 +191,13 @@ class ObjectsStep(Step):
         self.write(self.data.objects_path(filename), self.document(filename, ball, rackets, racket_weights), progress)
         return self.summary(ball, rackets)
 
-    def ball_track(self, video, shots, pose, progress):
+    def ball_track(self, video, shots, pose, progress, stride=1):
         shots = [(s, e, k if k and Court(k).usable() else None) for s, e, k in shots]
         frame_courts = follow(shots)  # #23: the court gliding across camera moves; a cut is where a run starts
         cuts = [c[0] for c, prev in zip(frame_courts, [None, *frame_courts]) if prev is None or c[2] != prev[2]]
         detector = self.ball["detector"]
         dets, frames, fps, (width, height) = detector.detect(video, detector.weights(self.data.models), cuts=cuts,
-                                                             progress=progress)
+                                                             progress=progress, stride=stride)
         raw = [dets.get(i, []) for i in range(frames)]
         cameras = CourtCameras(frame_courts, width, height)
         dets = self.ball["picker"].pick(dets, fps, width, on_court(shots), cuts=cuts, camera=cameras)
@@ -205,7 +206,10 @@ class ObjectsStep(Step):
             {f: d[:2] for f, d in dets.items()}, frames, fps, width, cuts=cuts, pose=pose,
             ground=lambda f, xy: Court(court_of[f]).to_metres(xy) if f in court_of else None,
             court=(model.DOUBLES, model.HALF_LENGTH))
-        return {"raw_ball": raw, "dets": dets, "frames": frames, "fps": fps, "width": width, "height": height, "track": track,
+        if stride > 1:
+            track, between = self.track.between(track, stride, fps, width, cuts)
+            filled = sorted([*filled, *between])
+        return {"stride": stride, "raw_ball": raw, "dets": dets, "frames": frames, "fps": fps, "width": width, "height": height, "track": track,
                 "camera_frames": {"calibrated": cameras.available, "unavailable": cameras.missing},
                 "filled": filled, "events": events, "dropped": dropped, "play": self.track.play(track, fps), "cuts": cuts}
 
@@ -214,7 +218,7 @@ class ObjectsStep(Step):
         choice in each frame, then the tracker (TLD-0028) fills the frames between and replaces the wrong ones."""
         frames = ball["frames"]
         every = self.racket["detector"].detect(video, weights, progress=progress, total=frames, pose=pose, hand=hand,
-                                                selector=self.racket["selector"])
+                                                selector=self.racket["selector"], stride=ball.get("stride", 1))
         near = self.racket["selector"].near
         tracker = self.racket["tracker"]
         candidates = every[:frames] + [[]] * (frames - len(every))
@@ -225,7 +229,8 @@ class ObjectsStep(Step):
         ball["raw_racket"] = [[{"box": box, "kp": kp, "tracked": False} for box, kp in row] for row in candidates]
         hand = hand or tracker.hand_of(select(None), pose)
         chosen = select(hand)
-        return tracker.track(chosen, pose, hand, ball["fps"], cuts)
+        rows = tracker.track(chosen, pose, hand, ball["fps"], cuts)
+        return tracker.between(rows, ball.get("stride", 1), cuts) if ball.get("stride", 1) > 1 else rows
 
     def document(self, filename, b, rackets, racket_weights):
         validator = self.racket["validator"]
@@ -251,7 +256,7 @@ class ObjectsStep(Step):
                 "raw": {"ball": b["raw_ball"], "racket": raw},
                 "racket": rackets,
                 "params": {**self.ball["detector"].record(), **asdict(self.track.params),
-                           "pipeline": self.pipeline.name,
+                           "pipeline": self.pipeline.name, "stride": b.get("stride", 1),
                            "ball_detector": self.ball["detector"].name,
                            "racket_validator": {"name": validator.name, **asdict(validator.params)},
                            "ball_picker": {"name": self.ball["picker"].name, **asdict(self.ball["picker"].params)},

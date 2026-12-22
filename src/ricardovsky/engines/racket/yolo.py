@@ -31,13 +31,14 @@ class YoloRacketDetector(RacketDetector):
     def weights(self, models):
         return models / self.FILE
 
-    def detect(self, video, weights, progress=None, total=None, *, pose=None, hand=None, selector=None):
+    def detect(self, video, weights, progress=None, total=None, *, pose=None, hand=None, selector=None,
+               stride=1):
         from ultralytics import YOLO
 
         out = []
         for r in YOLO(str(weights)).predict(str(video), stream=True, imgsz=self.params.imgsz, conf=self.params.conf,
-                                            batch=4, verbose=False):  # the same output as one at a time, faster
-            out.append(self.rackets(r))
+                                            batch=4, vid_stride=stride, verbose=False):  # the same output as one at a time, faster
+            out += [self.rackets(r), *([] for _ in range(stride - 1))]
             if progress and total:
                 progress(min(len(out) / total, 0.99))
         return out
