@@ -184,7 +184,9 @@ def test_turn():
         for p in (pose, front):
             assert np.allclose(inputs(spotter, p, "right", None, {"turn": True}), behind, atol=1e-4)
         assert np.array_equal(inputs(spotter, front, "right", None, {}), x)  # off: as filmed
-        assert inputs(spotter, front, "right", None, {"turn": True, "racket": True}).shape == (len(x), N_FEATURES + 5)
+        more = {"turn": True, "racket": True, "robust": True}  # robust's two quality columns are not a joint
+        both = [inputs(spotter, p, "right", None, more) for p in (pose, front)]
+        assert both[0].shape == (len(x), N_FEATURES + 7) and np.allclose(*[b[:, :N_FEATURES + 2] for b in both], atol=1e-4)
 
 
 def test_cues():

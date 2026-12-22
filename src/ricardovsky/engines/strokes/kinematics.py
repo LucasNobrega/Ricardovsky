@@ -95,10 +95,11 @@ def facing(x, window=200, clear=.3):
 
 def turn(x, where):
     """x, groups of (x, y, seen, dx, dy), as filmed from the opposite side on the frames where: the same body and racket
-    hand with left and right of the picture swapped."""
-    out = x.reshape(len(x), -1, 5).copy()
-    out[where] *= np.array([-1, 1, 1, -1, 1], np.float32)
-    return out.reshape(x.shape)
+    hand with left and right of the picture swapped. Columns after the last whole group (robust's quality) stay."""
+    out, n = x.copy(), x.shape[1] // 5 * 5
+    out[np.ix_(where, range(0, n, 5))] *= -1
+    out[np.ix_(where, range(3, n, 5))] *= -1
+    return out
 
 
 def view(x, camera):

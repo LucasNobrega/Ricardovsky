@@ -91,7 +91,8 @@ def inputs(spotter, pose, hand, objects, options):
     if options.get("fusion_params"):
         spotter = FusionStrokeSpotter(FusionParams(**options["fusion_params"]))
     front = kinematics.facing(x) if options.get("turn") else np.zeros(len(x), bool)
-    x = kinematics.turn(x, front)
+    if front.any():
+        x = kinematics.turn(x, front)
     parts = [x]
     if options.get("view"):
         parts.append(kinematics.view(x, pose.get("viewpoint") or pose.get("camera")))
