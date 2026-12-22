@@ -419,6 +419,27 @@ def final_racket(args):
     print(f"Final test {expected}: PCK@0.1 {pck:.3f} {per}, box recall {recall:.3f} over {n} rackets")
 
 
+@command("benchmark-racket")
+def benchmark_racket(args):
+    """Replay local development labels against unmasked tracks and single contiguous gaps."""
+    from ricardovsky.worker import reconstruction
+
+    parser = argparse.ArgumentParser(prog="python -m ricardovsky.worker benchmark-racket",
+                                     description=benchmark_racket.__doc__)
+    parser.add_argument("video", help="library filename")
+    parser.add_argument("--hand", choices=("left", "right"), help="override the player's dominant hand")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--cache-only", action="store_true", help="save observations without scoring")
+    modes.add_argument("--trial", help="replay a start-end frame interval from the report, end exclusive")
+    a = parser.parse_args(args)
+    if a.cache_only:
+        sample = engines(lambda: reconstruction.prepare(CTX, a.video, hand=a.hand))
+        print("Reused" if sample.reused else "Saved", sample.folder / "observations.json")
+    else:
+        folder = engines(lambda: reconstruction.benchmark(CTX, a.video, hand=a.hand, trial_id=a.trial))
+        print(folder / (f"trial-{a.trial}.md" if a.trial else "report.md"))
+
+
 @command("eval-racket")
 def eval_racket(args):
     """Racket tracking on RacketVision's labelled test clips (TLD-0028): the per-frame choice, the tracker, and its fill

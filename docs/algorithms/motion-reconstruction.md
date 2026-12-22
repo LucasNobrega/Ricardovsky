@@ -2,6 +2,28 @@
 
 **Design proposal · 21 December 2026.** No reconstruction engine is enabled. The [current tracker](current-pipeline.md#4-racket-and-dominant-wrist) remains the baseline. The first experiment keeps the racket on the dominant wrist. The [hand model](https://github.com/LucasNobrega/Ricardovsky/issues/110) is deferred.
 
+## Implementation tickets
+
+[#114](https://github.com/LucasNobrega/Ricardovsky/issues/114) tracks the work and dependencies. The offline tools for #115–117 are implemented. See the [benchmark and first results](reconstruction-benchmark.md). The next step is fitting across a shot (#118). The observation cache feeds the benchmark and solver. The arm model supplies the state that the solver will optimise.
+
+| Stage | Work | Depends on |
+|---|---|---|
+| P0 | [#115](https://github.com/LucasNobrega/Ricardovsky/issues/115) Cache observations for reproducible replay | Existing detector and pose outputs |
+| P0 | [#116](https://github.com/LucasNobrega/Ricardovsky/issues/116) Benchmark isolated gaps of 3, 5, 10 and 15 frames | #115 |
+| P0 | [#117](https://github.com/LucasNobrega/Ricardovsky/issues/117) Model the shoulder, elbow, wrist and racket in 2D | Existing COCO and racket conventions |
+| P0 | [#118](https://github.com/LucasNobrega/Ricardovsky/issues/118) Fit the arm and racket across a shot | #115 and #117 |
+| P0 | [#119](https://github.com/LucasNobrega/Ricardovsky/issues/119) Compare against `held` and decide on rollout | #116 and #118 |
+| P1 | [#120](https://github.com/LucasNobrega/Ricardovsky/issues/120) Rigid racket shape, [#121](https://github.com/LucasNobrega/Ricardovsky/issues/121) supporting arm, [#122](https://github.com/LucasNobrega/Ricardovsky/issues/122) contact evidence | #118, tested separately |
+| P1 | [#110](https://github.com/LucasNobrega/Ricardovsky/issues/110) Hand landmarks and grip attachment | Deferred while the dominant wrist remains the pivot |
+| P2 | [#123](https://github.com/LucasNobrega/Ricardovsky/issues/123) Stroke-phase priors and [#124](https://github.com/LucasNobrega/Ricardovsky/issues/124) monocular 3D | #119, separate experiments |
+| P3 | [#125](https://github.com/LucasNobrega/Ricardovsky/issues/125) Synchronised multi-view reconstruction | #124 |
+
+### Offline arm model
+
+[ArmState](../../src/ricardovsky/engines/racket/arm.py) implements the planar geometry for #117. Pass source-pixel arrays of shape `(samples, 17, 2)` and `(samples, 5, 2)` to `ArmState.observe`, using NaN for missing coordinates. Supply the physical handle butt when available. `measured_butt` retains it even when the tip disappears. The pose and racket arrays must refer to the same samples.
+
+`forward()` returns the three arm joints and five racket points. The wrist is the pivot. The relative racket turn uses the wrist-to-tip direction, which can differ from the head-base-to-tip shaft angle used in scoring. `angular_motion` takes video timestamps in seconds and sample indices for the first frame after each cut or player change. It differentiates each angle only within continuous, finite runs. The model can reproduce observed geometry. Estimating missing geometry belongs to #118.
+
 ## The question
 
 Suppose the racket disappears for six frames during acceleration. Before the gap we can see the shaft and both edges of the head. During the gap we can still see the shoulder, elbow and wrist. After the gap the racket reappears at a different angle. Which trajectory best explains all three pieces of evidence, and how uncertain is the tip position at contact?

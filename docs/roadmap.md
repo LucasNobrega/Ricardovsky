@@ -238,7 +238,7 @@ Keep current defaults until paired validation on the same reviewed phone recordi
 | 4 | Player tracking v2 | Planned · phase 7 | Combine appearance embeddings, motion prediction and re-identification. Count ID switches and recoveries after occlusions and changeovers. |
 | 5 | Court detection v2 | Planned · phase 6 | Refine homographies over time with camera motion compensation and geometric consistency checks. Measure line reprojection error and drift during pans. |
 | 6 | Rally segmentation | Planned · phase 9 | Separate preparation, active play, interruptions and point endings. Score boundaries and missed rallies against reviewed points. |
-| 8 | Joint arm and racket reconstruction | Proposed · P0 | Compare head position and shaft angle through gaps of 3, 5, 10 and 15 frames. Check clean frames, false positives and player switches. |
+| 8 | Joint arm and racket reconstruction | P0 · [#114](https://github.com/LucasNobrega/Ricardovsky/issues/114) · [tickets](algorithms/motion-reconstruction.md#implementation-tickets) | Compare head position and shaft angle through gaps of 3, 5, 10 and 15 frames. Check clean frames, false positives and player switches. |
 | 7 | Hand model and grip attachment | Deferred · [#110](https://github.com/LucasNobrega/Ricardovsky/issues/110) | Compare a knuckle-based grip with the dominant wrist on forehands and two-handed backhands. Check hand swaps, missed frames and handle error against manual labels. Keep the wrist anchor in production. |
 
 ## Phases
