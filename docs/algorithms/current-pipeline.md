@@ -29,14 +29,22 @@ flowchart TD
 
 ## Detection baseline
 
-New worker jobs default to `motion_corrections = false` under `[worker]`. Restart the worker after changing this setting. Run **Body pose**, then **Ball and racket**, then **Strokes** for a consistent comparison. Old files keep their original results until each step runs again. Reprocessing replaces generated pose and object files, so save copies before comparing runs.
+New worker jobs default to `pipeline = "baseline"` under `[worker]`. Restart the worker after changing this setting. Run **Body pose**, then **Ball and racket**, then **Strokes** for a consistent comparison. Old files keep their original results until each step runs again. Reprocessing replaces generated pose and object files, so save copies before comparing runs.
 
 * **Body pose** runs YOLO on every frame. The largest box per court half wins independently. Explicit player picks use tracker IDs to maintain identity. Neither path interpolates or smooths joints. The compatibility field `smooth` contains the confidence-filtered measurements. The pose file also stores per-frame `detections` with boxes and joint confidences before player selection.
 * **Ball** selects the highest-confidence candidate per frame. Colour and shape checks run on each image independently. TrackNet itself still consumes a frame sequence and background. Flight fitting, event classification and rally skipping are disabled.
 * **Racket** uses wrist proximity for player association only. A missing match leaves a gap. The objects file stores all pre-selection candidates under `raw.ball` and `raw.racket`. The selected measurements remain available as `ball` and `racket`.
 * **Review** on the Strokes page with **Raw detections**. Choose **Both** to see all candidate poses above the joint confidence threshold. Older files can only show measurements they retained.
 
-Set `motion_corrections = true` to compare the configured tracking, smoothing and flight models described below. This also enables temporal colour filtering. Wrist attachment stays disabled in both modes.
+The [worker strategies](../../src/ricardovsky/worker/pipelines.py) select registered implementations at startup. Set `pipeline = "motion"` for the original algorithms, including temporal colour filtering and wrist attachment. The raw overlay always shows the physical handle when available.
+
+| Role | Baseline | Motion defaults |
+|---|---|---|
+| Pose estimation, selection, smoothing | `yolo_frame`, `frame`, `measured` | `yolo`, `largest`, `savitzky_golay` |
+| Ball detection, selection, tracking | `tracknet_frame`, `confidence`, `measured` | `tracknet_v3`, `nearest`, `quadratic` |
+| Racket tracking | `measured` | `held` |
+
+The baseline fixes these roles and preserves model settings. The motion strategy follows the configured engine choices. Both use the selected racket detector, selector and validator. Set `validator = "off"` under `[racket]` to skip diagnostics. The following sections detail the motion strategy.
 
 ## 1. Court and camera
 
@@ -74,7 +82,7 @@ The court is symmetric. The fitter uses the lower end as near, or the left end f
 
 The wrist selector checks handle proximity in forearm lengths, with a torso-based lower bound when the arm points towards the camera. The configured dominant hand wins. In motion mode when handedness is unknown, detections vote once across the clip before the [worker](../../src/ricardovsky/worker/steps.py) selects again using that hand.
 
-The [held tracker](../../src/ricardovsky/engines/racket/track.py) fits the shaft angle relative to the forearm, log apparent length and keypoint offsets in racket coordinates. A stiffer fit first identifies inconsistent detections. The fit uses both earlier and later frames. The alternatives are straight-line interpolation and keeping detections alone. The physical handle remains separate from the wrist. Legacy files use `handle_estimate` when available.
+The [held tracker](../../src/ricardovsky/engines/racket/track.py) fits the shaft angle relative to the forearm, log apparent length and keypoint offsets in racket coordinates. A stiffer fit first identifies inconsistent detections. The fit uses both earlier and later frames. The alternatives are straight-line interpolation and keeping detections alone. The motion strategy keeps the original grip attachment. Its `handle_estimate` preserves the physical butt for raw playback and geometry validation.
 
 [Geometry validation](../../src/ricardovsky/engines/racket/geometry.py) records status, issues and the base distance from the shaft axis. The base must project between the endpoints, within the larger of two pixels and 6% of shaft length from the axis. Head sides should straddle the shaft and lie within the head span. Low-confidence or missing points can leave the check inconclusive. These heuristic checks flag measurements for review and preserve the original coordinates.
 

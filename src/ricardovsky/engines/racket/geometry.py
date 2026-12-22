@@ -1,5 +1,34 @@
 """Image-space plausibility checks. Never move a keypoint or infer a missing measurement."""
+from dataclasses import dataclass
+
 import numpy as np
+
+from ricardovsky.engines.racket.track import NoParams
+from ricardovsky.registry import Strategy, register
+
+
+@dataclass(frozen=True)
+class GeometryParams:
+    kp_conf: float = .3
+
+
+@register("racket.validator", "off")
+class NoValidation(Strategy):
+    Params = NoParams
+
+    def check(self, row):
+        return None
+
+
+@register("racket.validator", "geometry")
+class GeometryValidator(Strategy):
+    Params = GeometryParams
+
+    def check(self, row):
+        points = list(row["kp"])
+        if "handle_estimate" in row:
+            points[2] = row["handle_estimate"]
+        return validate(points, self.params.kp_conf)
 
 
 def validate(kp, confidence=.3):

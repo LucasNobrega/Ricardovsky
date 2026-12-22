@@ -98,13 +98,6 @@ def court_note(shots):
     return "" if shots else "; Court not run (optional: Court, then Body pose, tells the near player from the far one)"
 
 
-def measured_pose(doc):
-    """Use measured coordinates when an older pose file includes smoothed or filled points."""
-    if "raw" not in doc:
-        return doc["smooth"]
-    return [[p[:2] if p else None for p in row] for row in doc["raw"]]
-
-
 class StrokesStep(Step):
     """Stroke spotting (TLD-0010) on the pose file, and the objects file when there is one (the fusion spotter reads it,
     TLD-0016), saved as a new auto stroke set (TLD-0012); none is overwritten. A stroke with its contact on the far half
@@ -113,14 +106,13 @@ is not the player, after a changeover (TLD-0035)."""
 
     name = "strokes"
 
-    def __init__(self, app, spotter):
+    def __init__(self, app, spotter, pipeline):
         super().__init__(app)
-        self.spotter = spotter
+        self.spotter, self.pipeline = spotter, pipeline
 
     def run(self, filename, progress):
         pose = self.pose(filename)
-        if not self.app.settings.worker.motion_corrections:
-            pose["smooth"] = measured_pose(pose)
+        pose["smooth"] = self.pipeline.coordinates(pose)
         with self.session() as s:
             vid, hand = s.videos.by_filename(filename)
             info = s.videos.get(vid)
@@ -164,15 +156,15 @@ class ObjectsStep(Step):
     name = "objects"
     needs = frozenset({"pose"})
 
-    def __init__(self, app, ball, track, racket):
+    def __init__(self, app, ball, track, racket, pipeline):
         super().__init__(app)
-        self.motion = app.settings.worker.motion_corrections
+        self.pipeline = pipeline
         self.ball, self.track, self.racket = ball, track, racket  # {detector, picker}, BallTrack, {detector, selector}
 
     def run(self, filename, progress):
         video = self.video(filename)
         doc = self.pose(filename)
-        pose = doc["smooth"] if self.motion else measured_pose(doc)
+        pose = self.pipeline.coordinates(doc)
         with self.session() as s:
             shots = s.court.shots_of(filename)
             _, hand = s.videos.by_filename(filename)
@@ -192,13 +184,8 @@ class ObjectsStep(Step):
         cuts = [c[0] for c, prev in zip(frame_courts, [None, *frame_courts]) if prev is None or c[2] != prev[2]]
         detector = self.ball["detector"]
         dets, frames, fps, (width, height) = detector.detect(video, detector.weights(self.data.models), cuts=cuts,
-                                                             progress=progress, motion=self.motion)
+                                                             progress=progress)
         raw = [dets.get(i, []) for i in range(frames)]
-        if not self.motion:
-            best = {i: max(row, key=lambda p: p[2]) for i, row in enumerate(raw) if row}
-            return {"raw_ball": raw, "dets": best, "frames": frames, "fps": fps, "width": width, "height": height,
-                    "track": [best[i][:2] if i in best else None for i in range(frames)], "camera_frames": None,
-                    "filled": [], "events": [], "dropped": [], "play": [], "cuts": cuts}
         cameras = CourtCameras(frame_courts, width, height)
         dets = self.ball["picker"].pick(dets, fps, width, on_court(shots), cuts=cuts, camera=cameras)
         court_of = courts(shots)
@@ -223,24 +210,23 @@ class ObjectsStep(Step):
         def select(side):
             return [near(rs, pose[f] if f < len(pose) else None, side) for f, rs in enumerate(candidates)]
 
-        from ricardovsky.engines.racket.geometry import validate
-
-        def observation(box, kp):
-            return {"box": box, "kp": kp, "geometry": validate(kp), "tracked": False}
-
-        ball["raw_racket"] = [[observation(*r) for r in row] for row in candidates]
-        if not self.motion:
-            return [observation(*r) if r else None for r in select(hand)]
-        # Hand voting across frames is limited to the motion-assisted mode.
+        ball["raw_racket"] = [[{"box": box, "kp": kp, "tracked": False} for box, kp in row] for row in candidates]
         hand = hand or tracker.hand_of(select(None), pose)
         chosen = select(hand)
-        result = tracker.track(chosen, pose, hand, ball["fps"], cuts)
-        for r in result:
-            if r:
-                r["geometry"] = validate(r["kp"])
-        return result
+        return tracker.track(chosen, pose, hand, ball["fps"], cuts)
 
     def document(self, filename, b, rackets, racket_weights):
+        validator = self.racket["validator"]
+
+        def checked(row):
+            result = validator.check(row) if row else None
+            return {**row, "geometry": result} if result is not None else row
+
+        raw = b.get("raw_racket")
+        if raw is not None:
+            raw = [[checked(r) for r in frame] for frame in raw]
+        if rackets is not None:
+            rackets = [checked(r) for r in rackets]
         fill = set(b["filled"])  # a filled frame may hold a dropped detection: its conf is not the ball's
         commit = subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True,
                                 cwd=Path(__file__).parent).stdout.strip() or None
@@ -250,18 +236,18 @@ class ObjectsStep(Step):
                          for f, p in enumerate(b["track"])],
                 "cuts": b.get("cuts", []), "ball_fill": b["filled"], "events": [{"frame": f, "kind": k, "court": m} for f, k, m in b["events"]],
                 "play": b["play"],
-                "raw": {"ball": b["raw_ball"], "racket": b.get("raw_racket")},
+                "raw": {"ball": b["raw_ball"], "racket": raw},
                 "racket": rackets,
                 "params": {**self.ball["detector"].record(), **asdict(self.track.params),
-                           "motion_corrections": self.motion,
-                           "ball_picker": ({"name": self.ball["picker"].name, **asdict(self.ball["picker"].params)}
-                                           if self.motion else {"name": "confidence"}),
+                           "pipeline": self.pipeline.name,
+                           "ball_detector": self.ball["detector"].name,
+                           "racket_validator": {"name": validator.name, **asdict(validator.params)},
+                           "ball_picker": {"name": self.ball["picker"].name, **asdict(self.ball["picker"].params)},
                            "ball_camera_frames": b.get("camera_frames"),
-                           "ball_tracker": self.track.tracker.name if self.motion else "none",
+                           "ball_tracker": self.track.tracker.name,
                            "racket_detector": {"name": self.racket["detector"].name, **asdict(self.racket["detector"].params)},
                            "racket_model": racket_weights.name if rackets is not None else None,
-                           "racket_tracker": ({"name": self.racket["tracker"].name, **asdict(self.racket["tracker"].params)}
-                                              if self.motion else {"name": "none"}),
+                           "racket_tracker": {"name": self.racket["tracker"].name, **asdict(self.racket["tracker"].params)},
                            "commit": commit}}
 
     @staticmethod

@@ -36,11 +36,6 @@ class ColourTrack:
         self.active = []
         self.candidates = {}
 
-    def add_frame(self, frame, image):
-        """Keep all frame-local colour and shape candidates for the baseline."""
-        for xy, diameter in blobs(image):
-            self.candidates.setdefault(frame, {})[tuple(xy)] = diameter
-
     def add(self, frame, image, cut=False):
         if cut:
             self.active.clear()

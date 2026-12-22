@@ -136,7 +136,7 @@ def test_racket_held_through_a_missed_swing():
     out = HeldRacketTracker().track(swapped, smooth, "right", 25)
     for f, o in enumerate(out[45:], 45):
         assert not o["tracked"] and all(o["kp"][i] == swapped[f][1][i] for i in (0, 1, 3, 4))
-        assert o["kp"][2] == swapped[f][1][2]
+        assert o["kp"][2][:2] == smooth[f][10]
 
     near, smooth, _ = held_swing(miss=range(20, 40))  # 0.8 s without the racket: longer than max_gap_s
     from ricardovsky.domain.labelling import guess
@@ -145,7 +145,7 @@ def test_racket_held_through_a_missed_swing():
     out = HeldRacketTracker().track(near, smooth, "right", 25)
     for f in range(20, 40):
         r = out[f]
-        assert r["tracked"] and r["inferred"] and r["kp"][2][:2] != smooth[f][10]
+        assert r["tracked"] and r["inferred"] and r["kp"][2][:2] == smooth[f][10]
         assert all(q[2] < 0.3 for q in r["kp"]) and guess(r, 1280, 720) == []
     assert HeldRacketTracker(HeldParams(carry_s=0)).track(near, smooth, "right", 25)[20:40] == [None] * 20
 
@@ -172,7 +172,7 @@ def test_racket_projection_requires_same_shot_and_arm_motion():
     assert tracker.track([None] * 60, smooth, "left", 25) == [None] * 60
 
 
-def test_handle_independent_of_wrist():
+def test_grip_follows_dominant_wrist():
     from ricardovsky.domain.labelling import guess
     from ricardovsky.engines.racket.track import (
         HeldRacketTracker,
@@ -185,14 +185,17 @@ def test_handle_independent_of_wrist():
         joints[7], joints[9] = joints[8], [joints[10][0] + 30, joints[10][1]]
     original = near[0][1][2].copy()
     for tracker in (HeldRacketTracker(), InterpRacketTracker(), NoRacketTracker()):
-        for hand in ("left", "right", None):
+        for hand, wrist in (("left", 9), ("right", 10), (None, 10)):
             out = tracker.track(near, smooth, hand, 25)
             assert out[0] and (out[30] is None) == (tracker.name == "none")
             raw = {"box": near[0][0], "kp": near[0][1]}
             assert guess(out[0], 1280, 720) == guess(raw, 1280, 720)
-            for r, detection in zip(out, near):
-                if r and not r["tracked"]:
-                    assert r["kp"] == detection[1] and r["box"] == detection[0]
+            for r, joints in zip(out, smooth):
+                if r:
+                    assert r["wrist"] == wrist and r["kp"][2][:2] == joints[wrist]
+                    cx, cy, w, h = r["box"]
+                    x, y = joints[wrist]
+                    assert abs(x - cx) <= w / 2 + 1e-6 and abs(y - cy) <= h / 2 + 1e-6
         # Never switch to the other hand if the selected wrist is missing.
         missing = [smooth[0].copy()]
         missing[0][9] = None
@@ -209,7 +212,7 @@ def test_objects_step_tracks_the_racket():
 
     near, smooth, _ = held_swing()
     detector = SimpleNamespace(detect=lambda video, weights, progress=None, total=None, **kwargs: [[r] if r else [] for r in near])
-    step = SimpleNamespace(motion=True, racket={"detector": detector, "selector": WristSelector(), "tracker": HeldRacketTracker()})
+    step = SimpleNamespace(racket={"detector": detector, "selector": WristSelector(), "tracker": HeldRacketTracker()})
     out = ObjectsStep.rackets(step, "v.mp4", "w.pt", smooth, "right", {"frames": 60, "fps": 25}, [], lambda x: None)
     assert len(out) == 60 and [o["tracked"] for o in out[28:33]] == [False, True, True, True, False]
 
@@ -311,7 +314,7 @@ if __name__ == "__main__":
     test_pick_skips_a_fixed_spot()
     test_racket_held_through_a_missed_swing()
     test_racket_projection_requires_same_shot_and_arm_motion()
-    test_handle_independent_of_wrist()
+    test_grip_follows_dominant_wrist()
     test_objects_step_tracks_the_racket()
     test_racket_trackers_scored_alike()
     test_pick_skips_a_ball_lying_on_the_court_while_the_camera_pans()

@@ -9,7 +9,7 @@
 | Priority | Work | Completion check | Status |
 |---|---|---|---|
 | P0 | Expose raw detection results and disable motion corrections for a baseline | Inspect per-frame pose, ball and racket measurements with gaps preserved. Keep motion processing available for comparison. | Implemented |
-| P0 | Remove forced wrist attachment | The detected handle remains at its measured position in stored results and playback. | Implemented |
+| P0 | Remove forced wrist attachment | The baseline keeps the measured handle in storage and playback. The original motion strategy remains available for comparison. | Implemented |
 | P0 | Add racket geometric validation | Flag implausible shaft and head geometry without rewriting evidence. | Implemented |
 | P1 | Establish a labelled detection benchmark | Score pose, ball and racket accuracy and missed detections on held-out clips by view and occlusion. | Planned |
 | P1 | Introduce hand and grip detection | Locate the dominant grip separately from the wrist and physical handle end. | Planned |

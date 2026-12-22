@@ -5,6 +5,8 @@ import { $, CONFIG, say, token } from "../common.js";
 import { Layer } from "../overlay.js";
 import { geometry, traceHead } from "../racket-geometry.js";
 
+const baseline = obj => obj?.params?.pipeline === "baseline" || obj?.params?.motion_corrections === false;
+
 const TRAIL_S = 0.3, EVENT_S = 0.4;
 
 export class ObjectsFile { // one fetch for both layers
@@ -31,7 +33,7 @@ export class ObjectsFile { // one fetch for both layers
     if (o && o.version !== 1) [o, msg] = [null, `The objects file is version ${o.version}; this page reads version 1.`];
     [this.data, this.filled] = [o, new Set(o?.ball_fill || [])];
     this.onLoad();
-    const note = o?.params?.motion_corrections === false ? "Detection baseline · no motion corrections" :
+    const note = baseline(o) ? "Detection baseline · no motion corrections" :
       o && !o.raw ? "Run Ball and racket again to see all raw candidates." : "";
     say($("objects-msg"), msg || note, !!msg);
   }
@@ -57,7 +59,7 @@ export class BallLayer extends Layer {
     const obj = this.file.data;
     if (!obj || !$("ball-on").checked) return;
     const g = this.g, k = this.canvas.width / obj.width, r = this.file.radius(this.canvas);
-    if ($("raw-on").checked || obj.params?.motion_corrections === false) {
+    if ($("raw-on").checked || baseline(obj)) {
       const candidates = $("raw-on").checked ? obj.raw?.ball?.[f] : null;
       const measured = obj.ball[f]?.[2] != null ? [obj.ball[f]] : [];
       for (const [x, y] of candidates ?? measured) {
@@ -130,14 +132,14 @@ export class RacketLayer extends Layer {
     warning.hidden = !enabled || !issues.size;
     warning.textContent = issues.size ? "Check racket · " + [...issues].join(", ") : "";
     if (!enabled) return;
-    for (const racket of rows) this.drawRacket(racket, obj, raw || obj.params?.motion_corrections === false);
+    for (const racket of rows) this.drawRacket(racket, obj, raw || baseline(obj));
   }
 
   drawRacket(racket, obj, measured) {
     const g = this.g, k = this.canvas.width / obj.width, r = this.file.radius(this.canvas);
     // Older files saved the physical butt separately from the wrist attachment.
     const points = racket.kp.slice();
-    if (racket.handle_estimate) points[2] = racket.handle_estimate;
+    if (racket.handle_estimate && (measured || obj.params?.pipeline !== "motion")) points[2] = racket.handle_estimate;
     const pts = points.map(([x, y, conf]) => [x * k, y * k, conf]);
     const shape = measured ? null : geometry(pts);
     const lw = Math.max(2 * devicePixelRatio, r / 2);

@@ -42,11 +42,11 @@ def rot(theta):
 
 
 class RacketTracker(Strategy, ABC):
-    """The wrist can guide selection and motion fitting. The handle remains a separate point."""
+    """Use the same grip for detections and gap fills, after selection and motion fitting."""
 
     @abstractmethod
     def estimate(self, near, smooth, hand, fps, cuts):
-        """Return physical racket estimates."""
+        """Return physical racket estimates before the wrist constraint."""
 
     @staticmethod
     def hand_of(near, smooth):
@@ -63,7 +63,26 @@ class RacketTracker(Strategy, ABC):
 
     def track(self, near, smooth, hand, fps, cuts=()):
         hand = hand or self.hand_of(near, smooth)
-        return self.estimate(near, smooth, hand, fps, cuts)
+        wrist = ARM[hand][1]
+        out = self.estimate(near, smooth, hand, fps, cuts)
+        for r, joints in zip(out, smooth):
+            if not r or not joints or wrist >= len(joints) or not joints[wrist]:
+                continue
+            x, y = joints[wrist][:2]
+            if not np.isfinite([x, y]).all():
+                continue
+            # Keep the detector's head, handle confidence and fill flag. Copy the
+            # list so the raw detections remain available for evaluation.
+            kp = list(r["kp"])
+            # Training labels mark the physical butt, which can protrude beyond the wrist.
+            r["handle_estimate"], r["box_estimate"] = kp[HANDLE], r["box"]
+            kp[HANDLE] = [x, y, kp[HANDLE][2]]
+            r["kp"], r["wrist"] = kp, wrist
+            cx, cy, w, h = r["box"]
+            x0, x1 = min(cx - w / 2, x), max(cx + w / 2, x)
+            y0, y1 = min(cy - h / 2, y), max(cy + h / 2, y)
+            r["box"] = [(x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0]
+        return out
 
 
 @register("racket.tracker", "held")
@@ -175,6 +194,7 @@ class HeldRacketTracker(RacketTracker):
         if len(idx) > 7 and motion < 0.25 * scale and np.linalg.norm(np.ptp(arm, axis=0)) < 0.25 * scale:
             return
         pts = np.array([left, left if right is None else right])
+        pts[:, HANDLE] = 0
         theta = np.arctan2(pts[:, TOP, 1], pts[:, TOP, 0])
         local = pts @ rot(theta)
         # The model sometimes exchanges left and right. Keep the head from

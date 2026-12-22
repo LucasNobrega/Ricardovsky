@@ -29,7 +29,7 @@ def fails(text="", env=None, path=None):
 def test_layers():
     cfg = config.read(TMP / "missing.toml", {})  # no file: every default
     assert cfg["upload"] == config.DEFAULTS["upload"] and cfg["ui"] == config.DEFAULTS["ui"] and cfg["pose"] == {}
-    assert cfg["worker"] == {"host": "local", "motion_corrections": False}  # TLD-0013: the worker runs on this PC unless told otherwise
+    assert cfg["worker"] == {"host": "local", "pipeline": "baseline"}  # TLD-0013: the worker runs on this PC unless told otherwise
     assert config.pose_params(cfg, PoseParams) == PoseParams()
 
     path = toml("[upload]\nmax_mb = 10\n[ui]\nlayers = { raw_points = true }\n[pose]\nconf = 0.3\n")

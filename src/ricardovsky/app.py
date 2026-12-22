@@ -73,23 +73,26 @@ class App:
         src = self.settings.sources.get(f"{section}.{name}", "override")
         return {f"{section}.{name}.{k}": src for k in values}
 
+    def pipeline(self, name=None):
+        from ricardovsky import registry
+        from ricardovsky.worker import pipelines  # noqa: F401 - registers worker pipelines
+
+        return self.implementation(registry, "worker", "pipeline", "worker.pipeline",
+                                   name or self.settings.worker.pipeline)(self)
+
     def pose(self, **overrides):
-        """The pose pipeline [pose] names (overrides: e.g. the CLI's --model)."""
-        from ricardovsky.engines.pose.pipeline import PosePipeline
+        return self.pipeline().pose(**overrides)
 
-        return PosePipeline(**self.engines("pose", **overrides), motion=self.settings.worker.motion_corrections)
-
-    def steps(self, **pose_overrides):
-        """The worker's steps {name: Step}, each with the algorithms its section names."""
-        from ricardovsky.engines.ball.track import BallTrack
+    def steps(self, *, pipeline=None, **pose_overrides):
+        """Build an isolated strategy set for this worker run."""
         from ricardovsky.worker import steps
 
-        ball = self.engines("ball")
-        track = BallTrack(ball.pop("tracker"), ball.pop("events"))
-        return {s.name: s for s in [steps.PoseStep(self, self.pose(**pose_overrides)),
-                                    steps.StrokesStep(self, self.engines("strokes")["spotter"]),
+        plan = self.pipeline(pipeline)
+        ball, track = plan.ball()
+        return {s.name: s for s in [steps.PoseStep(self, plan.pose(**pose_overrides)),
+                                    steps.StrokesStep(self, self.engines("strokes")["spotter"], plan),
                                     steps.CourtStep(self, self.engines("court")["detector"]),
-                                    steps.ObjectsStep(self, ball, track, self.engines("racket"))]}
+                                    steps.ObjectsStep(self, ball, track, plan.racket(), plan)]}
 
     def implementation(self, registry, section, key, kind, name):
         try:
