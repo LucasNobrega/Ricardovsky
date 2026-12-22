@@ -1,24 +1,11 @@
 """One-to-one stroke scoring inside explicitly reviewed intervals (TLD-0037)."""
 from statistics import median
 
+from ricardovsky.domain.matching import allocate, inside, match
 from ricardovsky.domain.splits import ranges, reviewed_labels
 from ricardovsky.engines.strokes.base import TYPES
 
-AS_CLASS = {"forehand_volley": "unknown", "backhand_volley": "unknown", "overhead": "unknown"}  # labelling-only types
 TOLERANCES = [("±0.15 s", lambda fps: 0.15), ("±0.10 s", lambda fps: 0.10), ("±2 frames", lambda fps: 2 / fps)]
-
-
-def match(pred, labels, tol):
-    """One-to-one pairs (pred index, label index) of contacts within tol, nearest first."""
-    pairs = sorted((abs(p["contact_s"] - lab["contact_s"]), i, j)
-                   for i, p in enumerate(pred) for j, lab in enumerate(labels) if abs(p["contact_s"] - lab["contact_s"]) <= tol)
-    used_p, used_l, out = set(), set(), []
-    for _, i, j in pairs:
-        if i not in used_p and j not in used_l:
-            used_p.add(i)
-            used_l.add(j)
-            out.append((i, j))
-    return out
 
 
 def prf(tp, n_pred, n_true):
@@ -35,22 +22,6 @@ def windows(video):
         yield {**video, "name": f"{video['name']} [{a:g}, {b:g})",
                "pred": [p for p in video["pred"] if a <= p["contact_s"] < b],
                "labels": reviewed_labels(video["labels"], [(a, b)])}
-
-
-def allocate(v):
-    """Reserve timed matches first. Assign every remaining prediction to one denominator, including duplicates."""
-    typed = [{**lab, "type": AS_CLASS.get(lab["type"], lab["type"])} for lab in v["labels"]]
-    labels = [lab for lab in typed if lab["contact_s"] is not None]
-    spans = [lab for lab in typed if lab["contact_s"] is None]
-    reserved = {i for i, _ in match(v["pred"], labels, 0.15)}
-    timed, live = [], []
-    for i, p in enumerate(v["pred"]):
-        in_span = any(s["start_s"] <= p["contact_s"] <= s["end_s"] for s in spans)
-        if i not in reserved and spans and (not labels or in_span):
-            live.append(p)
-        else:
-            timed.append(p)
-    return {**v, "pred": timed, "labels": labels, "spans": spans, "live": live}
 
 
 class StrokeEvaluator:
@@ -188,20 +159,6 @@ class StrokeEvaluator:
                 e = sum(abs(p["end_s"] - lab["end_s"]) for p, lab in g) / len(g)
                 lines.append(f"| {group} | {s:.2f} s | {e:.2f} s | {len(g)} |")
         return lines
-
-
-def inside(pred, spans):
-    """One-to-one pairs (pred index, span index): the prediction's contact inside the label's start to end, the span
-    whose middle is nearest first."""
-    pairs = sorted((abs(p["contact_s"] - (lab["start_s"] + lab["end_s"]) / 2), i, j) for i, p in enumerate(pred)
-                   for j, lab in enumerate(spans) if lab["start_s"] <= p["contact_s"] <= lab["end_s"])
-    used_p, used_l, out = set(), set(), []
-    for _, i, j in pairs:
-        if i not in used_p and j not in used_l:
-            used_p.add(i)
-            used_l.add(j)
-            out.append((i, j))
-    return out
 
 
 def evaluate(videos):

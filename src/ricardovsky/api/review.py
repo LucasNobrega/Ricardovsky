@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 from ricardovsky.app import App
 from ricardovsky.domain.errors import Conflict, Invalid, NotFound
-from ricardovsky.engines.strokes.evaluate import StrokeEvaluator
+from ricardovsky.domain.matching import pairs
 from ricardovsky.storage import splits
 
 router = APIRouter()
@@ -49,15 +49,14 @@ def same_moment(a, b):
     return overlap(a, b) >= SAME * min(a["end_s"] - a["start_s"], b["end_s"] - b["start_s"])
 
 
-def disagreements(fps, labels, detected):
+def disagreements(labels, detected):
     """[(kind, detected or None, label or None)]: unmatched ones that overlap are one stroke timed differently."""
-    score = StrokeEvaluator([{"name": "", "fps": fps, "labels": labels, "pred": detected}])
-    pairs = [(p["id"], lab["id"], p["type"] == lab["type"]) for _, p, lab in score.pairs + score.live_pairs]
+    matched = [(p["id"], lab["id"], p["type"] == lab["type"]) for p, lab in pairs(detected, labels)]
     by_id = {x["id"]: x for x in labels}, {x["id"]: x for x in detected}
-    out = [("type", by_id[1][p], by_id[0][lab]) for p, lab, same in pairs if not same]
-    missed = [x for x in labels if x["id"] not in {lab for _, lab, _ in pairs}]
+    out = [("type", by_id[1][p], by_id[0][lab]) for p, lab, same in matched if not same]
+    missed = [x for x in labels if x["id"] not in {lab for _, lab, _ in matched}]
     for d in detected:
-        if d["id"] in {p for p, _, _ in pairs}:
+        if d["id"] in {p for p, _, _ in matched}:
             continue
         near = max(missed, key=lambda x: overlap(x, d), default=None)
         if near and overlap(near, d) > 0:
@@ -96,7 +95,7 @@ def queue():
             answers = s.reviews.answers(v["id"])
             for a in answers:
                 tally.setdefault(a["kind"], Counter())["kept" if a["after"] else "removed"] += 1
-            for kind, d, lab in disagreements(v["fps"], s.reviews.strokes(v["truth"]), s.reviews.strokes(v["checked"])):
+            for kind, d, lab in disagreements(s.reviews.strokes(v["truth"]), s.reviews.strokes(v["checked"])):
                 if not answered(kind, d, lab, answers):
                     cards.append({"kind": kind, "video_id": v["id"], "filename": v["filename"], "detected": d, "label": lab})
     return {"checked": max((v["checked_at"] for v in videos), default=None), "cards": cards, "answered": tally}

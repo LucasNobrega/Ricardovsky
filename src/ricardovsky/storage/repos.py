@@ -253,7 +253,7 @@ class ReviewRepo(Repo):
     def videos(self):
         """Each video with labels and a held-out check: truth and checked are their sets (the labels as in labelled())."""
         return [dict(r) for r in self.con.execute(f"""
-            SELECT v.id, v.filename, v.fps, c.id AS checked, c.created_at AS checked_at, {StrokeRepo.MANUAL} AS truth
+            SELECT v.id, v.filename, c.id AS checked, c.created_at AS checked_at, {StrokeRepo.MANUAL} AS truth
             FROM videos v JOIN stroke_sets c ON c.id = (SELECT max(id) FROM stroke_sets
                 WHERE video_id = v.id AND source = 'auto' AND json_extract(params, '$.check'))
             WHERE truth IS NOT NULL ORDER BY v.filename""")]
