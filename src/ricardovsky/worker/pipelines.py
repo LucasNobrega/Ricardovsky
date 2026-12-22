@@ -68,7 +68,8 @@ class DetectionPipeline(WorkerPipeline):
         settings = {**overrides, "smoother": "measured"}
         # Picks require persistent IDs. Keep the same unsmoothed measurements in both cases.
         picked = MeasuredPosePipeline(**self.app.engines("pose", **settings))
-        settings.update(estimator="yolo_frame", stitcher="frame")
+        automatic = overrides.get("automatic", self.app.settings.pose_params(PoseParams).automatic)
+        settings.update(estimator="yolo_frame", stitcher=automatic)
         return MeasuredPosePipeline(**self.app.engines("pose", **settings), picked=picked)
 
     @staticmethod

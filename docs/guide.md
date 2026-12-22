@@ -176,7 +176,7 @@ Label strokes in the panel beside the video: pause, step with `,` / `.`, press `
 
 ### Choosing the player
 
-Body pose follows the largest detected person by box area at each sampled frame. With a calibrated court it selects separately on each half. A closer bystander can take over the automatic track.
+Body pose follows one near player per camera shot: the largest person who moves like a player. With a calibrated court, people on the far half are left out, and the far player is the largest person there in each frame. A coach or spectator in the picture at the same time is not taken for the player, even nearer the camera. While the player is hidden or out of the picture there is no pose. It can still be wrong when a coach walks in just as the player leaves, or moves more than the player ([TLD-0042](tld/0042-follow-one-player.md)).
 
 To follow one person instead ([TLD-0041](tld/0041-select-the-player.md)):
 
@@ -189,7 +189,9 @@ The same line lists the selections: go to one, or remove it with **×**. To chan
 
 Boxes need a pose file that lists everybody, which the default `baseline` pipeline writes. On an older file, or before the first Body pose, a click on the picture still works.
 
-The default in `[pose]` is `stitcher = "largest"`. Existing configurations that explicitly set `stitcher = "height"` keep the earlier track-based strategy.
+To go back to the largest person in each frame, set `automatic = "frame"` in `[pose]`.
+
+With `pipeline = "motion"`, the default in `[pose]` is `stitcher = "largest"`. Existing configurations that explicitly set `stitcher = "height"` keep the earlier track-based strategy.
 
 ### Motion
 

@@ -53,9 +53,9 @@ Merged since the [pilot plan](https://github.com/LucasNobrega/Ricardovsky/pull/8
 
 ### Player tracking follow-up
 
-Automatic tracking now chooses the largest detected person by bounding-box area at each pose sample, separately for each court half when calibrated. A manual pick takes priority. If a spectator moves closer to the camera, size alone can still select the wrong person.
+Automatic tracking follows one near player per camera shot ([TLD-0042](tld/0042-follow-one-player.md)). The far player is still the largest person on the far half in each frame. A manual pick takes priority.
 
-- [Wrong-person tracking #111](https://github.com/LucasNobrega/Ricardovsky/issues/111) tracks the remaining failures. Check the opening shot, changes of view and recovery after an occlusion. Count frames assigned to the wrong person.
+- [Wrong-person tracking #111](https://github.com/LucasNobrega/Ricardovsky/issues/111) tracks the remaining failures: a coach who walks in as the player leaves is followed until the player is back, and on the far half an official is often taken for the opponent.
 - [Player selection #112](https://github.com/LucasNobrega/Ricardovsky/issues/112) covers a clearer selection and lock workflow. The current controls let the user pick a near or far player on a frame and rerun Body pose.
 
 ## Delivery plan
