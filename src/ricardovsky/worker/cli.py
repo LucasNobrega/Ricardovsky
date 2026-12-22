@@ -453,6 +453,20 @@ def benchmark_racket(args):
         print(folder / (f"trial-{a.trial}.md" if a.trial else "report.md"))
 
 
+@command("benchmark-body")
+def benchmark_body(args):
+    """Hide body joints for 3 to 15 frames and compare the full-body fit with a straight line in time. Errors are in
+    torso lengths against the pose model's own hidden detections. Reads the pose file only."""
+    from ricardovsky.worker import reconstruction
+
+    parser = argparse.ArgumentParser(prog="python -m ricardovsky.worker benchmark-body", description=benchmark_body.__doc__)
+    parser.add_argument("video", help="library filename")
+    parser.add_argument("--hand", choices=("left", "right"), help="override the player's dominant hand")
+    parser.add_argument("--frames", type=int, default=900, help="posed frames read from the start")
+    a = parser.parse_args(args)
+    print(engines(lambda: reconstruction.body_report(CTX, a.video, hand=a.hand, limit=a.frames)))
+
+
 @command("eval-racket")
 def eval_racket(args):
     """Racket tracking on RacketVision's labelled test clips (TLD-0028): the per-frame choice, the tracker, and its fill

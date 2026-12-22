@@ -3,7 +3,7 @@ import json
 
 
 def viewer(clip, tracks, trial):
-    data = {"tracks": {k: tracks[k] for k in ("raw", "held", "joint", "rigid")}, "seconds": clip["seconds"],
+    data = {"tracks": {k: tracks[k] for k in ("raw", "held", "joint", "rigid", "body")}, "seconds": clip["seconds"],
             "window": list(map(int, trial.split("-"))) if trial else []}
     return HTML.replace("__DATA__", json.dumps(data, allow_nan=False).replace("<", r"\u003c"))
 
@@ -16,7 +16,7 @@ select,button{background:#253346;color:inherit;padding:6px;border:0;font:inherit
 table{width:100%;text-align:left;font-variant-numeric:tabular-nums}td,th{padding:4px}
 </style>
 <h2>Racket reconstruction</h2>
-<select id="method" aria-label="Tracker"><option>joint</option><option>rigid</option><option>held</option></select>
+<select id="method" aria-label="Tracker"><option>joint</option><option>rigid</option><option>body</option><option>held</option></select>
 <button id="prev">←</button> <button id="next">→</button> <strong id="frame"></strong>
 <p id="key"></p><canvas width="960" height="440"></canvas>
 <input type="range" id="seek" min="0" aria-label="Source frame">

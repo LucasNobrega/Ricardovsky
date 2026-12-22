@@ -20,6 +20,23 @@ See the [21 December ML review](ml-review-2026-12-21.md) for pooled stroke resul
 
 No frozen groups or reviewed phase dataset were available locally. Generalisation to unseen players, actual view changes and atypical strokes remains unmeasured. Reserved labels stayed sealed.
 
+## Full-body fit
+
+**22 December 2026 · Better for hidden joints, no gain for the racket. Offline only.** [The model](algorithms/motion-reconstruction.md#full-body-model). The first 700 posed frames of eight recordings, single joints hidden. Errors are in torso lengths against the pose model's own hidden detections, as **straight line / body fit**.
+
+| Hidden | Frames | Joint frames | Median error | 90th percentile |
+|---|---:|---:|---|---|
+| Arms | 5 | 2,090 | 0.040 / 0.029 | 0.133 / 0.107 |
+| Arms | 15 | 3,435 | 0.107 / 0.057 | 0.351 / 0.258 |
+| Legs | 5 | 3,465 | 0.029 / 0.023 | 0.086 / 0.074 |
+| Legs | 15 | 7,485 | 0.074 / 0.060 | 0.254 / 0.211 |
+| Trunk | 5 | 3,440 | 0.027 / 0.018 | 0.080 / 0.056 |
+| Trunk | 15 | 7,230 | 0.071 / 0.045 | 0.215 / 0.163 |
+
+- **By recording.** At five frames the mean error is lower or within 0.003 of the line in all eight. The gain is near zero on Nadal and the Federer serves.
+- **Racket.** On the Djokovic development clip `body` matches `joint`: median shaft error 13.1° against 13.2° through five hidden frames and 68.6° against 69.7° through 15, at the same coverage. Trunk and legs do not tell where a hidden racket points.
+- **Not measured.** Errors against hand-labelled joints, several joints hidden together, and any effect on stroke detection.
+
 ## Offline racket reconstruction
 
 **22 December 2026 · Keep `held` in production.** Run revision `170d321` with cache key `7c1eaaa86530` (prefix). [Replay instructions](algorithms/reconstruction-benchmark.md#compare-and-inspect-a-fit). The two experimental fits reduced some long-gap errors on the Djokovic development clip. They also abstained on many more frames. Neither is ready for rollout. The 66-frame clip is training material and some labels originated as suggestions. The 161 overlapping masks are correlated.

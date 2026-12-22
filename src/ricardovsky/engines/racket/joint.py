@@ -54,12 +54,12 @@ def inputs(clip, start, stop, selected, held):
     return pose, data, seed
 
 
-def motion(times, scale):
-    """Linear residuals on projected lengths and changes of velocity, scaled to 30 fps."""
+def motion(times, scale, stretch=(0, 0, .2, .2, .05, 0, 0, 0)):
+    """Linear residuals on projected lengths (stretch: a weight per column) and changes of velocity, scaled to 30 fps."""
     n = len(times)
     dt = np.diff(times) * 30
     diff = diags((-1 / dt, 1 / dt), (0, 1), shape=(n - 1, n))
-    length = kron(diff, diags([0, 0, .2, .2, .05, 0, 0, 0]))
+    length = kron(diff, diags(stretch))
     if n < 3:
         return length.tocsr()
     second = diags((-np.ones(n-2), np.ones(n-2)), (0, 1), shape=(n-2, n-1)) @ diff
@@ -145,17 +145,18 @@ def solve(state, data, times, rigid):
     return project(result.x)
 
 
-def estimate(arm, points, data, times, i):
-    """Report heuristic pixel uncertainty from support age, confidence and fit disagreement."""
+def support(points, data, times, i):
+    """Each point of frame i with its source and a heuristic pixel uncertainty from support age, confidence and fit
+    disagreement: (kp, source, correction, uncertainty)."""
     source, errors, uncertainty = [], [], []
     for k, point in enumerate(points):
-        support = np.flatnonzero(np.isfinite(data[:, k, 2]))
-        if not len(support) or not np.isfinite(point).all():
+        seen = np.flatnonzero(np.isfinite(data[:, k, 2]))
+        if not len(seen) or not np.isfinite(point).all():
             source.append("unavailable")
             errors.append(None)
             uncertainty.append(None)
             continue
-        j = support[np.argmin(abs(times[support] - times[i]))]
+        j = seen[np.argmin(abs(times[seen] - times[i]))]
         age = abs(times[j] - times[i])
         error = float(np.linalg.norm(point - data[i, k, :2])) if j == i else None
         errors.append(error)
@@ -165,6 +166,12 @@ def estimate(arm, points, data, times, i):
             source.append("corrected" if error > 2 else "observed")
         uncertainty.append(float(2 / data[j, k, 2] + age * 100 + (error or 0)))
     kp = [[*p.tolist(), 1 / (1 + u / 10)] if u is not None else None for p, u in zip(points, uncertainty)]
+    return kp, source, errors, uncertainty
+
+
+def estimate(arm, points, data, times, i):
+    """A racket row in the tracker's format, with the fitted arm."""
+    kp, source, errors, uncertainty = support(points, data, times, i)
     butt = kp[HANDLE]
     kp[HANDLE] = [*arm[2].tolist(), butt[2] if butt else 0]
     return {"arm": arm.tolist(), "kp": kp, "handle_estimate": butt, "source": source,

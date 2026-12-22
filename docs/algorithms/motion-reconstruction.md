@@ -26,6 +26,18 @@
 
 `forward()` returns the three arm joints and five racket points. The wrist is the pivot. The relative racket turn uses the wrist-to-tip direction, which can differ from the head-base-to-tip shaft angle used in scoring. `angular_motion` takes video timestamps in seconds and sample indices for the first frame after each cut or player change. It differentiates each angle only within continuous, finite runs. The model can reproduce observed geometry. Estimating missing geometry belongs to #118.
 
+### Full-body model
+
+[body.py](../../src/ricardovsky/engines/racket/body.py) fits the pelvis, trunk, both arms, both legs and the racket in one solve per shot. It is offline and opt-in, as `body` in the [racket comparison](reconstruction-benchmark.md) and through `make benchmark-body`.
+
+- **Root.** The pelvis, midway between the hips. The trunk runs from it to the midpoint of the shoulders.
+- **Shoulder and hip lines.** Stored as components along and across the trunk. A player turning side-on passes through zero width with no undefined angle.
+- **Limbs.** Upper arms and thighs turn relative to the trunk. Forearms, shins and the racket turn relative to the link before them. Trunk rotation therefore carries every limb.
+- **Evidence.** Raw joints and the racket tip, weighted by confidence. Projected lengths may change, at a cost. There is no left-right symmetry or fixed bone length.
+- **Limits.** A joint is unavailable before its first and after its last observation in a shot. The fit stops at cuts, player changes and frames with no shoulder or hip. Feet have no ground contact, so a planted foot can slide. Depth is not modelled.
+
+[Results](../results.md#full-body-fit): hidden joints are recovered better than by a straight line. The racket is not.
+
 ## The question
 
 Suppose the racket disappears for six frames during acceleration. Before the gap we can see the shaft and both edges of the head. During the gap we can still see the shoulder, elbow and wrist. After the gap the racket reappears at a different angle. Which trajectory best explains all three pieces of evidence, and how uncertain is the tip position at contact?
@@ -74,7 +86,7 @@ flowchart TD
 | Elbow and forearm | Relative elbow angle and elbow-to-wrist vector | Elbow flexion and extension, with forearm pronation and supination as a distinct rotation. Two endpoints alone cannot resolve roll about the forearm. |
 | Wrist and hand | Use the wrist as pivot and estimate racket angle relative to the forearm | Model wrist flexion, extension and deviation when hand observations support them. Keep the grip centre separate from the handle butt. |
 | Racket | One shaft direction, apparent length and head geometry shared by all five keypoints | Project a rigid racket template, allowing perspective, foreshortening and an edge-on head. |
-| Legs and feet | Reserve for the full-body extension | Use court calibration for support and ground contact. Allow steps, sliding and airborne phases. |
+| Legs and feet | Hip, knee and ankle in the [full-body fit](#full-body-model) | Use court calibration for support and ground contact. Allow steps, sliding and airborne phases. |
 
 Physical link lengths are approximately constant within a clip. Their image projections can shorten drastically as the arm turns towards the camera. Use soft penalties on implausible changes in projected length. A fixed pixel-length constraint would make valid swings impossible.
 
