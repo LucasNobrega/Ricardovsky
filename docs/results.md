@@ -65,6 +65,12 @@ Scored with PCK@0.1, the share of keypoints within 0.1 of the racket box's longe
 
 | Date | Model | Trained on | Scored on | PCK@0.1 | Box recall | Weakest keypoint | Decision |
 |---|---|---|---|---|---|---|---|
+| 2026-12-23 | Kaggle run 3 (21 December, evening): 83 epochs on a T4 in 5.7 h, best epoch 68, batch 16, imgsz 960 | RacketVision + 774 of our frames | Our val (135 rackets) | **0.822** | **0.904** | left 0.714 | **promoted**: beats 0.816 and 0.770 |
+| | | | RacketVision val (767) | **0.712** | **0.923** | handle 0.487 | |
+| | | | RacketVision test (892) | 0.655 | 0.883 | handle 0.414 | test, after promotion: below run 1's 0.682 |
+| 2026-12-23 | Kaggle run 4: 61 epochs on a T4 in 4.7 h, best epoch 46, batch 16, imgsz 960 | RacketVision + 1,147 of our frames | Our val (135) | 0.816 | 0.881 | left 0.722 | beat run 1, then lost to run 3 by 3 keypoints of 662 |
+| | | | RacketVision val (767) | 0.693 | 0.919 | handle 0.456 | |
+| 2026-12-23 | Kaggle run 1, re-scored as the baseline | | Our val (135) | 0.770 | 0.830 | right 0.656 | replaced |
 | 2026-12-21 | Kaggle run 2: 106 epochs on a T4 in 6.9 h, batch 16, imgsz 960. Meant for the new labels, but Kaggle mounted the old dataset version | RacketVision + the same 377 frames as run 1 | RacketVision val (767) | 0.702 | 0.922 | handle 0.494 | kept run 1: 0.702 < 0.707 |
 | | | | Our val (19) | 0.269 | 0.316 | | |
 | 2026-12-21 | Kaggle run 1: 126 epochs on a T4 in 8.4 h, best epoch 112, batch 16, imgsz 960 | RacketVision + our 377 frames (310 rackets) | RacketVision test (892 rackets) | **0.682** | 0.907 | handle 0.511 | test, after promotion |
@@ -78,7 +84,10 @@ The same runs measured by ultralytics on its validation set, as box mAP50 / mAP5
 - **Kaggle run 1** (698 images: RacketVision plus 11 of ours): box 0.905 / 0.517, pose 0.912 / 0.687.
 - **2026-12-20 local** (687 RacketVision images): box 0.893 / 0.490, pose 0.897 / 0.660.
 
-Our 555 training frames (586 rackets) haven't been trained on yet: run 2 read the old dataset version.
+What runs 3 and 4 say:
+- **Our labels help on our videos:** 0.770 to 0.822, and 9 of 16 small rackets found instead of 2.
+- **They cost a little on broadcast footage:** 0.682 to 0.655 on RacketVision's test set, which does not decide the promotion.
+- **373 more labelled frames gave no measurable gain** (runs 3 and 4 are level on our validation set). It is one run each.
 
 ### Near-racket coverage on our clips (2026-12-21)
 
