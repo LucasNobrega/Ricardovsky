@@ -107,6 +107,16 @@ def test_contact_stays_in_the_core_of_the_stroke():
         assert abs(s["contact_s"] - expected) < .01, s
 
 
+def test_score_doubts_the_type_too():
+    """Surely a stroke, but torn between two types: not a confident forehand."""
+    pose, _ = sequence([(3.0, "forehand")], np.random.default_rng(4))
+    prob = np.tile(np.eye(len(CLASSES))[0], (75, 1))
+    prob[25:50, [0, CLASSES.index("forehand"), CLASSES.index("backhand")]] = .1, .5, .4
+    spotter = LearnedStrokeSpotter()
+    (s,) = spotter.proposals(spotter.body(pose, "right"), prob, None)
+    assert (s["type"], s["score"]) == ("forehand", .5), s
+
+
 def test_unseen_strokes_are_not_taught():
     pose, labels = sequence([(1.0, "forehand")], np.random.default_rng(0))
     a, e = round((labels[0]["start_s"] + .3) * FPS), round((labels[0]["end_s"] - .3) * FPS)
@@ -235,6 +245,7 @@ if __name__ == "__main__":
     test_features()
     test_no_model_falls_back_to_the_rules()
     test_contact_stays_in_the_core_of_the_stroke()
+    test_score_doubts_the_type_too()
     test_unseen_strokes_are_not_taught()
     test_stretch()
     test_hybrid()
