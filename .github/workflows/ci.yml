@@ -57,6 +57,7 @@ jobs:
       - run: pip install -r requirements-app.txt httpx2==2.18.1 && pip install --no-deps -e .
       - run: python -m tests.test_api
       - run: python -m tests.test_analytics
+      - run: python -m tests.test_review
       - run: python -m tests.test_config
       - run: python -m tests.test_motion
       - run: python -m unittest tests.test_racket_projection

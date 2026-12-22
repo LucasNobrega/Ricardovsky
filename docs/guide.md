@@ -182,6 +182,12 @@ The default in `[pose]` is `stitcher = "largest"`. Existing configurations that 
 
 **Motion**, under the court map, draws the stroke under the playhead as a body chain: when the pelvis, trunk, elbow and racket each turn fastest, with head speed, racket drop, lag, contact point and finish ([TLD-0029](tld/0029-motion-model.md)).
 
+### Review strokes
+
+`make check-strokes` finds where the labels and the stroke detector disagree. It trains four temporary models on the CPU and reads each video with the one that never saw it. The active model does not change. Videos with nobody tracked are skipped.
+
+**Review** (`/review`) then shows one clip at a time ([TLD-0039](tld/0039-stroke-review-queue.md)). `Enter` accepts, `X` rejects, `1`–`9` picks another type, and `Q` `W` `E` set the start, contact and end to the frame shown. `S` skips and `Z` undoes. Answers correct the manual set used for training. A later check does not ask again about a stroke already answered.
+
 ### Training data
 
 **Racket** (`/training`) labels frames for the models: each racket in a frame boxed with its 5 points, starting from the model's guess; `N` saves and shows the next frame ([TLD-0026](tld/0026-training-data-page.md)). Right-click a point to remove just that point. Select a racket to place, hide, show or remove points by name. Hide keeps the estimated location of an obscured point. Remove leaves it unlabelled. When the edge of the frame cuts the racket, press `O` for room around the frame and place the missing points where they would be. Those points are left out of training, and the box covers only the visible part. Use `Z` to undo, `R` to reset zoom and `Esc` to stop placing. **Delete** removes the whole selected racket. See **Keys and mouse** on the page.

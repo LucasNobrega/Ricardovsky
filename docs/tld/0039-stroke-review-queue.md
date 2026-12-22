@@ -1,6 +1,6 @@
 # TLD-0039: Stroke review queue
 
-**Status:** Draft · **Date:** 2026-12-23 · **PR:** —
+**Status:** Approved · **Date:** 2026-12-23 · **PR:** —
 
 ## Goal
 Review where the stroke detector and the labels disagree, one short clip at a time, with one key per answer. Each answer corrects the labels, so scores become truer and training data better. Today this means comparing two stroke sets on the Strokes page by eye.
@@ -51,19 +51,19 @@ DELETE /api/review/answers/N  undo: restores the label as it was
 - `make check-strokes` trains four models on the CPU. In the last evaluation that took about 10 minutes, with all four at once.
 
 ## Acceptance criteria
-- [ ] Each of the four cards, answered both ways, leaves the expected manual set (API test, temporary DB).
-- [ ] Undo restores the label exactly.
-- [ ] An answered card stays away after a new check.
-- [ ] No final-test video appears when a split is frozen.
-- [ ] A card can be answered with the keyboard alone (browser test, synthetic clip). CI is green.
+- [x] Each of the four cards, answered both ways, leaves the expected manual set (API test, temporary DB).
+- [x] Undo restores the label exactly.
+- [x] An answered card stays away after a new check.
+- [x] No final-test video appears when a split is frozen.
+- [x] A card can be answered with the keyboard alone (browser test, synthetic clip). CI is green.
 
 ## Rollout and rollback
 Migration 12 only adds a table. Reverting the code leaves the corrected labels in place.
 
 ## Tasks
-- [ ] `stroke_reviews`, the comparison and the API, with tests
-- [ ] `make check-strokes`
-- [ ] The Review page, its browser test, docs
+- [x] `stroke_reviews`, the comparison and the API, with tests
+- [x] `make check-strokes`
+- [x] The Review page, its browser test, docs
 
 ## Skills
 | Task | Skill(s) | Agent / branch |

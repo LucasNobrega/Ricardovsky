@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Review · Ricardovsky</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <nav class="nav" aria-label="Main">
+      <span class="brand">Ricardovsky</span>
+      <a href="/">Home</a>
+      <a href="/label">Strokes</a>
+      <a href="/review" aria-current="page">Review</a>
+      <a href="/training">Racket</a>
+      <a href="/analytics">Analytics</a>
+    </nav>
+    <p class="status" role="status" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="status-text">Checking server…</span>
+    </p>
+  </header>
+
+  <main class="layout">
+    <h1 class="sr-only">Review strokes</h1>
+    <section class="panel viewer" aria-label="Clip">
+      <p id="viewer-msg" class="stage-msg" role="status">Loading…</p>
+      <div id="player" hidden>
+        <div class="stage">
+          <video id="video" preload="auto" playsinline muted disableremoteplayback></video>
+          <div id="overlay" class="overlay" aria-hidden="true">
+            <canvas id="pose"></canvas>
+            <div class="ov-info"><span id="ov-contact" class="ov-contact" hidden>● CONTACT</span></div>
+            <div id="pose-legend" class="ov-legend" hidden>
+              <span class="key" style="--c: var(--left)">Player's left</span>
+              <span class="key dashed" style="--c: var(--right)">Player's right</span>
+              <span class="key" style="--c: var(--center)">Centre</span>
+            </div>
+          </div>
+        </div>
+        <div id="clip-rows" class="clip-rows" aria-hidden="true">
+          <span>Detector</span><div id="row-detected" class="segments"></div>
+          <span>Label</span><div id="row-label" class="segments"></div>
+          <i id="playhead"></i>
+        </div>
+        <div class="controls" role="group" aria-label="Playback">
+          <button type="button" id="play" aria-keyshortcuts="Space">Play</button>
+          <button type="button" id="prev-frame" aria-keyshortcuts=",">Prev frame</button>
+          <button type="button" id="next-frame" aria-keyshortcuts=".">Next frame</button>
+          <label class="inline">Speed <select id="speed"></select></label>
+          <label class="inline"><input type="checkbox" id="skeleton-on"> Skeleton</label>
+          <output id="clock" aria-live="off"></output>
+        </div>
+        <p id="pose-msg" class="hint" role="status" aria-live="polite"></p>
+        <!-- the shared player and overlay read these; this page shows none of them -->
+        <div hidden>
+          <button type="button" id="back-1s"></button><button type="button" id="fwd-1s"></button>
+          <input type="range" id="seek" min="0" step="any">
+          <input type="checkbox" id="overlay-on"><input type="checkbox" id="raw-on"><input type="checkbox" id="court-on">
+          <input type="checkbox" id="ball-on"><input type="checkbox" id="racket-on">
+          <select id="players-on"><option value="near">Near</option><option value="both">Both</option><option value="far">Far</option></select>
+        </div>
+      </div>
+      <div class="controls review-filters" role="group" aria-label="Which cards">
+        <label class="inline">Show <select id="kind"></select></label>
+        <label class="inline">Order
+          <select id="order">
+            <option value="score">Most confident first</option>
+            <option value="video">Video by video (loads faster)</option>
+          </select>
+        </label>
+        <label class="inline">Video <select id="only"></select></label>
+      </div>
+    </section>
+
+    <aside class="panel strokes review-side" aria-labelledby="question">
+      <p id="left" class="hint" role="status"></p>
+      <div id="card" hidden>
+        <h2 id="question" aria-live="polite"></h2>
+        <p id="where" class="hint"></p>
+        <p id="draft" class="draft"></p>
+        <div class="answers">
+          <button type="button" id="accept" class="primary" aria-keyshortcuts="Enter"></button>
+          <button type="button" id="reject" aria-keyshortcuts="X"></button>
+        </div>
+        <fieldset class="types">
+          <legend id="types-h">Or it is a…</legend>
+          <div id="types" class="type-buttons"></div>
+        </fieldset>
+        <fieldset class="types">
+          <legend>Set to the frame shown</legend>
+          <div class="actions mark-buttons">
+            <button type="button" data-mark="start_s" aria-keyshortcuts="Q">Start (Q)</button>
+            <button type="button" data-mark="contact_s" aria-keyshortcuts="W">Contact (W)</button>
+            <button type="button" data-mark="end_s" aria-keyshortcuts="E">End (E)</button>
+          </div>
+        </fieldset>
+      </div>
+      <div class="actions">
+        <button type="button" id="skip" aria-keyshortcuts="S">Skip (S)</button>
+        <button type="button" id="undo" aria-keyshortcuts="Z" disabled>Undo (Z)</button>
+      </div>
+      <p id="msg" class="hint" role="status" aria-live="polite"></p>
+      <p id="tally" class="hint"></p>
+      <p id="checked" class="hint"></p>
+    </aside>
+  </main>
+  <footer class="foot"><span id="version">Prototype</span></footer>
+  <script type="module" src="/static/js/review.js"></script>
+</body>
+</html>

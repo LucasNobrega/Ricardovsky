@@ -247,6 +247,49 @@ class StrokeRepo(Repo):
         self.con.execute("DELETE FROM strokes WHERE id = ?", (sid,))
 
 
+class ReviewRepo(Repo):
+    """stroke_reviews (TLD-0039): the answers, and the two stroke sets they compare."""
+
+    def videos(self):
+        """Each video with labels and a held-out check: truth and checked are their sets (the labels as in labelled())."""
+        return [dict(r) for r in self.con.execute(f"""
+            SELECT v.id, v.filename, v.fps, c.id AS checked, c.created_at AS checked_at, {StrokeRepo.MANUAL} AS truth
+            FROM videos v JOIN stroke_sets c ON c.id = (SELECT max(id) FROM stroke_sets
+                WHERE video_id = v.id AND source = 'auto' AND json_extract(params, '$.check'))
+            WHERE truth IS NOT NULL ORDER BY v.filename""")]
+
+    def strokes(self, set_id):
+        return [dict(r) for r in self.con.execute(
+            "SELECT id, type, start_s, contact_s, end_s, score FROM strokes WHERE set_id = ? ORDER BY start_s, id", (set_id,))]
+
+    def row(self, sid):
+        """The stroke's whole row, or None: what undo puts back."""
+        r = self.con.execute("SELECT * FROM strokes WHERE id = ?", (sid,)).fetchone()
+        return r and dict(r)
+
+    def restore(self, row):
+        """A deleted stroke back under its own id."""
+        self.con.execute(f"INSERT INTO strokes ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+
+    @staticmethod
+    def as_answer(r):
+        return {**dict(r), **{k: r[k] and json.loads(r[k]) for k in ("before", "after")}}
+
+    def answers(self, vid):
+        return [self.as_answer(r) for r in self.con.execute("SELECT * FROM stroke_reviews WHERE video_id = ?", (vid,))]
+
+    def get(self, rid):
+        return self.as_answer(self.one(f"answer {rid}", "SELECT * FROM stroke_reviews WHERE id = ?", rid))
+
+    def add(self, vid, kind, moment, before, after):
+        return self.con.execute("INSERT INTO stroke_reviews (video_id, kind, start_s, end_s, before, after) VALUES (?, ?, ?, ?, ?, ?)",
+                                (vid, kind, moment["start_s"], moment["end_s"],
+                                 before and json.dumps(before), after and json.dumps(after))).lastrowid
+
+    def delete(self, rid):
+        self.con.execute("DELETE FROM stroke_reviews WHERE id = ?", (rid,))
+
+
 class CourtRepo(Repo):
     """court_shots (TLD-0014): the court found in each camera shot, and the owner's edits."""
 
@@ -399,4 +442,4 @@ class Repos:
 
     def __init__(self, con):
         self.videos, self.strokes, self.court, self.jobs = VideoRepo(con), StrokeRepo(con), CourtRepo(con), JobRepo(con)
-        self.labels = LabelRepo(con)
+        self.labels, self.reviews = LabelRepo(con), ReviewRepo(con)

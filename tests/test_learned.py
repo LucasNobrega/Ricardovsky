@@ -1,6 +1,10 @@
 """The learned stroke spotter (TLD-0031) on synthetic poses: trained on sequences of two made-up swings, it finds both
 in an unseen sequence, each with its type. CPU, a few seconds: python -m tests.test_learned"""
+import json
+import os
+import tempfile
 import warnings
+from pathlib import Path
 
 import numpy as np
 
@@ -180,7 +184,53 @@ def test_cues():
     LearnedStrokeSpotter(net=net).detect(seqs[0][0], "right")  # runs on pose + cues
 
 
+def test_check():
+    """make check-strokes (TLD-0039) end to end on a temporary library: whole videos held out, an untracked one skipped,
+    a second run in place of the first unless it is the best, the labels untouched."""
+    data = Path(tempfile.mkdtemp())
+    os.environ["RICARDOVSKY_PATHS_DATA"], os.environ["RICARDOVSKY_CONFIG"] = str(data), str(data / "none.toml")
+    from ricardovsky.app import App
+    from ricardovsky.worker import check
+
+    videos = [{"labels": [0] * n} for n in (9, 5, 5, 1, 1)]
+    groups = check.folds(videos, 2)
+    assert sorted(i for f in groups for i in f) == [0, 1, 2, 3, 4]  # each video held out exactly once
+    assert max(sum(len(videos[i]["labels"]) for i in f) for f in groups) <= 11  # 21 labels, shared evenly
+    assert len(check.folds(videos[:2])) == 2  # fewer videos than folds: no empty one
+
+    app, rng = App.get(), np.random.default_rng(3)
+    app.db.migrate()
+    app.data.pose_path("x").parent.mkdir(parents=True, exist_ok=True)
+    with app.db.session() as s:
+        for name in ("a.mp4", "b.mp4", "blank.mp4"):
+            pose, labels = sequence([(1.0, "forehand"), (1.0, "backhand")], rng)
+            if name == "blank.mp4":
+                pose["smooth"] = [None] * len(pose["smooth"])
+            app.data.pose_path(name).write_text(json.dumps(pose))
+            truth = s.strokes.add_manual_set(s.videos.add(name, (FPS, len(pose["smooth"]) / FPS, 1280, 720)), "Manual")
+            for lab in labels:
+                s.strokes.add(truth, lab)
+
+    def sets():
+        with app.db.session() as s:
+            return {v["filename"]: s.strokes.sets(v["id"]) for v in s.videos.all()}
+
+    check.run(app, steps=2)
+    first = sets()
+    assert {n: [x["source"] for x in rows] for n, rows in first.items()} == {
+        "a.mp4": ["auto", "manual"], "b.mp4": ["auto", "manual"], "blank.mp4": ["manual"]}
+    with app.db.session() as s:
+        s.strokes.clear_best(first["a.mp4"][0]["video_id"])
+        s.strokes.update_set(first["a.mp4"][0]["id"], {"is_best": True, "name": "Kept"})
+    videos = [{"id": first[n][0]["video_id"], "filename": n} for n in ("a.mp4", "b.mp4")]
+    check.save(app, videos, {"a.mp4": [], "b.mp4": []})
+    second = sets()
+    assert [x["name"] for x in second["a.mp4"]][1:] == ["Kept", "Manual"] and len(second["b.mp4"]) == 2
+    assert second["b.mp4"][0]["stroke_count"] == 0 and second["b.mp4"][1] == first["b.mp4"][1]
+
+
 if __name__ == "__main__":
+    test_check()
     test_cues()
     test_features()
     test_no_model_falls_back_to_the_rules()

@@ -43,3 +43,20 @@ assert.deepEqual(reviewPosition([clips[0]], 3), {
 assert.deepEqual(reviewPosition([], null), {
   previous: undefined, next: undefined, position: 0, total: 0,
 });
+
+// The review queue (TLD-0039)
+import { invalid, proposal, queue, rejection } from "../web/js/stroke-review.js";
+const det = { id: 9, type: "serve", start_s: 1, contact_s: 1.5, end_s: 2, score: .8 };
+const lab = { id: 4, type: "forehand", start_s: 1.1, contact_s: null, end_s: 2.1, score: null };
+const card = (kind, detected, label, video_id = 1) => ({ kind, video_id, filename: `v${video_id}`, detected, label });
+assert.deepEqual(proposal(card("extra", det, null)), { type: "serve", start_s: 1, contact_s: 1.5, end_s: 2 });
+assert.deepEqual(proposal(card("type", det, lab)), { type: "serve", start_s: 1.1, contact_s: null, end_s: 2.1 });
+assert.deepEqual(proposal(card("timing", det, lab)), { type: "forehand", start_s: 1, contact_s: 1.5, end_s: 2 });
+assert.equal(rejection(card("missed", null, lab)), null);
+assert.equal(rejection(card("type", det, lab)), lab);
+assert.equal(invalid(det), "");
+assert.ok(invalid({ ...det, contact_s: 2.5 }) && invalid({ ...det, end_s: 1 }));
+const all = [card("missed", null, lab), card("extra", { ...det, score: .5 }, null), card("extra", det, null, 2)];
+assert.deepEqual(queue(all).map((c) => [c.kind, c.video_id]), [["extra", 2], ["extra", 1], ["missed", 1]]);
+assert.deepEqual(queue(all, { order: "video" }).map((c) => c.video_id), [1, 2, 1]);
+assert.equal(queue(all, { kind: "extra", video: "2" }).length, 1);
