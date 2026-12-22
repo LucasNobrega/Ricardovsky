@@ -32,7 +32,7 @@ def windows(clip, lengths=GAPS):
                 yield a, a + size
 
 
-def predict(clip, window=None, *, selector=None, trackers=None, timings=None, joint=False, rigid=False):
+def predict(clip, window=None, *, selector=None, trackers=None, timings=None, joint=False, rigid=False, body=False):
     """Each method starts from fresh selection, with no labels or prior fitted tracks."""
     start, end = window or (0, 0)
     joints = clip["smooth"]
@@ -59,6 +59,11 @@ def predict(clip, window=None, *, selector=None, trackers=None, timings=None, jo
             begin = perf_counter()
             out["rigid"] = fit(clip, near, out["held"], boundaries(clip), rigid=True)
             times["rigid"] = times["held"] + 1000 * (perf_counter() - begin)
+    if body:
+        from ricardovsky.engines.racket.body import fit as fit_body
+        begin = perf_counter()
+        out["body"] = fit_body(clip, near, out["held"], boundaries(clip))[1]
+        times["body"] = times["held"] + 1000 * (perf_counter() - begin)
     return out
 
 
@@ -171,7 +176,7 @@ def run(clip, labels, *, lengths=GAPS, trial_id=None, selector=None, trackers=No
 
     def evaluate(window=None):
         times = {}
-        output = predict(clip, window, selector=selector, trackers=trackers, timings=times, rigid=compare)
+        output = predict(clip, window, selector=selector, trackers=trackers, timings=times, rigid=compare, body=compare)
         return output, times
 
     def collect(group, output, times, frames):

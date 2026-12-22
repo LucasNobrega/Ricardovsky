@@ -10,7 +10,7 @@ import numpy as np
 from ricardovsky.engines.racket.benchmark import Score, boundaries, target
 from ricardovsky.engines.racket.track import TOP
 
-METHODS = ("held", "joint", "rigid")
+METHODS = ("held", "joint", "rigid", "body")
 
 
 def typical(values):

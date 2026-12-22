@@ -143,7 +143,7 @@ def markdown(sample, report):
                          f"{row['false_positives']} / {row['empty']} | {row['runtime_ms']:.1f} |")
     if "paired" in report:
         lines.extend(["", "## Paired errors", "",
-                      ("All three methods must support a measurement. Errors and recovery are medians. "
+                      ("All four methods must support a measurement. Errors and recovery are medians. "
                       "Clean counts refer to accurate raw tips. Lost counts include missing tips."),
                       "", f"Process peak RSS including preparation was {report['peak_rss_mb']:.1f} MiB.", "",
                       ("| Gap | Method | Pairs | Tip px | Tip p90 | Centre px | Shaft ° | Lost / clean | "
@@ -163,6 +163,26 @@ def markdown(sample, report):
                       *[f"- {name} {fmt(r['contact_ms'])} ({r['contacts']} supported)"
                         for name, r in report["paired"]["unmasked"].items()]])
     return "\n".join(lines) + "\n"
+
+
+def body_report(app, name, *, hand=None, limit=900):
+    """The full-body fit against a straight line through hidden joints, from the pose file alone: no labels, no GPU."""
+    from ricardovsky.engines.racket.body_gaps import body_gaps, table
+
+    partition, _ = splits.racket_partition(app)
+    role = partition.get(name) if partition is not None else racket_split(name, app.settings.labelling.racket_test)
+    if role not in ("train", "val"):
+        raise ValueError(f"{name} is {role or 'unassigned'}. Only training and validation recordings are eligible.")
+    with app.db.session(read_only=True) as session:
+        _, profile_hand = session.videos.by_filename(name)
+        cuts = [a for a, _, _ in session.court.shots_of(name)]
+    pose = json.loads(app.data.pose_path(name).read_text())
+    k = pose["params"].get("stride", 1)  # only frames the model posed: the ones between are the smoother's
+    ids = list(range(0, pose["frames"], k))[:limit]
+    clip = {"frames": ids, "seconds": [f / pose["fps"] for f in ids], "raw": [pose["raw"][f] for f in ids],
+            "smooth": [pose["smooth"][f] for f in ids], "hand": hand or profile_hand or "right",
+            "cuts": [-(-f // k) for f in cuts], "id_switches": [-(-f // k) for f in pose["id_switches"]]}
+    return table(body_gaps(clip))
 
 
 def phase_library(app, name, training):

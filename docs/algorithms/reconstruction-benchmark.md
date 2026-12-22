@@ -1,6 +1,6 @@
 # Can we recover the racket through a missed swing?
 
-The offline [motion reconstruction](motion-reconstruction.md) benchmark runs raw selection, `none`, `interp` and `held`. With `--compare` it also runs `joint` and `rigid` on the same masked input. Production tracking is unchanged.
+The offline [motion reconstruction](motion-reconstruction.md) benchmark runs raw selection, `none`, `interp` and `held`. With `--compare` it also runs `joint`, `rigid` and `body` on the same masked input. Production tracking is unchanged.
 
 ## Run a replay
 
@@ -36,9 +36,17 @@ The [joint solver](../../src/ricardovsky/engines/racket/joint.py) fits each cont
 - `rigid` also fits the other four points. The median base and butt positions along the shaft define one template per segment. Apparent length and width vary per frame. The solver aligns swapped sides before fitting. A projected width below two pixels leaves the side orientation unavailable.
 - A change over 2 px is marked corrected. A gap up to 0.3 video seconds from the nearest observation is marked filled. Beyond that it is projected. The uncertainty indicator adds 2 px divided by confidence, 100 px per second of distance to support, and the observed correction. It is a heuristic for triage. Accuracy requires reviewed targets.
 
-The JSON includes per-method results and a paired section. For each metric the paired subset requires all three methods. Always check coverage and PCK as well. Recovery counts video frames from the end of a mask to the next visible labelled tip within PCK tolerance in the same segment. Attempts without a qualifying frame remain in the denominator. Contact offsets use manual strokes only and measure absolute time between labelled contact and peak projected tip speed within that stroke, timed at the end of each frame interval. This is a timing proxy. The replay does not estimate impact from the ball. Add `--identity-file reviews.json` to compare independent frame-to-person reviews such as `{"40": 0, "87": 1}` against a pose file with person segments. Unverified identity and unsupported contact metrics are null. Process peak RSS includes preparation and all methods. Solver times include masked selection and held initialisation.
+The JSON includes per-method results and a paired section. For each metric the paired subset requires all four methods. Always check coverage and PCK as well. Recovery counts video frames from the end of a mask to the next visible labelled tip within PCK tolerance in the same segment. Attempts without a qualifying frame remain in the denominator. Contact offsets use manual strokes only and measure absolute time between labelled contact and peak projected tip speed within that stroke, timed at the end of each frame interval. This is a timing proxy. The replay does not estimate impact from the ball. Add `--identity-file reviews.json` to compare independent frame-to-person reviews such as `{"40": 0, "87": 1}` against a pose file with person segments. Unverified identity and unsupported contact metrics are null. Process peak RSS includes preparation and all methods. Solver times include masked selection and held initialisation.
 
 See [results and rollout criteria](../results.md#offline-racket-reconstruction).
+
+## Hide body joints
+
+```sh
+make benchmark-body VIDEO=Goffin-training.mp4
+```
+
+This hides single joints for 3, 5, 10 and 15 posed frames and compares the [full-body fit](motion-reconstruction.md#full-body-model) with a straight line in time. The reference is the pose model's own detection in the hidden frames, so it measures agreement with the detector. It needs a pose file only, no labels and no GPU. `ARGS="--frames 300"` reads a shorter stretch.
 
 ## First development baseline
 

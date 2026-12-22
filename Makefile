@@ -13,7 +13,7 @@ COMPOSE := RICARDOVSKY_HOST_PORT=$(PORT) RICARDOVSKY_HOST_DATA=$(DATA) RICARDOVS
 PY ?= .venv/bin/python
 APP_PY ?= .venv-app/bin/python
 
-.PHONY: test-ferrer benchmark-racket final-racket split-dataset deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket kaggle-racket train-racket eval-racket train-strokes experiment-strokes experiments compare-experiments promote-model rollback-model
+.PHONY: test-ferrer benchmark-racket benchmark-body final-racket split-dataset deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket kaggle-racket train-racket eval-racket train-strokes experiment-strokes experiments compare-experiments promote-model rollback-model
 
 deploy: ## build and start the web app, wait until healthy, then (re)start the worker service
 	mkdir -p $(DATA) $(VIDEOS)  # else docker creates them as root and the app can't write the DB or uploads
@@ -72,7 +72,7 @@ test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 	$(PY) -m tests.test_court
 	$(PY) -m tests.test_objects
 	$(PY) -m tests.test_reconstruction
-	$(PY) -m unittest tests.test_joint tests.test_cues tests.test_slow_motion tests.test_baseline
+	$(PY) -m unittest tests.test_body tests.test_joint tests.test_cues tests.test_slow_motion tests.test_baseline
 	$(PY) -m tests.test_vision
 	$(PY) -m tests.test_racket_dataset
 	$(PY) -m tests.test_learned
@@ -110,6 +110,10 @@ final-racket: ## score the promoted detector on reserved local frames (GPU)
 benchmark-racket: ## isolated gap trials on one labelled development clip, VIDEO=filename ARGS="--trial 12-17"
 	@test -n "$(VIDEO)" || { echo "usage: make benchmark-racket VIDEO=filename"; exit 1; }
 	$(PY) -m ricardovsky.worker benchmark-racket "$(VIDEO)" $(ARGS)
+
+benchmark-body: ## hidden body joints: the full-body fit vs a straight line, from the pose file (CPU), VIDEO=filename
+	@test -n "$(VIDEO)" || { echo "usage: make benchmark-body VIDEO=filename"; exit 1; }
+	$(PY) -m ricardovsky.worker benchmark-body "$(VIDEO)" $(ARGS)
 
 eval-racket: ## racket tracking (TLD-0028) on RacketVision's test clips vs their labels (host .venv; GPU once, to cache); ARGS="--tracker interp"
 	$(PY) -m ricardovsky.worker eval-racket $(ARGS)
