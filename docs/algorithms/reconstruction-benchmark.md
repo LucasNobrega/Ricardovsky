@@ -1,6 +1,6 @@
 # Can we recover the racket through a missed swing?
 
-The offline [motion reconstruction](motion-reconstruction.md) benchmark runs raw selection, `none`, `interp` and `held`. The joint fit and paired comparison follow in [#118](https://github.com/LucasNobrega/Ricardovsky/issues/118) and [#119](https://github.com/LucasNobrega/Ricardovsky/issues/119). Production tracking is unchanged.
+The offline [motion reconstruction](motion-reconstruction.md) benchmark runs raw selection, `none`, `interp` and `held`. With `--compare` it also runs `joint` and `rigid` on the same masked input. Production tracking is unchanged.
 
 ## Run a replay
 
@@ -20,6 +20,26 @@ The command prints the output path under `data/eval/reconstruction/<fingerprint>
 - `report.md` summarises the results. `report.json` includes per-trial counts, target indices, settings and half-open frame IDs. A single replay writes separate `trial-*.md` and `trial-*.json` files. Match the cache key and tracker settings when reproducing a run.
 - `arm.json` uses the smoothed body pose and unmasked raw racket selection. This diagnostic never feeds masked trials. Columns follow upper arm, forearm and wrist-to-tip order. The first angle is absolute and the next two are relative turns, clockwise positive. Shape uses wrist-to-tip length units. Missing values are null. Rates use video seconds derived from frame number and FPS. Slow-motion footage needs a verified capture factor to infer real speeds ([#69](https://github.com/LucasNobrega/Ricardovsky/issues/69)).
 
+## Compare and inspect a fit
+
+```sh
+video=Novak-Djokovic_Indian-Wells_2013_backhand_cut.mp4
+make benchmark-racket VIDEO="$video" ARGS="--compare"
+make benchmark-racket VIDEO="$video" ARGS="--compare --trial 12-17"
+```
+
+Open `comparison/report.html` to inspect the unmasked fit, or `comparison/trial-12-17.html` to inspect the gap. Step with ← and →, drag the slider or switch methods. The diagram uses source coordinates on a shared scale. Hollow circles are the selected observations. The filled dots show each estimate. The pivot stays on the fitted wrist. The butt is a separate measurement. Grey rows mean the estimate is unavailable. No video, manual labels or network requests are needed to open the file.
+
+The [joint solver](../../src/ricardovsky/engines/racket/joint.py) fits each continuous shot independently. It splits at player changes and gaps in wrist support. It emits estimates only between supported directions, including the anchors. A lone wrist gives no direction. The masked `held` fit and smoothed arm initialise the state. Reprojection uses raw body measurements once, plus selected racket measurements with confidence at least 0.3. The soft L1 loss acts on residuals scaled by confidence squared, changes in projected length and changes in velocity at the source timestamps. A sparse Jacobian differentiates the three rotations about their pivots. Failure stops the run before replacing a report.
+
+- `joint` fits the three body joints and tip. The other points follow the local coordinates of the seeded racket.
+- `rigid` also fits the other four points. The median base and butt positions along the shaft define one template per segment. Apparent length and width vary per frame. The solver aligns swapped sides before fitting. A projected width below two pixels leaves the side orientation unavailable.
+- A change over 2 px is marked corrected. A gap up to 0.3 video seconds from the nearest observation is marked filled. Beyond that it is projected. The uncertainty indicator adds 2 px divided by confidence, 100 px per second of distance to support, and the observed correction. It is a heuristic for triage. Accuracy requires reviewed targets.
+
+The JSON includes per-method results and a paired section. For each metric the paired subset requires all three methods. Always check coverage and PCK as well. Recovery counts video frames from the end of a mask to the next visible labelled tip within PCK tolerance in the same segment. Attempts without a qualifying frame remain in the denominator. Contact offsets use manual strokes only and measure absolute time between labelled contact and peak projected tip speed within that stroke, timed at the end of each frame interval. This is a timing proxy. The replay does not estimate impact from the ball. Add `--identity-file reviews.json` to compare independent frame-to-person reviews such as `{"40": 0, "87": 1}` against a pose file with person segments. Unverified identity and unsupported contact metrics are null. Process peak RSS includes preparation and all methods. Solver times include masked selection and held initialisation.
+
+See [results and rollout criteria](../results.md#offline-racket-reconstruction).
+
 ## First development baseline
 
 On the Djokovic clip, raw selection found 27 of 45 targets. Both trackers recovered 14 of the 18 natural misses. On those misses the median tip error was 26.8 px for `held` and 75.1 px for `interp`. Across the 21 reviewed empty frames, `held` predicted twice and `interp` never did. Check those frames for occlusion before interpreting the predictions as physical false positives.
@@ -34,6 +54,39 @@ Across 161 isolated masks, `held` often produced a racket even when the tip was 
 | 15 | 320 / 354 | 3.7% | 208.9 px | 110.0° |
 
 Overlapping trials count repeated frames. PCK counts missing predictions as failures within a tolerance of 10% of the longer box side. Medians require paired measurements. In multi-racket frames the nearest labelled butt to the dominant wrist selects the target. Inspect these assignments before drawing conclusions. This clip is training material and some labels came from suggestions.
+
+## Check player continuity without labels
+
+For the Murray regression use one detection pass so both runs see exactly the same people and track IDs. The following reads the saved picks only and leaves the pose file untouched. It uses the near track without a court, as in the development run. A track ID disagreement requires review before calling it a wrong person.
+
+```sh
+.venv/bin/python - <<'PYTHON'
+from ricardovsky.app import App
+
+app = App.get()
+name = "Murray-forehand-slowmotion.mp4"
+with app.db.session(read_only=True) as db:
+    video_id, _ = db.videos.by_filename(name)
+    picks = db.videos.get(video_id)["picks"]["near"]
+pipeline = app.pose()
+video = str(app.data.video_path(name))
+fps = pipeline.probe(video)[0]
+stride = pipeline.stride(fps)
+boxes, _, count = pipeline.estimator.track(video, stride=stride)
+
+def selected(points):
+    seeds = [(round(f / stride), x, y) for f, x, y in points]
+    ids, switches = pipeline.stitcher.stitch(boxes, fps / stride, None, "near", seeds)
+    print(len(ids), "of", count, "samples selected, switches at", switches)
+    return ids
+
+auto, picked = selected([]), selected(picks)
+both = auto.keys() & picked.keys()
+print("Different IDs", sum(auto[f] != picked[f] for f in both))
+print("Automatic only", len(auto.keys() - picked.keys()))
+print("Picked only", len(picked.keys() - auto.keys()))
+PYTHON
+```
 
 ## Evidence and splits
 

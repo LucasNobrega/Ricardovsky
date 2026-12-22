@@ -5,8 +5,8 @@ How does Ricardovsky get from a video to a stroke, and which parts of the answer
 | Document | Status | Use it to |
 |---|---|---|
 | [Current pipeline](current-pipeline.md) | Implemented | Trace a frame from court and player selection through tracking, stroke detection and movement analysis. Find the relevant code and failure modes. |
-| [Motion reconstruction](motion-reconstruction.md) | 2D model implemented | Design a joint model of the player, racket and ball. Start with the dominant arm in one camera. |
-| [Reconstruction benchmark](reconstruction-benchmark.md) | Baseline implemented | Replay isolated detection gaps and measure how accurately the trackers recover the racket. |
+| [Motion reconstruction](motion-reconstruction.md) | Offline joint fit implemented | Design a joint model of the player, racket and ball. Start with the dominant arm in one camera. |
+| [Reconstruction benchmark](reconstruction-benchmark.md) | Paired replay implemented | Replay isolated detection gaps and measure how accurately the trackers recover the racket. |
 
 ## Viewing the diagrams in VS Code
 
