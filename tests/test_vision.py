@@ -26,6 +26,7 @@ from ricardovsky.storage.data_dir import DataDir
 class ConfigurationTests(unittest.TestCase):
     def test_worker_records_algorithms_and_marks_fills(self):
         settings = config.Settings.read(Path(__file__).parents[1] / "ricardovsky.example.toml", {
+            "RICARDOVSKY_WORKER_MOTION_CORRECTIONS": "true",
             "RICARDOVSKY_POSE_SMOOTHER": "adaptive", "RICARDOVSKY_RACKET_DETECTOR": "guided",
             "RICARDOVSKY_BALL_PICKER": "kalman", "RICARDOVSKY_BALL_TRACKER": "ballistic",
         })
@@ -207,6 +208,7 @@ class CourtFilterTests(unittest.TestCase):
 
     def test_worker_calibration_and_fallback(self):
         objects = App(DataDir(".")).steps()["objects"]
+        objects.motion = True
         objects.ball["picker"] = KalmanPicker()
         cands = {f: [self.ball(f)] for f in range(22)}
         with patch.object(objects.ball["detector"], "weights", return_value=None), patch.object(

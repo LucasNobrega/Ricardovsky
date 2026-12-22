@@ -77,7 +77,7 @@ class App:
         """The pose pipeline [pose] names (overrides: e.g. the CLI's --model)."""
         from ricardovsky.engines.pose.pipeline import PosePipeline
 
-        return PosePipeline(**self.engines("pose", **overrides))
+        return PosePipeline(**self.engines("pose", **overrides), motion=self.settings.worker.motion_corrections)
 
     def steps(self, **pose_overrides):
         """The worker's steps {name: Step}, each with the algorithms its section names."""

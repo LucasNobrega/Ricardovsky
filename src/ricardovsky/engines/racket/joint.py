@@ -166,7 +166,6 @@ def estimate(arm, points, data, times, i):
         uncertainty.append(float(2 / data[j, k, 2] + age * 100 + (error or 0)))
     kp = [[*p.tolist(), 1 / (1 + u / 10)] if u is not None else None for p, u in zip(points, uncertainty)]
     butt = kp[HANDLE]
-    kp[HANDLE] = [*arm[2].tolist(), butt[2] if butt else 0]
     return {"arm": arm.tolist(), "kp": kp, "handle_estimate": butt, "source": source,
             "correction_px": errors, "uncertainty_px": uncertainty, "tracked": errors[TOP] is None}
 

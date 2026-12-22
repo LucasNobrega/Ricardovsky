@@ -17,7 +17,7 @@ DEFAULTS = {
            "layers": {"overlay": True, "skeleton": True, "raw_points": False, "court": True, "ball": True, "racket": True}, "skeleton_scale": 1.0,
            "live_lag_s": 0.2},
     "pose": {},
-    "worker": {"host": "local"},
+    "worker": {"host": "local", "motion_corrections": False},
     "labelling": {"racket_test": [], "min_test_rackets": 100},
     "court": {},
     "ball": {},
@@ -156,6 +156,7 @@ class Ui:
 @dataclass(frozen=True)
 class Worker:
     host: str
+    motion_corrections: bool
 
 
 @dataclass(frozen=True)

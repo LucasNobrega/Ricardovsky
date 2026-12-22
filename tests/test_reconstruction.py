@@ -146,7 +146,7 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(before["raw"][3:6], [None] * 3)
         self.assertEqual(before["raw"][2]["kp"], detection()[1])
         self.assertEqual(before["raw"][6]["kp"], detection()[1])
-        self.assertEqual(before["none"][2]["kp"][2][:2], [100, 100])
+        self.assertEqual(before["none"][2]["kp"][2][:2], [100, 105])
         self.assertEqual(before["raw"][2]["kp"][2][:2], [100, 105])
         for method in ("interp", "held"):
             self.assertTrue(all(r["tracked"] for r in before[method][3:6]))

@@ -74,10 +74,11 @@
               <option value="both">Both</option><option value="near">Near</option><option value="far">Far</option>
             </select>
           </label>
-          <label class="inline"><input type="checkbox" id="raw-on"> Raw points</label>
+          <label class="inline"><input type="checkbox" id="raw-on" title="Show measured joints and all ball and racket candidates before tracking"> Raw detections</label>
           <label class="inline"><input type="checkbox" id="court-on" checked> Court</label>
           <label class="inline"><input type="checkbox" id="ball-on" checked> Ball</label>
           <label class="inline"><input type="checkbox" id="racket-on" checked> Racket</label>
+          <output id="racket-warning" class="hint" hidden></output>
           <output id="clock" aria-live="off">0.00 s · frame 0</output>
         </div>
         <div class="timeline">

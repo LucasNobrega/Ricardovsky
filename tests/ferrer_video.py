@@ -13,6 +13,7 @@ def main():
     with app.db.session(read_only=True) as db:
         shots = db.court.shots_of(NAME)
     step = app.steps()["objects"]
+    step.motion = True  # original regression checks the motion-assisted pipeline
     ball = step.ball_track(video, shots, pose["smooth"], lambda _: None)
     track = ball["track"]
     count = sum(p is not None for p in track[100:185])

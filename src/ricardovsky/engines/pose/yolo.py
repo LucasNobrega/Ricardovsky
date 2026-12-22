@@ -12,6 +12,21 @@ class YoloPoseEstimator(PoseEstimator):
 
         return ultralytics.__version__
 
+    def detect(self, video, progress=None):
+        """Independent frames. Indices are local to each frame, never track IDs."""
+        from ultralytics import YOLO
+
+        boxes, kp, count = {}, {}, 0
+        for count, r in enumerate(YOLO(self.params.model).predict(video, stream=True, verbose=False), 1):
+            if progress:
+                progress(count)
+            if not len(r.boxes):
+                continue
+            for i, (box, points) in enumerate(zip(r.boxes.xywh.tolist(), r.keypoints.data.cpu().numpy())):
+                boxes.setdefault(i, {})[count - 1] = box
+                kp[i, count - 1] = points
+        return boxes, kp, count
+
     def track(self, video, progress=None, stride=1):
         from ultralytics import YOLO
 

@@ -69,14 +69,22 @@ export class SkeletonLayer extends Layer {
     this.sy = c.height / pose.height;
     this.lw = Math.max(2 * devicePixelRatio, c.height / 180) * CONFIG.ui.skeleton_scale;
     g.lineCap = "round";
+    if ($("raw-on").checked && show === "both" && pose.detections) {
+      for (const candidate of pose.detections[f] ?? []) {
+        const pts = candidate.kp.map(p => p && p[2] >= pose.params.conf ? p : null);
+        if (skel) this.bones(g, pts);
+        this.raw(g, pts);
+      }
+      return;
+    }
     for (const p of [show !== "far" && pose, show !== "near" && pose.far]) {
       if (!p) continue;
-      const pts = p.smooth[f];
+      const pts = $("raw-on").checked ? p.raw[f] : p.smooth[f];
       if (skel && pts) {
         this.bones(g, pts);
         this.joints(g, pts);
         const who = personName(p.people, f, this.video());
-        if (who) this.tag(g, pts, who);
+        if (who && pts.some(Boolean)) this.tag(g, pts, who);
       }
       if ($("raw-on").checked) this.raw(g, p.raw[f] || []);
     }

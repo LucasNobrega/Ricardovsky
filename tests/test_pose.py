@@ -281,7 +281,7 @@ def test_stride():
 
     for fps, k in ((60.0, 2), (30.0, 1)):
         est = Fake()
-        pipe = PosePipeline(est, HeightStitcher(est.params), SavitzkyGolaySmoother(est.params))
+        pipe = PosePipeline(est, HeightStitcher(est.params), SavitzkyGolaySmoother(est.params), motion=True)
         pipe.probe = lambda v, fps=fps: (fps, 60, 1280, 720)
         doc, raw, sm, _ = pipe.run("v.mp4", picks={"near": [(31, 100 + 31, 300)]})
         assert est.stride == k and doc["params"]["stride"] == k and doc["frames"] == len(raw) == 60

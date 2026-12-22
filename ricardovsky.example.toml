@@ -46,6 +46,7 @@ max_fps = 30.0                           # pose on every k-th frame above this r
 players = "both"                         # "both": the far player too, as a second track (needs Court first); "near": only the near player
 
 [worker]
+motion_corrections = false               # true enables pose smoothing, ball association and racket tracking
 host = "local"                           # where make deploy runs the worker: "local" = this PC, as a systemd user service
 
 [court]

@@ -68,7 +68,7 @@ class TrackNetV3Detector(BallDetector):
         big = 1 + np.argsort(-stats[1:, cv2.CC_STAT_AREA])[:most]
         return [(float(cent[k][0]), float(cent[k][1]), float(hm[lab == k].mean())) for k in big]
 
-    def detect(self, video, weights, cuts=(), progress=None):
+    def detect(self, video, weights, cuts=(), progress=None, *, motion=True):
         """Up to 3 candidates per frame. The frames go to the GPU in batches."""
         from ricardovsky.engines.ball import tracknet_model
 
@@ -83,7 +83,10 @@ class TrackNetV3Detector(BallDetector):
                 self.scale = frame.shape[1] / W, frame.shape[0] / H
                 resized = cv2.resize(frame, (W, H))
                 if colour:
-                    colour.add(i, resized, i in cut)
+                    if motion:
+                        colour.add(i, resized, i in cut)
+                    else:
+                        colour.add_frame(i, resized)
                 small = resized.astype(np.float32) / 255.0  # BGR, as trained
                 self.pending.append((i, bg.input(i, small, i in cut)))
                 if len(self.pending) == self.params.batch:

@@ -28,7 +28,7 @@ class JointTests(unittest.TestCase):
         out = predict(clip, (3, 8), joint=True)["joint"]
         self.assertEqual(out[5]["source"][0], "filled")
         np.testing.assert_allclose(out[5]["kp"][0][:2], [100, 40], atol=1)
-        np.testing.assert_allclose(out[5]["kp"][2][:2], out[5]["arm"][2])
+        np.testing.assert_allclose(out[5]["kp"][2][:2], [100, 105], atol=1)
         np.testing.assert_allclose(out[5]["handle_estimate"][:2], [100, 105], atol=1)
         self.assertGreater(out[5]["uncertainty_px"][0], out[0]["uncertainty_px"][0])
         self.assertIsNone(out[5]["correction_px"][0])
