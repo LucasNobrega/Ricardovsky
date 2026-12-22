@@ -134,6 +134,13 @@ video { display: block; width: 100%; max-height: calc(100vh - 16rem); /* leaves 
 #pose, #court, #objects { position: absolute; inset: 0; width: 100%; height: 100%; } /* label.js sizes their pixels (devicePixelRatio) */
 #court.editing, #objects.picking { pointer-events: auto; cursor: crosshair; } /* the overlay lets clicks through to the video otherwise */
 #pick-near[aria-pressed="true"], #pick-far[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+.pick-start { position: absolute; right: var(--space-1); top: 2.5rem; display: flex; align-items: center; gap: var(--space-1); } /* under the legend: the players stand lower */
+#pick-mode { font-size: 0.8rem; }
+#pick-mode:empty { display: none; }
+#pick-people, #pick-bar { padding-top: var(--space-1); }
+.picks { list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; padding: 0; }
+.picks li { display: flex; gap: 2px; }
+.picks:empty { display: none; }
 .court-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .court-bar .hint { margin: 0; }
 .court-tools { display: flex; gap: var(--space-1); }

@@ -31,7 +31,8 @@ const sets = new StrokeSets(store, editor);
 const live = new LiveView(new Live(player, store, CONFIG.ui.live_lag_s), editor, player);
 const strokeList = new StrokeList(store, editor, player, overlay, live.live);
 const courtEditor = new CourtEditor(api, court, player);
-const picker = new PlayerPicker(api, player, ball.canvas); // the top canvas (ball and racket)
+const picker = new PlayerPicker(api, player, skeleton, "objects"); // on the top canvas, over the ball and the racket
+overlay.add(picker);
 const cameraCheck = new CameraCheck(api);
 const map = new CourtMap(api, player, store);
 const motion = new MotionPanel(api, player, store);
