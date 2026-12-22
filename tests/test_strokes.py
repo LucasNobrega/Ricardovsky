@@ -55,6 +55,46 @@ def test_contact_and_forehand():
     assert detect(pose(m), "left")[0]["type"] == "forehand_slice"
 
 
+def test_player_relative_strokes_without_camera_metadata():
+    from ricardovsky.engines.strokes.fusion import FusionStrokeSpotter
+
+    for spot in (detect, FusionStrokeSpotter().detect):
+        front = forehand_swing()
+        front[..., 0] = 1280 - front[..., 0]
+        assert spot(pose(front))[0]["type"] == "forehand"
+        # Left hand playing towards the viewer, no change of camera.
+        left = forehand_swing()
+        left = left[:, [0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15]]
+        assert spot(pose(left), "left")[0]["type"] == "forehand"
+        one = forehand_swing()
+        one[:, 10, 0] = move(720, 320)
+        one[:, 9] = np.nan
+        assert spot(pose(one))[0]["type"] == "backhand"
+
+
+def test_dominance_from_grips_only_when_unspecified():
+    from ricardovsky.engines.strokes.relative import dominant_hand
+
+    left = {"grips": {"left": [150, 55]}}
+    dual = {"grips": {"left": [150, 55], "right": [165, 50]}}
+    objects = {"racket": [None, left, left, dual, left]}
+    assert dominant_hand(None, objects) == "left"
+    assert dominant_hand("right", objects) == "right"
+    assert dominant_hand(None, {"racket": [left, dual, {**left, "tracked": True}]}) == "right"
+
+
+def test_profile_view_and_supporting_grip():
+    p = forehand_swing()
+    p[:, [5, 6, 11, 12], 0] = 640
+    assert detect(dict(pose(p), viewpoint="side"))[0]["type"] == "unknown"
+    p[:, 1], p[:, 2] = [650, 250], [630, 250]
+    assert detect(pose(p))[0]["type"] == "backhand"
+    p[:, 1], p[:, 2] = [630, 250], [650, 250]
+    assert detect(pose(p))[0]["type"] == "forehand"
+    row = {"kp": [[650, 400, .1]] * 5, "grips": {"right": [755, 400], "left": [730, 400]}}
+    assert detect(pose(p), objects={"racket": [row] * N})[0]["type"] == "backhand"
+
+
 def test_two_handed_backhand():
     p = body()
     for w, x0 in [(9, 760), (10, 790)]:  # both wrists together, from the racket side across to the other

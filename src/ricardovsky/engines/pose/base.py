@@ -9,6 +9,7 @@ from ricardovsky.registry import Strategy
 class PoseEstimator(Strategy, ABC):
     """Pose and tracking on every frame. Next: other pose models."""
 
+    models = None
     Params = PoseParams
 
     @abstractmethod

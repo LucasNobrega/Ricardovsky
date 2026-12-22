@@ -83,6 +83,19 @@ export class SkeletonLayer extends Layer {
       if (skel && pts) {
         this.bones(g, pts);
         this.joints(g, pts);
+        for (const [side, wrist] of [["left", 9], ["right", 10]]) {
+          const hand = p.hands?.[side]?.[f], start = pts[wrist];
+          if (!start || !hand) continue;
+          g.strokeStyle = g.fillStyle = token("--" + side);
+          g.lineWidth = this.lw;
+          g.beginPath();
+          g.moveTo(start[0] * this.sx, start[1] * this.sy);
+          g.lineTo(hand[0] * this.sx, hand[1] * this.sy);
+          g.stroke();
+          g.strokeStyle = token("--outline");
+          g.lineWidth = devicePixelRatio;
+          this.dot(g, hand, this.lw * 1.6);
+        }
         const who = personName(p.people, f, this.video());
         if (who && pts.some(Boolean)) this.tag(g, pts, who);
       }

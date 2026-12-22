@@ -1,7 +1,7 @@
 """Stroke spotting, stage 1 (TLD-0010): rules on the near player's keypoints, no training.
 A pose file (contract v1) and the player's hand in; strokes [{type, start_s, contact_s, end_s, score}] out.
 
-Image coordinates: x right, y down, the near player seen from behind, so his right is the image's right.
+Image coordinates: x right, y down. Resolve anatomical side at contact.
 Lengths are in torso lengths (shoulder midpoint to hip midpoint) so zoom drops out."""
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -17,6 +17,7 @@ __all__ = ["TYPES", "RuleStrokeSpotter", "StrokeParams"]
 
 @dataclass(frozen=True)
 class StrokeParams:
+    player_relative: bool = True
     min_speed: float = 8.0  # retained for old configurations and learned features
     wrist_travel: float = 1.15  # minimum path excursion in torso lengths
     head_travel: float = 1.8  # head excursion relative to hips
@@ -59,6 +60,9 @@ class RuleStrokeSpotter(StrokeSpotter):
         )
 
         b.measured = measured_heads(pose, hand, objects)
+        b.hand, b.width, b.view = hand, pose["width"], pose.get("viewpoint")
+        b.rackets = (objects or {}).get("racket") or []
+        b.fh_spread = p.fh_spread
         out = []
         previous = 0
         for a, c, e, extent, source in candidates(b, p):
@@ -86,7 +90,7 @@ class RuleStrokeSpotter(StrokeSpotter):
 
     @staticmethod
     def body(pose, hand, objects=None):
-        """The tracks the rules read, mirrored for a left-hander (his forehand is on the image's left): racket and other
+        """The tracks the rules read, normalized to the dominant hand: racket and other
         wrist, shoulder and hip midpoints, torso length per frame, the faster wrist's speed v (two-handed backhands)."""
         pts = np.array([[p if p is not None else (np.nan, np.nan) for p in f] for f in pose["smooth"]], float)
         cuts = pose["id_switches"]
@@ -114,12 +118,14 @@ class RuleStrokeSpotter(StrokeSpotter):
         above = ((b.shoulders[near, 1] - b.racket[near, 1]) / b.torso[near] > p.overhead).any()
         toss = slice(b.previous, c)
         tossed = ((b.shoulders[toss, 1] - b.other[toss, 1]) / b.torso[toss] > p.toss).any()
-        fh = self.forehand(b, c)
         ankles = b.pts[c, [L_ANK, R_ANK], 1]
-        if seen < p.min_seen or fh is None or (above and not tossed):
+        if seen < p.min_seen or (above and not tossed):
             return "unknown"  # unseen, or an overhead
         if above:
             return "serve"
+        fh = self.forehand(b, c)
+        if fh is None:
+            return "unknown"
         if np.isfinite(ankles).all() and (ankles < p.near_net * b.height).all():
             return "unknown"  # near the net: a volley
         drop = self.drop(b, c)
@@ -128,8 +134,11 @@ class RuleStrokeSpotter(StrokeSpotter):
         return ("forehand" if fh else "backhand") + ("_slice" if drop >= p.slice_drop else "")
 
     def forehand(self, b, c):
-        """True, False, or None when the wrists are unseen: a two-handed backhand has the wrists together, a forehand
-        has them far apart."""
+        """Return True for forehand, False for backhand or None for unresolved side."""
+        if self.params.player_relative:
+            from ricardovsky.engines.strokes.relative import forehand
+
+            return forehand(b, c)
         side = (b.racket[c, 0] - b.other[c, 0]) / b.torso[c]
         if b.front:
             side = -side

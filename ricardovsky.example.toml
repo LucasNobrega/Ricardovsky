@@ -29,6 +29,7 @@ racket_test = []                         # legacy test videos without a frozen s
 min_test_rackets = 100                   # legacy key name: local validation decides promotion from this many rackets
 
 [pose]
+hands = true                             # near player hand landmarks when installed with make hands
 estimator = "yolo"                       # registered: yolo (YOLO pose + tracker)
 stitcher = "largest"                     # largest box per sample, or height for track-based stitching. Picks override both.
 smoother = "savitzky_golay"              # savitzky_golay or adaptive (limb constraints and speed-dependent smoothing)
@@ -117,6 +118,7 @@ retry = true                            # retry full frame when no reachable han
 max_gap_s = 0.3
 
 [strokes]
+player_relative = true                   # use anatomical side for rules and fusion, false restores image-space rules
 spotter = "fusion"                       # registered: fusion (the rules plus the ball and racket, TLD-0016), rules (stage 1, TLD-0010),
                                          # learned (a net on the pose, TLD-0031), hybrid (fusion's strokes, the net's types, TLD-0033; train-strokes then promote-model)
 wrist_travel = 1.15                     # minimum wrist excursion relative to hips in torso lengths

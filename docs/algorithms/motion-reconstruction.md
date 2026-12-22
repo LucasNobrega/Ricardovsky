@@ -1,6 +1,6 @@
 # Motion reconstruction from an articulated player model
 
-**Design and offline experiments · 22 December 2026.** Joint fitting is opt-in. The [current tracker](current-pipeline.md#4-racket-and-dominant-wrist) remains the baseline. The first experiment keeps the racket on the dominant wrist. The [hand model](https://github.com/LucasNobrega/Ricardovsky/issues/110) is deferred.
+**Design and offline experiments · 22 December 2026.** Joint fitting is opt-in. The [current tracker](current-pipeline.md#4-racket-and-dominant-wrist) remains the baseline. The first experiment keeps the racket on the dominant wrist. The optional [hand detector](current-pipeline.md#hands-and-grip-contacts) measures grip contacts independently. Motion attachment remains deferred.
 
 ## Implementation tickets
 
@@ -16,7 +16,7 @@
 | P0 | [#118](https://github.com/LucasNobrega/Ricardovsky/issues/118) Fit the arm and racket across a shot | #115 and #117 |
 | P0 | [#119](https://github.com/LucasNobrega/Ricardovsky/issues/119) Compare against `held` and decide on rollout | #116 and #118 |
 | P1 | [#120](https://github.com/LucasNobrega/Ricardovsky/issues/120) Rigid racket shape, [#121](https://github.com/LucasNobrega/Ricardovsky/issues/121) supporting arm, [#122](https://github.com/LucasNobrega/Ricardovsky/issues/122) contact evidence | #118, tested separately |
-| P1 | [#110](https://github.com/LucasNobrega/Ricardovsky/issues/110) Hand landmarks and grip attachment | Deferred while the dominant wrist remains the pivot |
+| P1 | [#110](https://github.com/LucasNobrega/Ricardovsky/issues/110) Hand landmarks and grip attachment | Detection available, motion attachment deferred |
 | P2 | [#123](https://github.com/LucasNobrega/Ricardovsky/issues/123) Stroke-phase priors and [#124](https://github.com/LucasNobrega/Ricardovsky/issues/124) monocular 3D | #119, separate experiments |
 | P3 | [#125](https://github.com/LucasNobrega/Ricardovsky/issues/125) Synchronised multi-view reconstruction | #124 |
 

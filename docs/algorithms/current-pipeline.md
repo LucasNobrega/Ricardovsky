@@ -82,6 +82,14 @@ The court is symmetric. The fitter uses the lower end as near, or the left end f
 
 The wrist selector checks handle proximity in forearm lengths, with a torso-based lower bound when the arm points towards the camera. The configured dominant hand wins. In motion mode when handedness is unknown, detections vote once across the clip before the [worker](../../src/ricardovsky/worker/steps.py) selects again using that hand.
 
+### Hands and grip contacts
+
+Run `make hands` once in the worker environment to install MediaPipe and cache verified model weights. The installer retains the worker's OpenCV wheel. Set `hands = false` under `[pose]` to skip the extra CPU pass. Run **Body pose**, **Ball and racket**, then **Strokes** to populate all three stages.
+
+The [hand detector](../../src/ricardovsky/engines/pose/grip.py) works on independent wrist crops of the selected near player. It associates each detected hand with a body wrist, rejecting distant, ambiguous and duplicate matches. It averages the four finger-base knuckles into a hand centre in source pixels. The optional pose arrays `hands.left` and `hands.right` contain a point or null for each frame. The skeleton draws each observed centre connected to the wrist. COCO-17 is unchanged.
+
+A ring on the racket marks the estimated contact point for that hand. The objects file stores `racket[f].grips` only for hands near the lower portion of a measured shaft. Projecting the hand onto the handle leaves both the original knuckles and physical butt intact. A ring indicates geometric agreement in the image. Occlusion, crossing hands and small players can leave gaps.
+
 The [held tracker](../../src/ricardovsky/engines/racket/track.py) fits the shaft angle relative to the forearm, log apparent length and keypoint offsets in racket coordinates. A stiffer fit first identifies inconsistent detections. The fit uses both earlier and later frames. The alternatives are straight-line interpolation and keeping detections alone. The motion strategy keeps the original grip attachment. Its `handle_estimate` preserves the physical butt for raw playback and geometry validation.
 
 [Geometry validation](../../src/ricardovsky/engines/racket/geometry.py) records status, issues and the base distance from the shaft axis. The base must project between the endpoints, within the larger of two pixels and 6% of shaft length from the axis. Head sides should straddle the shaft. Their connecting line should cross the shaft between the tip and base. Perspective can place either side beyond that span. Low-confidence or missing points can leave the check inconclusive. These heuristic checks flag measurements for review and preserve the original coordinates.
@@ -108,7 +116,11 @@ On [Murray's forehand](https://github.com/LucasNobrega/Ricardovsky/pull/109) the
 
 [Swing detection](../../src/ricardovsky/engines/strokes/swing.py) subtracts hip motion, collapses repeated samples and measures excursion in torso lengths. The wrist and racket head can each propose a swing. Overlapping proposals count once. The rules and fusion spotters use the motion around a peak to define the classification window. Playback FPS converts frame indices to output times. The optional learned and hybrid networks retain their training cadence.
 
-Front views reverse the expected horizontal wrist separation for a forehand. The Federer regression uses `Roger-Federer-forehand-slow-motion-HD-1080p-FullHD_001_1080p.mp4` to check a front-view forehand at frame 361 and the short outgoing flight through frame 364.
+[Player-relative classification](../../src/ricardovsky/engines/strokes/relative.py) runs in rules and fusion by default. Set `player_relative = false` under `[strokes]` to compare the old wrist-spread rule. Declared handedness wins. With no declaration the worker uses left when at least three single-hand grip observations favour it by at least three to one. Otherwise it retains the right-hand default.
+
+At contact, the classifier measures which side of the torso the stroke occupies. It uses the recorded front or rear view when available. Otherwise the order of hips, shoulders and finally eyes determines orientation. A two-hand grip or close wrists suggest a backhand. An unresolved profile yields unknown. Fusion can use ball contact, and both strategies consider grip, wrist and measured head position. Trained networks retain their own class predictions.
+
+The Federer regression uses `Roger-Federer-forehand-slow-motion-HD-1080p-FullHD_001_1080p.mp4` to check a front-view forehand at frame 361 and the short outgoing flight through frame 364.
 
 The [Ferrer regression](../../tests/test_slow_motion.py) runs in CI with compressed colour masks, pose joints and measured racket points from `D-Ferrer-Backhand-in-Slow-Motion_001_1080p.mp4`. It checks ball coverage and position, a single backhand and contact within three frames of frame 162 at multiple playback rates and with repeated frames. Run `make test-ferrer` with the original video, saved pose and model weights to check the full ball and racket detectors without replacing library results.
 

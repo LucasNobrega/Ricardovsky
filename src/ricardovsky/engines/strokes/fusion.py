@@ -144,6 +144,10 @@ class FusionStrokeSpotter(RuleStrokeSpotter):
 
     def forehand(self, b, c):
         m = self.meet(b, c)
+        if self.params.player_relative:
+            from ricardovsky.engines.strokes.relative import forehand
+
+            return forehand(b, c, m[1] if m else None, self.params.ball_side)
         if m and not b.front and not (hasattr(b, "measured") and np.isfinite(b.measured[c]).all() and
                                      np.linalg.norm(b.racket[c]-b.other[c]) < .35 * b.torso[c]):
             side = (m[1][0] - b.hips[c, 0]) / b.torso[c]

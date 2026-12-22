@@ -22,6 +22,13 @@ deploy: ## build and start the web app, wait until healthy, then (re)start the w
 	@curl -fsS $(URL)/api/health && echo "  -> $(URL)"
 	@$(MAKE) --no-print-directory worker-service
 
+# Keep the engine's OpenCV build. MediaPipe's contrib wheel also owns cv2/.
+.PHONY: hands
+hands: ## install the optional hand landmarker for the engine and cache its verified weights
+	$(PY) -m pip install matplotlib==3.11.2 sounddevice==0.5.6 absl-py==2.5.1 flatbuffers==25.12.19
+	$(PY) -m pip install --no-deps mediapipe==1.5.0
+	$(PY) -c 'from pathlib import Path; import mediapipe; from ricardovsky.engines.pose.grip import weights; print(weights(Path("$(DATA)/models")))'
+
 dev: ## like deploy, but src/ and web/ are bind-mounted and uvicorn reloads on every edit
 	mkdir -p $(DATA) $(VIDEOS)
 	touch ricardovsky.toml

@@ -133,6 +133,17 @@ export class RacketLayer extends Layer {
     warning.textContent = issues.size ? "Check racket · " + [...issues].join(", ") : "";
     if (!enabled) return;
     for (const racket of rows) this.drawRacket(racket, obj, raw || baseline(obj));
+    if (!raw && selected?.grips) {
+      const g = this.g, k = this.canvas.width / obj.width;
+      g.setLineDash([]);
+      for (const [side, [x, y]] of Object.entries(selected.grips)) {
+        g.beginPath();
+        g.arc(x * k, y * k, this.file.radius(this.canvas) * 2, 0, Math.PI * 2);
+        g.strokeStyle = token("--" + side);
+        g.lineWidth = 2 * devicePixelRatio;
+        g.stroke();
+      }
+    }
   }
 
   drawRacket(racket, obj, measured) {

@@ -5,6 +5,7 @@ from dataclasses import dataclass, fields
 @dataclass(frozen=True)
 class PoseParams:
     """The pose run's knobs (TLD-0008): defaults here, values from [pose] in ricardovsky.toml, all recorded in params."""
+    hands: bool = True
     model: str = "yolo26m-pose.pt"
     tracker: str = "botsort.yaml"
     conf: float = 0.5  # min keypoint confidence to trust

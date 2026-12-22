@@ -12,10 +12,16 @@
 | P0 | Remove forced wrist attachment | The baseline keeps the measured handle in storage and playback. The original motion strategy remains available for comparison. | Implemented |
 | P0 | Add racket geometric validation | Flag implausible shaft and head geometry without rewriting evidence. | Implemented |
 | P1 | Establish a labelled detection benchmark | Score pose, ball and racket accuracy and missed detections on held-out clips by view and occlusion. | Planned |
-| P1 | Introduce hand and grip detection | Locate the dominant grip separately from the wrist and physical handle end. | Planned |
-| P1 | Implement player-relative stroke classification | Use body orientation and handedness across front, rear and side views. | Planned |
+| P1 | Introduce hand and grip detection | Locate the dominant grip separately from the wrist and physical handle end. | Implemented · optional MediaPipe model, coverage evaluation ongoing |
+| P1 | Implement player-relative stroke classification | Use body orientation and handedness across front, rear and side views. | Implemented · rules and fusion, independent validation pending |
 | P1 | Train semantic court detection | Identify visible lines or keypoints in partial, handheld and side views and evaluate calibration separately. | Planned |
 | P2 | Evaluate motion models against the detection baseline | Compare identical frames with each correction enabled separately. Measure displacement, false positives, coverage and stroke accuracy. | Planned |
+
+### Exploratory check on 22 December 2026
+
+On 27 videos with 2,090 manual strokes, the rules matched 1,114 events with both classifiers. Player-relative classification increased correct types from 647 to 703 and joint F1 from 0.339 to 0.368. This replay used existing pose and object files without hand landmarks. Only 33 strokes had exact contact times. The other 2,057 used live intervals. These measurements have no independent holdout.
+
+On the existing pose and racket tracks, the optional hand detector located the right hand in 983 of 2,169 Murray frames and 3 of 66 Djokovic frames. The shaft check accepted 567 and 2 right-hand contacts respectively. These counts measure coverage. A labelled grip benchmark is still needed for accuracy.
 
 ## Current assessment
 
@@ -43,7 +49,7 @@ Merged since the [pilot plan](https://github.com/LucasNobrega/Ricardovsky/pull/8
 | Racket training · 5 | Pass training arguments, record settings and [compare runs](results.md). Kaggle run 1 was promoted. Run 2 used the previous dataset and stayed below the promotion threshold. [PR #96](https://github.com/LucasNobrega/Ricardovsky/pull/96), [PR #97](https://github.com/LucasNobrega/Ricardovsky/pull/97), [PR #98](https://github.com/LucasNobrega/Ricardovsky/pull/98), [PR #100](https://github.com/LucasNobrega/Ricardovsky/pull/100), [PR #103](https://github.com/LucasNobrega/Ricardovsky/pull/103), [PR #104](https://github.com/LucasNobrega/Ricardovsky/pull/104) | Verify the mounted dataset version and frame counts before training on the larger export. |
 | Stroke models · 10 | Tested timing cues and added optional contact, supervision, calibration and network experiments. [PR #84](https://github.com/LucasNobrega/Ricardovsky/pull/84), [PR #105](https://github.com/LucasNobrega/Ricardovsky/pull/105) | Compare candidates on identical reviewed phone sessions. Fusion remains the default. |
 | Vision experiments · 1, 5 | Wrist-guided crops, adaptive pose smoothing and Kalman ball association, including the court-calibrated 3D filter, can be selected in settings. [PR #106](https://github.com/LucasNobrega/Ricardovsky/pull/106), [PR #107](https://github.com/LucasNobrega/Ricardovsky/pull/107) | Run the [paired comparisons](#vision-algorithm-backlog). The 3D filter helps choose ball detections. Phase 13 flight measurements remain open. |
-| Camera views and swing tracking · 1, 4–6 | Angled court fits, stronger manual player picks across fades, wrist-based selection and visibly marked racket projections. [PR #108](https://github.com/LucasNobrega/Ricardovsky/pull/108), [PR #109](https://github.com/LucasNobrega/Ricardovsky/pull/109) | [Paired replays](results.md#offline-racket-reconstruction) compare two offline fits. Validate on independent phone sessions before changing the default. The separate hand model is planned for P1 ([#110](https://github.com/LucasNobrega/Ricardovsky/issues/110)). |
+| Camera views and swing tracking · 1, 4–6 | Angled court fits, stronger manual player picks across fades, wrist-based selection and visibly marked racket projections. [PR #108](https://github.com/LucasNobrega/Ricardovsky/pull/108), [PR #109](https://github.com/LucasNobrega/Ricardovsky/pull/109) | [Paired replays](results.md#offline-racket-reconstruction) compare two offline fits. Validate on independent phone sessions before changing the default. An optional hand model detects grip contacts ([#110](https://github.com/LucasNobrega/Ricardovsky/issues/110)). |
 
 ### Player tracking follow-up
 
@@ -252,7 +258,7 @@ Keep current defaults until paired validation on the same reviewed phone recordi
 | 5 | Court detection v2 | Planned · phase 6 | Refine homographies over time with camera motion compensation and geometric consistency checks. Measure line reprojection error and drift during pans. |
 | 6 | Rally segmentation | Planned · phase 9 | Separate preparation, active play, interruptions and point endings. Score boundaries and missed rallies against reviewed points. |
 | 8 | Joint arm and racket reconstruction | P0 · [#114](https://github.com/LucasNobrega/Ricardovsky/issues/114) · [tickets](algorithms/motion-reconstruction.md#implementation-tickets) | Compare head position and shaft angle through gaps of 3, 5, 10 and 15 frames. Check clean frames, false positives and player switches. |
-| 7 | Hand model and grip attachment | Deferred · [#110](https://github.com/LucasNobrega/Ricardovsky/issues/110) | Compare a knuckle-based grip with the dominant wrist on forehands and two-handed backhands. Check hand swaps, missed frames and handle error against manual labels. Keep the wrist anchor in production. |
+| 7 | Hand model and grip attachment | Detection available, attachment deferred · [#110](https://github.com/LucasNobrega/Ricardovsky/issues/110) | Compare a knuckle-based grip with the dominant wrist on forehands and two-handed backhands. Check hand swaps, missed frames and handle error against manual labels. Keep the wrist anchor in production. |
 
 ## Phases
 

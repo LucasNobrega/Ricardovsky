@@ -293,6 +293,33 @@ def test_stride():
         assert doc["id_switches"] == [30], doc["id_switches"]  # id 2 from sample 15 = frame 30, the pick's id
 
 
+def test_hand_landmarks_follow_body_wrists_even_when_crossed():
+    from ricardovsky.engines.pose.grip import associate
+
+    joints = [None] * 17
+    joints[6], joints[12] = [120, 50], [120, 150]
+    joints[10], joints[9] = [130, 90], [155, 90]
+    hand = np.zeros((21, 2))
+    hand[0] = [129, 90]
+    hand[[5, 9, 13, 17]] = [[140, 88], [140, 89], [140, 91], [140, 92]]
+    assert associate([hand, hand + [25, 0]], joints, 200, 180) == {"right": [140, 90], "left": [165, 90]}
+    assert associate([hand + [60, 0]], joints, 200, 180) == {}
+    assert associate([hand], [None] * 17, 200, 180) == {}
+    assert associate([hand + [13, 0]], joints, 200, 180) == {}  # indistinguishable wrists
+
+
+def test_grips_require_a_measured_handle_and_distinct_hand_positions():
+    from ricardovsky.engines.pose.grip import grips
+
+    racket = {"kp": [[300, 50, .9], [200, 50, .9], [100, 50, .9], None, None]}
+    hands = {"right": [110, 54], "left": [134, 52]}
+    assert grips(racket, hands) == {"right": [110, 50], "left": [134, 50]}
+    assert grips(racket, {**hands, "left": [134, 110]}) == {"right": [110, 50]}
+    assert grips(racket, {"right": [188, 51]}) == {}
+    assert grips({**racket, "tracked": True}, hands) == {}
+    assert racket["kp"][2] == [100, 50, .9]
+
+
 def test_app_side_never_imports_engines():
     """TLD-0015: the API and what it stands on (config, app, storage/, domain/) never load engines/ or the worker at
     module level, so the image needs no torch (app.py builds the worker's engines inside its methods)."""
