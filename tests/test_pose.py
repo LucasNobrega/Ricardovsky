@@ -311,6 +311,50 @@ def test_hand_landmarks_follow_body_wrists_even_when_crossed():
     assert associate([hand + [13, 0]], joints, 200, 180) == {}  # indistinguishable wrists
 
 
+def test_hands_side_by_side():
+    """Landmarkers run side by side: each frame's hand lands on its own frame, none is shared, all are closed."""
+    import time
+
+    from ricardovsky.engines.pose.grip import THREADS, GripEstimator
+
+    class Model:
+        busy, closed = False, 0
+
+        def close(self):
+            assert not self.busy
+            Model.closed += 1
+
+    class Hands(GripEstimator):
+        def model(self):
+            return None, Model()
+
+        def jobs(self, video, doc, tick):
+            for f in range(0, doc["frames"], 2):
+                tick(f)
+                yield f, f, [], []
+
+        def frame(self, image, windows, joints, mp, model):
+            assert not model.busy
+            model.busy = True
+            time.sleep(.004 if image % 8 == 0 else .001)  # later frames finish first
+            model.busy = False
+            return {"left": [image, 0]} if image % 4 == 0 else {"right": [image, 1]}
+
+    hits = Hands(None).detect("", {"frames": 60}, lambda n: None)
+    assert hits["left"] == [[f, 0] if f % 4 == 0 else None for f in range(60)]
+    assert hits["right"] == [[f, 1] if f % 4 == 2 else None for f in range(60)]
+    assert Model.closed == THREADS
+
+    def cancel(n):
+        if n > 20:
+            raise KeyboardInterrupt
+    try:
+        Hands(None).detect("", {"frames": 60}, cancel)
+        raise AssertionError("the cancel was lost")
+    except KeyboardInterrupt:
+        assert Model.closed == 2 * THREADS
+
+
 def test_grips_require_a_measured_handle_and_distinct_hand_positions():
     from ricardovsky.engines.pose.grip import grips
 

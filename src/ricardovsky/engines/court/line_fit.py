@@ -5,7 +5,10 @@ A video and the model (metres, lines) in; shots [{start, end, keypoints | None, 
 The model comes in as arguments (the worker passes domain/court.py). The stages, each a class with one job:
 LineMask -> LineExtractor -> HypothesisGenerator -> CourtScorer -> CourtRefiner, per keyframe; ShotTracker cuts the
 video into shots and follows the court from one keyframe to the next."""
+import functools
 import itertools
+import os
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import cv2
@@ -13,6 +16,12 @@ import numpy as np
 
 from ricardovsky.engines.court.base import CourtDetector
 from ricardovsky.registry import register
+
+
+@functools.cache
+def pool():
+    """Threads for the scoring and the line fits: numpy and OpenCV release the GIL there."""
+    return ThreadPoolExecutor(max(1, min(4, (os.cpu_count() or 2) // 2)))
 
 
 @dataclass(frozen=True)
@@ -94,17 +103,16 @@ class HypothesisGenerator:
         self.metres = metres
         self.ys = sorted({y for _, y in metres}, reverse=True)  # model horizontals, far (top of the image) to near
         self.xs = sorted({x for x, _ in metres})  # model sidelines and centre line, left to right
+        self.boxes = np.array([[(xa, ya), (xb, ya), (xa, yb), (xb, yb)] for (ya, yb), (xa, xb) in itertools.product(
+            itertools.combinations(self.ys, 2), itertools.combinations(self.xs, 2))], float)  # each pair of both
 
     def __call__(self, horiz, vert, wid, hgt):
         """(N, 3, 3) homographies, court metres -> image pixels."""
-        src, dst = [], []
-        for quad in self.quads(horiz, vert, wid, hgt):
-            for (ya, yb), (xa, xb) in itertools.product(itertools.combinations(self.ys, 2), itertools.combinations(self.xs, 2)):
-                src.append([(xa, ya), (xb, ya), (xa, yb), (xb, yb)])
-                dst.append(quad)
-        if not src:
+        quads = self.quads(horiz, vert, wid, hgt)
+        if not len(quads):
             return np.zeros((0, 3, 3))
-        hs, ok = self.homographies(np.array(src, float), np.array(dst, float))
+        n = len(self.boxes)
+        hs, ok = self.homographies(np.tile(self.boxes, (len(quads), 1, 1)), np.repeat(quads, n, axis=0))
         hs = hs[ok]
         hs = hs[self.plausible(hs, wid, hgt)]
         # The markings are symmetric under a half turn. Choose the lower end as
@@ -116,21 +124,21 @@ class HypothesisGenerator:
 
     @staticmethod
     def quads(horiz, vert, wid, hgt):
-        """The 4 crossings of each pair of horizontals with each pair of verticals, when finite and near the frame."""
-        def cross(h, v):  # intersection of two lines; inf when parallel (dropped below)
-            q = np.cross(h, v)
-            with np.errstate(divide="ignore", invalid="ignore"):
-                return q[:2] / q[2]
-        for (i, j), (k, l) in itertools.product(itertools.combinations(range(len(horiz)), 2),
-                                                itertools.combinations(range(len(vert)), 2)):
-            quad = [cross(horiz[i], vert[k]), cross(horiz[i], vert[l]), cross(horiz[j], vert[k]), cross(horiz[j], vert[l])]
-            if np.all(np.isfinite(quad)) and not np.any(np.abs(quad) > 4 * max(wid, hgt)):
-                # Order clockwise, then turn a quarter turn to exchange court axes.
-                a, b, c, d = quad
-                if np.linalg.det([b - a, c - a]) < 0:
-                    a, b, c, d = b, a, d, c
-                yield [a, b, c, d]
-                yield [c, a, d, b]
+        """(N, 4, 2): the 4 crossings of each pair of horizontals with each pair of verticals, when finite and near the frame."""
+        if len(horiz) < 2 or len(vert) < 2:
+            return np.zeros((0, 4, 2))
+        with np.errstate(divide="ignore", invalid="ignore"):  # parallel lines cross at infinity: dropped below
+            q = np.cross(np.array(horiz)[:, None], np.array(vert)[None])
+            q = q[..., :2] / q[..., 2:]
+        (i, j), (k, l) = np.triu_indices(len(horiz), 1), np.triu_indices(len(vert), 1)
+        quads = np.stack([q[i][:, k], q[i][:, l], q[j][:, k], q[j][:, l]], axis=2).reshape(-1, 4, 2)
+        quads = quads[np.isfinite(quads).all((1, 2))]
+        quads = quads[(np.abs(quads) <= 4 * max(wid, hgt)).all((1, 2))]
+        # Order clockwise, then turn a quarter turn to exchange court axes.
+        u, v = quads[:, 1] - quads[:, 0], quads[:, 2] - quads[:, 0]
+        back = u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0] < 0
+        quads[back] = quads[back][:, [1, 0, 3, 2]]
+        return np.stack([quads, quads[:, [2, 0, 3, 1]]], axis=1).reshape(-1, 4, 2)
 
     @staticmethod
     def homographies(src, dst):
@@ -178,10 +186,9 @@ class CourtScorer:
 
     def __call__(self, hs, on_line):
         """(on, off) per homography: image length of the projected court lines on line pixels, and off them, in the frame."""
-        on, off = np.zeros(len(hs)), np.zeros(len(hs))
-        for c in range(0, len(hs), 4000):  # (4000, 3, P) floats at a time, not all ~47k hypotheses
-            on[c:c + 4000], off[c:c + 4000] = self.chunk(hs[c:c + 4000], on_line)
-        return on, off
+        # (1000, 3, P) floats at a time per thread, not all ~47k hypotheses
+        parts = list(pool().map(lambda c: self.chunk(hs[c:c + 1000], on_line), range(0, len(hs), 1000)))
+        return tuple(np.concatenate(p) for p in zip(*parts)) if parts else (np.zeros(0), np.zeros(0))
 
     def chunk(self, hs, on_line):
         hgt, wid = on_line.shape
@@ -227,21 +234,25 @@ class CourtRefiner:
 
     def image_lines(self, h, pix, near):
         """("h", y) or ("v", x) in metres -> its image line (a, b, c), fitted to the line pixels (x, y) near it."""
-        found = {}
-        for a, b in self.lines:
+        def near_line(line):
+            a, b = line
             p0, p1 = cv2.perspectiveTransform(np.array([[self.metres[a], self.metres[b]]], float), h)[0]
             d = p1 - p0
             along = (pix - p0) @ d / (d @ d)
             dist = np.abs((pix - p0) @ np.array([-d[1], d[0]])) / np.hypot(*d)
             key = ("h", self.metres[a][1]) if self.metres[a][1] == self.metres[b][1] else ("v", self.metres[a][0])
-            found.setdefault(key, []).append(pix[(dist < near) & (along > 0.02) & (along < 0.98)])  # ends: other lines cross
-        img = {}
-        for key, chunks in found.items():
+            return key, pix[(dist < near) & (along > 0.02) & (along < 0.98)]  # ends: other lines cross
+
+        def fitted(chunks):
             pts = np.concatenate(chunks)
-            if len(pts) >= 20:
-                vx, vy, x0, y0 = cv2.fitLine(np.float32(pts), cv2.DIST_HUBER, 0, 0.01, 0.01).ravel()
-                img[key] = np.array([-vy, vx, vy * x0 - vx * y0])
-        return img
+            if len(pts) < 20:
+                return None
+            vx, vy, x0, y0 = cv2.fitLine(np.float32(pts), cv2.DIST_HUBER, 0, 0.01, 0.01).ravel()
+            return np.array([-vy, vx, vy * x0 - vx * y0])
+        found = {}
+        for key, pts in pool().map(near_line, self.lines):
+            found.setdefault(key, []).append(pts)
+        return {key: line for key, line in zip(found, pool().map(fitted, found.values())) if line is not None}
 
 
 class ShotTracker:

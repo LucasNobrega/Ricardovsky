@@ -90,6 +90,28 @@ def test_crowd_blobs_do_not_hide_the_court():
     assert h is not None and np.abs(project(h, court.METRES) - project(TRUTH, court.METRES)).max() < 3, score
 
 
+def test_quads():
+    """The crossings of every pair of lines, against one pair at a time; parallel and far-off ones are dropped."""
+    import itertools
+
+    from ricardovsky.engines.court.line_fit import HypothesisGenerator
+
+    rng = np.random.default_rng(2)
+    horiz = [np.array([rng.normal(0, .1), 1, -y]) for y in (100, 300, 500, 650)] + [np.array([1.0, 0, -50])]
+    vert = [np.array([1, rng.normal(0, .3), -x]) for x in (200, 600, 900)] + [np.array([1.0, 0, -700])]
+    want = []
+    for (h1, h2), (v1, v2) in itertools.product(itertools.combinations(horiz, 2), itertools.combinations(vert, 2)):
+        with np.errstate(divide="ignore", invalid="ignore"):
+            a, b, c, d = (q[:2] / q[2] for q in (np.cross(h, v) for h in (h1, h2) for v in (v1, v2)))
+        if np.isfinite([a, b, c, d]).all() and np.abs([a, b, c, d]).max() <= 4 * 1280:
+            if np.linalg.det([b - a, c - a]) < 0:
+                a, b, c, d = b, a, d, c
+            want += [[a, b, c, d], [c, a, d, b]]
+    got = HypothesisGenerator.quads(horiz, vert, 1280, 720)
+    assert 0 < len(want) < 2 * 10 * 6 and np.array_equal(got, want), (len(got), len(want))
+    assert HypothesisGenerator.quads(horiz[:1], vert, 1280, 720).shape == (0, 4, 2)
+
+
 def test_no_court():
     h, score = fit(cv2.cvtColor(frame(with_court=False), cv2.COLOR_BGR2GRAY), np.array(court.METRES), court.LINES, CourtParams())
     assert h is None, score
@@ -288,6 +310,7 @@ if __name__ == "__main__":
     test_fit_finds_the_court()
     test_camera_angles()
     test_crowd_blobs_do_not_hide_the_court()
+    test_quads()
     test_no_court()
     test_run_cuts_and_shots()
     print("ok")
