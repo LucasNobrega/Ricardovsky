@@ -88,13 +88,30 @@ On RacketVision's 43 test clips (199 frames where the near player holds the rack
 
 **F1** for finding strokes counts a stroke as found when the prediction overlaps the label, or for a contact label, when it's within ±0.15 s of it. **Type** is the share of matched strokes given the right type.
 
+### The network decides what is a stroke, 4 folds by video (2026-12-22)
+
+All 27 labelled videos, 2,090 strokes. Each video is scored by a net that never saw it (3,000 steps, seed 0, no optional features). No two videos were found to share footage at the same speed. The decoding settings were chosen on three folds and scored on the fourth. Every fold chose the same ones.
+
+| Spotter | Recall | Precision | Right type among found | Time and type F1 |
+|---|---:|---:|---:|---:|
+| rules | 53.3% | 64.4% | 63.1% | 0.368 |
+| fusion (the default before) | 53.3% | 64.3% | 63.0% | 0.367 |
+| learned, as before | 75.1% | 72.0% | 91.7% | 0.674 |
+| learned + rule proposals (`candidate_fusion`, `decode_v2`) | 79.7% | 61.6% | 90.2% | 0.626 |
+| **learned, `min_run_s` 0.5 and `core_contact`** (the default now) | **76.0%** | **77.1%** | **92.4%** | **0.708** |
+
+- **Why the rules missed 976.** A fixed minimum wrist travel rejected most of them. Another 217 are one video (Djokovic and Kecmanović) whose pose file is blank: the click on the player landed 25 px beside their box. Without that video, recall is 84.8%.
+- **Precision is a lower bound.** In a sample of 16 predictions with no label nearby, about 10 showed a real, unlabelled stroke.
+- **Tried, not kept.** Joining neighbouring runs lost real back-to-back strokes. The `robust`, `bio` and `augment` features, and averaging two nets, changed time and type F1 by about 0.02 or less.
+- **Contacts.** 31 of the 33 timed contacts are matched within 150 ms. They come from two videos.
+
 ### Cross-validation, 4 folds by video (2026-12-21)
 
 All 16 labelled videos (1,181 live intervals and 33 timed contacts). Each video is scored by a net that never saw it. The net uses speed training and no cues.
 
 | Spotter | Live detection F1 | Type right on live matches | Contact F1, 2 videos | Timed joint F1 |
 |---|---|---|---|---|
-| fusion (default) | 0.66 | 410 of 817 (50%) | **0.83** | 0.77 |
+| fusion (default then) | 0.66 | 410 of 817 (50%) | **0.83** | 0.77 |
 | hybrid | 0.66 | 624 of 817 (76%) | **0.83** | **0.83** |
 | learned | **0.68** | **708 of 895 (79%)** | 0.77 | 0.77 |
 

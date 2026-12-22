@@ -1,5 +1,7 @@
 """The learned stroke spotter (TLD-0031) on synthetic poses: trained on sequences of two made-up swings, it finds both
 in an unseen sequence, each with its type. CPU, a few seconds: python -m tests.test_learned"""
+import warnings
+
 import numpy as np
 
 from ricardovsky.engines.strokes.fusion import FusionStrokeSpotter
@@ -8,6 +10,7 @@ from ricardovsky.engines.strokes.learned import (
     N_CUES,
     N_FEATURES,
     HybridStrokeSpotter,
+    LearnedParams,
     LearnedStrokeSpotter,
     cues,
     features,
@@ -76,6 +79,37 @@ def test_spotter():
     assert [s["type"] for s in found] == ["forehand", "backhand"], found
     for s, lab in zip(found, labels):  # the contact inside the swing, at the wrist's fastest
         assert lab["start_s"] <= s["contact_s"] <= lab["end_s"], (s, lab)
+
+
+def test_no_model_falls_back_to_the_rules():
+    pose, _ = sequence([(2.0, "forehand")], np.random.default_rng(3))
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        found = LearnedStrokeSpotter().detect(pose)
+    assert seen and [{**s, "type_from": "rules"} for s in FusionStrokeSpotter().detect(pose)] == found
+
+
+def test_contact_stays_in_the_core_of_the_stroke():
+    """The wrist can be faster at a run's edge (the recovery, the next take-back) than at contact."""
+    pose, _ = sequence([(3.0, "forehand")], np.random.default_rng(4))
+    prob = np.tile(np.eye(len(CLASSES))[0], (75, 1))
+    prob[25:50] = np.eye(len(CLASSES))[CLASSES.index("forehand")]
+    for core, expected in ((True, 1.5), (False, 1.93)):
+        spotter = LearnedStrokeSpotter(LearnedParams(core_contact=core))
+        b = spotter.body(pose, "right")
+        b.v = np.zeros(len(b.v))
+        b.v[45], b.v[58] = 6, 9
+        (s,) = spotter.proposals(b, prob, None)
+        assert abs(s["contact_s"] - expected) < .01, s
+
+
+def test_unseen_strokes_are_not_taught():
+    pose, labels = sequence([(1.0, "forehand")], np.random.default_rng(0))
+    a, e = round((labels[0]["start_s"] + .3) * FPS), round((labels[0]["end_s"] - .3) * FPS)
+    pose["smooth"][a:e] = [[None] * 17] * (e - a)
+    x, y = example(pose, "right", labels)
+    unseen = x.reshape(-1, 17, 5)[..., 2].sum(1) == 0
+    assert unseen.any() and (y[unseen] == -100).all() and (y > 0).any()
 
 
 def test_stretch():
@@ -149,6 +183,9 @@ def test_cues():
 if __name__ == "__main__":
     test_cues()
     test_features()
+    test_no_model_falls_back_to_the_rules()
+    test_contact_stays_in_the_core_of_the_stroke()
+    test_unseen_strokes_are_not_taught()
     test_stretch()
     test_hybrid()
     test_spotter()

@@ -32,7 +32,7 @@
 | [0028](0028-racket-tracking.md) | The racket tracked as a body held in the hand | Implemented | [#61](https://github.com/LucasNobrega/Ricardovsky/pull/61) |
 | [0029](0029-motion-model.md) | The motion model: strokes as movement of a body chain | Implemented (2D) | [#64](https://github.com/LucasNobrega/Ricardovsky/pull/64) |
 | [0030](0030-live-stroke-labelling.md) | Live stroke labelling: hold a key through the stroke | Implemented (calibration pending) | [#63](https://github.com/LucasNobrega/Ricardovsky/pull/63) |
-| [0031](0031-learned-stroke-spotter.md) | Learned stroke spotter: a small network on the pose | Implemented (fusion stays default) | [#67](https://github.com/LucasNobrega/Ricardovsky/pull/67) |
+| [0031](0031-learned-stroke-spotter.md) | Learned stroke spotter: a small network on the pose | Implemented (default since 2026-12-22) | [#67](https://github.com/LucasNobrega/Ricardovsky/pull/67) |
 | [0032](0032-algorithm-tables.md) | Every algorithm kept and selectable: shared keys, a table per algorithm | Implemented | [#62](https://github.com/LucasNobrega/Ricardovsky/pull/62) |
 | [0033](0033-hybrid-stroke-spotter.md) | Hybrid stroke spotter: fusion's when, the net's what | Implemented (step 1; step 2 tried, not kept) | [#70](https://github.com/LucasNobrega/Ricardovsky/pull/70) |
 | [0034](0034-pose-stride.md) | Pose on every k-th frame of a fast video | Implemented | #80 |

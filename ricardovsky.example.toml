@@ -119,8 +119,8 @@ max_gap_s = 0.3
 
 [strokes]
 player_relative = true                   # use anatomical side for rules and fusion, false restores image-space rules
-spotter = "fusion"                       # registered: fusion (the rules plus the ball and racket, TLD-0016), rules (stage 1, TLD-0010),
-                                         # learned (a net on the pose, TLD-0031), hybrid (fusion's strokes, the net's types, TLD-0033; train-strokes then promote-model)
+spotter = "learned"                      # registered: learned (a net on the pose, TLD-0031, fusion until a model is promoted), rules (stage 1, TLD-0010),
+                                         # fusion (the rules plus the ball and racket, TLD-0016), hybrid (fusion's strokes, the net's types, TLD-0033; train-strokes then promote-model)
 wrist_travel = 1.15                     # minimum wrist excursion relative to hips in torso lengths
 head_travel = 1.8                       # minimum measured racket head excursion in torso lengths
 min_speed = 8.0                          # legacy setting for compatibility
@@ -154,9 +154,13 @@ ball_side = 0.3                          # fusion: forehand when the ball is thi
 head_conf = 0.3                          # fusion: a racket point below this confidence is unseen
 filled_racket = false                    # fusion: the racket filled by [racket] tracker counts as seen (TLD-0028)
 
-[strokes.learned]
-decode_v2 = false                        # hysteresis, shot boundaries and local peak splitting
+threshold = 0.5                          # learned: part of a stroke when P(none) is below this
+min_run_s = 0.5                          # learned: a shorter run is noise, seconds
+core_contact = true                      # learned: contact by wrist speed and the net's confidence, false: speed alone
+decode_v2 = false                        # learned: hysteresis, shot boundaries and local peak splitting
+candidate_fusion = false                 # hybrid: admit independent learned proposals
+weights = ""                             # learned, hybrid: the net's file, empty: the promoted model
 
-[strokes.hybrid]
-candidate_fusion = false                 # admit independent learned proposals
-decode_v2 = false                        # decode those proposals with hysteresis
+# One algorithm's own values go in its table, over the shared ones above, e.g.
+# [strokes.hybrid]
+# candidate_fusion = true

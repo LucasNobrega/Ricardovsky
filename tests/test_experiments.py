@@ -163,7 +163,7 @@ class CommandTests(unittest.TestCase):
         self.label = {"type": "serve", "start_s": 0, "end_s": 0.7, "contact_s": 0.4}
         session.strokes.labelled.return_value = [{"filename": n, "hand": "right", "fps": 25, "labels": [self.label]} for n in "ab"]
         for name in "ab":
-            data.pose_path(name).write_text(json.dumps({"fps": 25, "smooth": [None] * 20}))
+            data.pose_path(name).write_text(json.dumps({"fps": 25, "smooth": [[[k, k * 2] for k in range(17)]] * 20}))
         self.enterContext(patch.multiple(cli, CTX=self.ctx, DATA=data))
         self.enterContext(redirect_stdout(io.StringIO()))
         self.enterContext(redirect_stderr(io.StringIO()))
