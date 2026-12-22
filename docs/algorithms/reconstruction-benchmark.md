@@ -1,6 +1,39 @@
 # Can we recover the racket through a missed swing?
 
-**Proposed experiment for [motion reconstruction](motion-reconstruction.md).** Compare the new arm fit with the existing [held tracker](current-pipeline.md#4-racket-and-dominant-wrist) on exactly the same missing observations. The experiment below has no results yet.
+The offline [motion reconstruction](motion-reconstruction.md) benchmark runs raw selection, `none`, `interp` and `held`. The joint fit and paired comparison follow in [#118](https://github.com/LucasNobrega/Ricardovsky/issues/118) and [#119](https://github.com/LucasNobrega/Ricardovsky/issues/119). Production tracking is unchanged.
+
+## Run a replay
+
+Run Body pose first. Use a training or validation recording with reviewed racket frames and a known dominant hand. The worker checks the frozen split when available and otherwise uses the library's racket split. It checks eligibility before reading labels.
+
+```sh
+video=Novak-Djokovic_Indian-Wells_2013_backhand_cut.mp4
+make benchmark-racket VIDEO="$video"
+make benchmark-racket VIDEO="$video" ARGS="--trial 12-17"
+```
+
+The second command hides frames 12 through 16. Use `--hand right` or `--hand left` to override the profile, and `--cache-only` to stop after detection. Full runs replay every eligible window that contains at least one reviewed frame. Runtime grows with both clip length and window count.
+
+The command prints the output path under `data/eval/reconstruction/<fingerprint>/`.
+
+- `manifest.json` identifies the inputs and settings. `observations.json` contains source-frame pose and candidate measurements before wrist attachment. Labels remain in the database.
+- `report.md` summarises the results. `report.json` includes per-trial counts, target indices, settings and half-open frame IDs. A single replay writes separate `trial-*.md` and `trial-*.json` files. Match the cache key and tracker settings when reproducing a run.
+- `arm.json` uses the smoothed body pose and unmasked raw racket selection. This diagnostic never feeds masked trials. Columns follow upper arm, forearm and wrist-to-tip order. The first angle is absolute and the next two are relative turns, clockwise positive. Shape uses wrist-to-tip length units. Missing values are null. Rates use video seconds derived from frame number and FPS. Slow-motion footage needs a verified capture factor to infer real speeds ([#69](https://github.com/LucasNobrega/Ricardovsky/issues/69)).
+
+## First development baseline
+
+On the Djokovic clip, raw selection found 27 of 45 targets. Both trackers recovered 14 of the 18 natural misses. On those misses the median tip error was 26.8 px for `held` and 75.1 px for `interp`. Across the 21 reviewed empty frames, `held` predicted twice and `interp` never did. Check those frames for occlusion before interpreting the predictions as physical false positives.
+
+Across 161 isolated masks, `held` often produced a racket even when the tip was far from its label.
+
+| Hidden frames | Found / target occurrences | Visible PCK@0.1 | Median tip error | Median shaft error |
+|---|---|---|---|---|
+| 3 | 117 / 129 | 41.7% | 29.5 px | 9.7° |
+| 5 | 182 / 202 | 28.0% | 53.4 px | 16.9° |
+| 10 | 266 / 326 | 5.4% | 155.1 px | 76.6° |
+| 15 | 320 / 354 | 3.7% | 208.9 px | 110.0° |
+
+Overlapping trials count repeated frames. PCK counts missing predictions as failures within a tolerance of 10% of the longer box side. Medians require paired measurements. In multi-racket frames the nearest labelled butt to the dominant wrist selects the target. Inspect these assignments before drawing conclusions. This clip is training material and some labels came from suggestions.
 
 ## Evidence and splits
 
@@ -21,9 +54,9 @@ For each run save the video and label fingerprints, source frame rate, pose stri
 5. **Score only supported targets.** Use the same target frames for every method. Preserve the distinction between visible, labelled-but-hidden and unlabelled points. Review empty frames for true absence versus full occlusion before counting false positives. Record missing predictions as misses in recall and PCK.
 6. **Compare one change at a time.** Begin with the wrist pivot. Add the joint fit, racket shape, second hand, contact cue and learned motion prior in separate runs. Compare automatic player selection against a verified track to isolate errors upstream of the arm fit.
 
-The existing [racket evaluator](../../src/ricardovsky/engines/racket/evaluate.py) and `make eval-racket` provide a starting point on RacketVision. Its `--wide` option masks the union of neighbourhoods around annotated frames. Dense annotations can hide the whole clip. The proposed local benchmark needs a separate loop over individual windows.
+The existing [racket evaluator](../../src/ricardovsky/engines/racket/evaluate.py) and `make eval-racket` provide a starting point on RacketVision. Its `--wide` option masks the union of neighbourhoods around annotated frames. Dense annotations can hide the whole clip. The [local benchmark](../../src/ricardovsky/engines/racket/benchmark.py) runs each window separately.
 
-## Scorecard
+## Scorecard for the future paired comparison
 
 | Question | Measurement |
 |---|---|

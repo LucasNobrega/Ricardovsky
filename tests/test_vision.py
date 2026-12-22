@@ -17,6 +17,7 @@ from ricardovsky.engines.ball.track import (
     NearestPicker,
 )
 from ricardovsky.engines.pose.smooth import AdaptiveSmoother, SavitzkyGolaySmoother
+from ricardovsky.engines.racket.arm import ArmState, angular_motion
 from ricardovsky.engines.racket.guided import GuidedParams, GuidedRacketDetector, region
 from ricardovsky.engines.racket.yolo import WristSelector
 from ricardovsky.storage.data_dir import DataDir
@@ -258,6 +259,59 @@ class AdaptiveTests(unittest.TestCase):
         self.assertGreater(out[40, 10, 0], base[40, 10, 0])
         self.assertTrue(np.isfinite(out[39:42, 10]).all())
         self.assertTrue(np.isnan(out[-1]).all())
+
+
+class ArmKinematicsTests(unittest.TestCase):
+    def test_both_arms_round_trip_and_retain_physical_butt(self):
+        for hand, shoulder, sign in (("right", 6, 1), ("left", 5, -1)):
+            pose = np.full((1, 17, 2), np.nan)
+            points = np.array([[0, 0], [60, 0], [60, 40]]) * [sign, 1] + 200
+            pose[0, shoulder:shoulder + 5:2] = points
+            racket = points[-1] + np.array([[[80, 0], [40, 0], [-5, 0], [60, -12], [60, 12]]]) * [sign, 1]
+            state = ArmState.observe(pose, racket, hand)
+            np.testing.assert_allclose(state.lengths, [[60, 40, 80]])
+            np.testing.assert_allclose(state.angles[0, 1:], sign * np.array([np.pi / 2, -np.pi / 2]))
+            arm, projected = state.forward()
+            np.testing.assert_allclose(arm[0], points)
+            np.testing.assert_allclose(projected, racket)
+            self.assertAlmostEqual(np.linalg.norm(arm[0, 2] - projected[0, 2]), 5)
+
+    def test_turn_changes_the_tip_around_a_fixed_wrist(self):
+        state = ArmState(np.array([[10, 10]]), np.array([[30, 20, 50]]), np.array([[0, 0, np.pi / 2]]),
+                         np.array([[[1, 0], [.5, 0], [0, 0], [.75, -.2], [.75, .2]]]))
+        arm, racket = state.forward()
+        np.testing.assert_allclose(arm[0, 2], [60, 10])
+        np.testing.assert_allclose(racket[0, 0], [60, 60])
+        np.testing.assert_allclose(racket[0, 2], arm[0, 2])
+
+    def test_missing_and_foreshortened_links(self):
+        pose = np.zeros((3, 17, 2))
+        pose[:, 8] = [30, 0]
+        pose[:, 10] = [30, 40]
+        pose[0, 10] = [30, .1]
+        pose[1, 8] = np.nan
+        state = ArmState.observe(pose, np.full((3, 5, 2), np.nan), "right")
+        self.assertTrue(np.isnan(state.angles[:2, 1:]).all())
+        self.assertTrue(np.isnan(state.angles[1]).all())
+        arm, racket = state.forward()
+        self.assertTrue(np.isnan(racket).all())
+        np.testing.assert_allclose(arm[2, 2], [30, 40])
+
+    def test_unwrap_and_differentiate_in_video_time(self):
+        t = np.array([0, .15, .25, .5, .6, .7, .9])
+        angle = 3 + 2 * t + t**2
+        values = np.column_stack(((angle + np.pi) % (2 * np.pi) - np.pi, t))
+        values[4:, 0] = [-2, -2, -2]
+        values[2, 1] = np.nan
+        unwrapped, speed, acceleration = angular_motion(values, t, cuts=[4])
+        np.testing.assert_allclose(unwrapped[:4, 0], angle[:4])
+        np.testing.assert_allclose(speed[:4, 0], 2 + 2 * t[:4])
+        np.testing.assert_allclose(acceleration[:4, 0], 2)
+        np.testing.assert_allclose(speed[4:, 0], 0, atol=1e-10)
+        self.assertTrue(np.isnan(speed[2:4, 1]).all())
+        self.assertTrue(np.isnan(acceleration[:4, 1]).all())
+        with self.assertRaises(ValueError):
+            angular_motion(values, t * 0)
 
 
 if __name__ == "__main__":

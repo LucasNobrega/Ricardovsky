@@ -1,0 +1,121 @@
+"""Read-only inputs for local reconstruction experiments. Only the scorer receives labels."""
+import hashlib
+import json
+import subprocess
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from ricardovsky.domain.splits import racket_split
+from ricardovsky.storage.experiments import fingerprint
+from ricardovsky.worker import splits
+
+
+@dataclass
+class Recording:
+    observations: dict
+    labels: dict
+    manifest: dict
+    folder: Path
+    reused: bool
+
+    @property
+    def key(self):
+        return self.folder.name
+
+
+def file_hash(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def revision():
+    result = subprocess.run(["git", "describe", "--always", "--dirty"], cwd=Path(__file__).parent,
+                            capture_output=True, text=True, check=False)
+    return result.stdout.strip() or "unknown"
+
+
+def settings(strategy):
+    return {"name": strategy.name, **asdict(strategy.params)}
+
+
+def prepare(app, name, *, hand=None, detector=None):
+    partition, split_hash = splits.racket_partition(app)
+    role = partition.get(name) if partition is not None else racket_split(name, app.settings.labelling.racket_test)
+    if role not in ("train", "val"):
+        raise ValueError(f"{name} is {role or 'unassigned'}. Only training and validation recordings are eligible.")
+    with app.db.session(read_only=True) as session:
+        vid, profile_hand = session.videos.by_filename(name)
+        hand = hand or profile_hand
+        video = session.videos.get(vid)
+        cuts = [a for a, _, _ in session.court.shots_of(name)]
+        labels = {f: session.labels.get("racket", vid, f)["objects"]
+                  for f, status in session.labels.frames("racket", vid).items() if status == "done"}
+    data = app.data
+    pose = json.loads(data.pose_path(name).read_text())
+    if any(f < 0 or f >= pose["frames"] for f in labels):
+        raise ValueError(f"{name} has a label outside the pose frame range")
+    racket = app.engines("racket")
+    detector = detector or racket["detector"]
+    weights = detector.weights(data.models)
+    hashes = {"video": file_hash(data.video_path(name)), "checkpoint": file_hash(weights),
+              "pose": fingerprint(pose), "labels": fingerprint(labels)}
+    manifest = {"schema": 2, "video": name, "split": role, "split_hash": split_hash, "revision": revision(),
+                "hashes": hashes, "hand": hand, "picks": video["picks"], "camera": video["camera"],
+                "viewpoint": video["viewpoint"], "slowdown": video["slowdown"], "cuts": cuts,
+                "fps": pose["fps"], "stride": pose["params"]["stride"], "pose": pose["params"],
+                "detector": settings(detector), "selector": settings(racket["selector"])}
+    folder = data.root / "eval" / "reconstruction" / fingerprint(manifest)
+    cache = folder / "observations.json"
+    if cache.is_file():
+        return Recording(json.loads(cache.read_text()), labels, manifest, folder, True)
+    dets = detector.detect(data.video_path(name), weights, pose=pose["smooth"], hand=hand, selector=racket["selector"])
+    frames = list(range(pose["frames"]))
+    if not len(frames) == len(pose["raw"]) == len(pose["smooth"]) == len(dets):
+        raise ValueError(f"{name} frame count mismatch between pose and detection")
+    clip = {"frames": frames, "seconds": [f / pose["fps"] for f in frames], "fps": pose["fps"],
+            "raw": pose["raw"], "smooth": pose["smooth"], "id_switches": pose["id_switches"],
+            "people": pose.get("people"), "cuts": cuts, "hand": hand, "dets": dets}
+    folder.mkdir(parents=True, exist_ok=True)
+    data.write_atomic(folder / "manifest.json", json.dumps(manifest, indent=2, allow_nan=False))
+    encoded = json.dumps(clip, allow_nan=False)
+    data.write_atomic(cache, encoded)
+    return Recording(json.loads(encoded), labels, manifest, folder, False)
+
+
+def benchmark(app, name, *, hand=None, detector=None, trial_id=None):
+    """Save a paired, offline baseline without changing production pose or objects."""
+    from ricardovsky.engines.racket.benchmark import arm_trace, run
+
+    sample = prepare(app, name, hand=hand, detector=detector)
+    racket = app.engines("racket")
+    trackers = [app.engines("racket", tracker=method)["tracker"] for method in ("none", "interp", "held")]
+    report = run(sample.observations, sample.labels, selector=racket["selector"], trackers=trackers, trial_id=trial_id)
+    report.update(cache_key=sample.key, hand=sample.manifest["hand"], trackers=[settings(t) for t in trackers])
+    if trial_id is None:
+        trace = arm_trace(sample.observations, racket["selector"])
+        app.data.write_atomic(sample.folder / "arm.json", json.dumps(trace, allow_nan=False))
+    stem = f"trial-{trial_id}" if trial_id else "report"
+    app.data.write_atomic(sample.folder / f"{stem}.json", json.dumps(report, indent=2, allow_nan=False))
+    app.data.write_atomic(sample.folder / f"{stem}.md", markdown(sample, report))
+    return sample.folder
+
+
+def markdown(sample, report):
+    def fmt(x):
+        return "—" if x is None else f"{x:.3f}"
+
+    lines = [f"# Racket replay · {sample.manifest['video']}", "",
+             f"Cache `{sample.key}` · {sample.manifest['split']} · {report['hand']} hand · {len(report['trials'])} masks",
+             "", ("Unmasked and natural rows count frames. Natural misses have a target and no raw selection. "
+             "Gap rows count frame occurrences across overlapping trials. Each mask runs separately."),
+             "", ("PCK@0.1 includes visible points only and counts misses as failures. "
+             "Handle scoring uses the physical butt. Errors are medians where both label and prediction exist. "
+             "FP counts predictions on explicitly empty frames. Time includes selection and tracking, excluding detection."),
+             "", "| Gap | Method | Found / targets | Coverage | PCK@0.1 | Tip px | Centre px | Shaft ° | FP / empty | Total ms |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    for group, methods in report["summary"].items():
+        for name, row in methods.items():
+            metrics = " | ".join(fmt(row[k]) for k in ("coverage", "pck", "tip_px", "centre_px", "shaft_deg"))
+            lines.append(f"| {group} | {name} | {row['found']} / {row['targets']} | {metrics} | "
+                         f"{row['false_positives']} / {row['empty']} | {row['runtime_ms']:.1f} |")
+    return "\n".join(lines) + "\n"
