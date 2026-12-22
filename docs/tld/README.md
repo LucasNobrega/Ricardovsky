@@ -42,4 +42,4 @@
 | [0038](0038-analytics.md) | Data science dashboard | Implemented | [#90](https://github.com/LucasNobrega/Ricardovsky/pull/90) |
 | [0039](0039-stroke-review-queue.md) | Stroke review queue | Implemented | [#138](https://github.com/LucasNobrega/Ricardovsky/pull/138) |
 | [0040](0040-every-second-frame.md) | Measure every second frame of a fast video | Implemented | [#143](https://github.com/LucasNobrega/Ricardovsky/pull/143) |
-| [0044](0044-kaggle-run.md) | Train the racket model on Kaggle with one command | Proposed | — |
+| [0044](0044-kaggle-run.md) | Train the racket model on Kaggle with one command | Proposed | [#151](https://github.com/LucasNobrega/Ricardovsky/pull/151) |
