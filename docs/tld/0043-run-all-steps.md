@@ -1,6 +1,6 @@
 # TLD-0043: Run every step of a video, or of several, in one action
 
-**Status:** Proposed · **Date:** 2026-12-23 · **Issue:** [#147](https://github.com/LucasNobrega/Ricardovsky/issues/147) · **PR:** [#148](https://github.com/LucasNobrega/Ricardovsky/pull/148)
+**Status:** Implemented · **Date:** 2026-12-23 · **Issue:** [#147](https://github.com/LucasNobrega/Ricardovsky/issues/147) · **PR:** [#148](https://github.com/LucasNobrega/Ricardovsky/pull/148)
 
 ## Goal
 Queue the whole pipeline of a video, or of the videos chosen on Home, with one click. Preparing 13 videos for one night took a script posting 40 jobs.
