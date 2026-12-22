@@ -158,20 +158,26 @@ def gap_kind(clip, raw, start, end):
             (False, True): "leading", (False, False): "unsupported"}[support]
 
 
-def run(clip, labels, *, lengths=GAPS, trial_id=None, selector=None, trackers=None):
+def run(clip, labels, *, lengths=GAPS, trial_id=None, selector=None, trackers=None, compare=False,
+        contacts=(), identities=None):
     """Evaluate one recording. Baseline row counts frames, masked rows count frame occurrences."""
     if clip["hand"] not in ARM:
         raise ValueError("Set the dominant hand in Details or use --hand left or --hand right")
+    from ricardovsky.engines.racket.comparison import Comparison
+    comparison = Comparison(clip, labels, contacts, identities) if compare else None
     pooled = defaultdict(lambda: defaultdict(Score))
     runtime = defaultdict(Counter)
     trials = []
 
     def evaluate(window=None):
         times = {}
-        output = predict(clip, window, selector=selector, trackers=trackers, timings=times)
+        output = predict(clip, window, selector=selector, trackers=trackers, timings=times, rigid=compare)
         return output, times
 
     def collect(group, output, times, frames):
+        if compare and "/" not in group:
+            replay = group == "unmasked" if trial_id is None else group.isdigit()
+            comparison.collect(group, output, frames, replay=replay)
         for name, track in output.items():
             pooled[group][name].add(clip, labels, track, frames)
             runtime[group][name] += times[name]
@@ -197,7 +203,8 @@ def run(clip, labels, *, lengths=GAPS, trial_id=None, selector=None, trackers=No
         raise ValueError(f"Unknown trial {trial_id}")
     summary = {group: {n: {**row.summary(), "runtime_ms": runtime[group][n]} for n, row in methods.items()}
                for group, methods in pooled.items()}
-    return {"summary": summary, "trials": trials, "target_indices": pooled["unmasked"]["raw"].indices}
+    return {"summary": summary, "trials": trials, "target_indices": pooled["unmasked"]["raw"].indices,
+            **(comparison.report() if compare else {})}
 
 
 def arm_trace(clip, selector):

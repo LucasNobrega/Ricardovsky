@@ -210,6 +210,40 @@ class ScoringTests(unittest.TestCase):
 
 
 class ReportTests(RecordingFixture):
+    def test_offline_comparison_preserves_baseline_and_produces_inspectable_replay(self):
+        from ricardovsky.worker.reconstruction import benchmark
+
+        args = {"hand": "right", "detector": self.detector}
+        baseline = benchmark(self.app, self.name, **args)
+        report = (baseline / "report.json").read_bytes()
+        folder = benchmark(self.app, self.name, compare=True, **args)
+        self.assertEqual((baseline / "report.json").read_bytes(), report)
+        self.assertEqual(folder, baseline / "comparison")
+        self.assertIn("rigid", json.loads((folder / "report.json").read_text())["replay"])
+        self.assertIn("Paired", (folder / "report.md").read_text())
+        html = (folder / "report.html").read_text()
+        for status in ("observed", "corrected", "filled", "projected", "unavailable"):
+            self.assertIn(status, html)
+
+    def test_comparison_keeps_scoring_only_evidence_out_of_observations(self):
+        from ricardovsky.worker.reconstruction import benchmark
+
+        with self.app.db.session() as db:
+            sid = db.strokes.add_manual_set(self.vid, "review")
+            db.strokes.add(sid, {"start_s": 0, "end_s": .1, "type": "forehand", "contact_s": .04})
+        path = self.data.pose_path(self.name)
+        pose = json.loads(path.read_text())
+        pose["people"] = [[0, 1, 0], [2, 2, 1]]
+        path.write_text(json.dumps(pose))
+        identities = self.data.root / "reviewed.json"
+        identities.write_text('{"0": 0, "2": 0}')
+        folder = benchmark(self.app, self.name, hand="right", detector=self.detector, compare=True,
+                           identity_file=identities)
+        report = json.loads((folder / "report.json").read_text())
+        self.assertEqual(report["wrong_player_frames"], 1)
+        self.assertEqual(report["labelled_contacts"], 1)
+        self.assertNotIn("contact_s", (folder.parent / "observations.json").read_text())
+
     def test_save_baseline_report(self):
         from ricardovsky.worker.reconstruction import benchmark
 

@@ -3,7 +3,7 @@ from itertools import pairwise
 
 import numpy as np
 from scipy.optimize import least_squares
-from scipy.sparse import diags, eye, kron, vstack
+from scipy.sparse import bsr_matrix, diags, kron, vstack
 
 from ricardovsky.engines.racket.arm import ArmState
 from ricardovsky.engines.racket.track import ARM, BOTTOM, HANDLE, LEFT, RIGHT, TOP
@@ -95,7 +95,7 @@ def solve(state, data, times, rigid):
         good = np.isfinite(col)
         col[good] = np.unwrap(col[good])
     angles = interpolate(angles, times)
-    x = np.column_stack((state.shoulder, interpolate(state.lengths, times), angles))
+    x = np.column_stack((state.shoulder, interpolate(np.where(state.lengths >= 1, state.lengths, np.nan), times), angles))
     if rigid:
         shape, width = template(state, data, times)
     else:
@@ -108,7 +108,7 @@ def solve(state, data, times, rigid):
     def project(values):
         p = values.reshape(x.shape)
         if rigid:
-            shape[:, LEFT, 1] = np.nan_to_num(width) / np.maximum(p[:, 4], 1)
+            shape[:, LEFT, 1] = np.nan_to_num(width) / p[:, 4]
             shape[:, RIGHT, 1] = -shape[:, LEFT, 1]
         return ArmState(p[:, :2], p[:, 2:5], p[:, 5:], shape).forward()
 
@@ -117,13 +117,31 @@ def solve(state, data, times, rigid):
         points = np.concatenate((arm, racket[:, :count-3]), axis=1)
         return np.r_[((points - target) * weight).ravel(), regularizer @ values]
 
-    pattern = vstack((kron(eye(len(x)), np.ones((2 * count, 8))), regularizer), format="csr")
+    def jacobian(values):
+        # Each angular derivative is the perpendicular from its pivot to the point.
+        p = values.reshape(x.shape)
+        arm, racket = project(values)
+        points = np.concatenate((arm, racket[:, :count-3]), axis=1)
+        blocks = np.zeros((len(x), count, 2, 8))
+        blocks[:, :, :, :2] = np.eye(2)
+        theta = np.cumsum(p[:, 5:], axis=1)
+        unit = np.stack((np.cos(theta), np.sin(theta)), axis=2)
+        for k in range(3):
+            offsets = points[:, k+1:] - arm[:, k:k+1]
+            blocks[:, k+1:, :, k+5] = offsets[:, :, ::-1] * [-1, 1]
+            blocks[:, k+1:, :, k+2] = unit[:, k:k+1]
+        if rigid:
+            blocks[:, 3:, :, 4] *= shape[:, :, :1]
+        blocks *= weight[:, :, :, None]
+        body = bsr_matrix((blocks.reshape(len(x), -1, 8), np.arange(len(x)), np.arange(len(x)+1)))
+        return vstack((body, regularizer), format="csr")
+
     lower = np.full_like(x, -np.inf)
-    lower[:, 2:5] = 0
-    result = least_squares(residual, x.ravel(), jac_sparsity=pattern, loss="soft_l1",
+    lower[:, 2:5] = 1e-6
+    result = least_squares(residual, x.ravel(), jac=jacobian, loss="soft_l1",
                            x_scale="jac", bounds=(lower.ravel(), np.inf), ftol=1e-5)
     if not result.success:
-        raise RuntimeError(result.message)
+        raise ValueError(f"Joint fit did not converge. {result.message}")
     return project(result.x)
 
 
@@ -154,14 +172,20 @@ def estimate(arm, points, data, times, i):
 
 
 def fit(clip, selected, held, edges, *, rigid=False):
+    times = np.asarray(clip["seconds"])
+    if times.shape != (len(selected),) or not np.isfinite(times).all() or (np.diff(times) <= 0).any():
+        raise ValueError("Expected finite increasing sample times for the joint fit")
     result = [None] * len(selected)
     wrist = ARM[clip["hand"]][1]
-    missing = [i for i, row in enumerate(clip["smooth"]) if not row or not row[wrist]]
-    edges = sorted(set(edges).union(missing, (i + 1 for i in missing)))
+    valid = np.array([bool(row and row[wrist]) for row in clip["smooth"]])
+    edges = sorted(set(edges).union(np.flatnonzero(np.diff(valid)) + 1))
     for start, stop in pairwise(edges):
+        if not valid[start]:
+            continue
         times = np.asarray(clip["seconds"][start:stop])
         pose, data, seed = inputs(clip, start, stop, selected, held)
         state = ArmState.observe(interpolate(pose, times), seed, clip["hand"])
+        data[state.lengths[:, 2] < 1, 3 + TOP] = np.nan
         anchors = np.flatnonzero(np.isfinite(data[:, 3 + TOP, 2]) & np.isfinite(state.angles).all(axis=1))
         if not len(anchors):
             continue

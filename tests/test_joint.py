@@ -111,3 +111,46 @@ class JointTests(unittest.TestCase):
         clip["raw"][8:16] = clip["smooth"][8:16] = [None] * 8
         broken = predict(clip, (1, 24), joint=True)["joint"]
         self.assertIsNone(broken[12])
+
+    def test_compare_uses_same_masks_counts_clean_changes_and_censors_unknowns(self):
+        from ricardovsky.engines.racket.benchmark import run
+        clip = swing()
+        labels = {i: [{"box": [40, 20, 160, 140], "points": [[x, y, 2] for x, y, _ in row[0][1]]}]
+                  for i, row in enumerate(clip["dets"])}
+        result = run(clip, labels, trial_id="3-8", compare=True)
+        self.assertEqual(result["trials"][0]["id"], "3-8")
+        self.assertIsNone(result["replay"]["raw"][5])
+        for name in ("held", "joint", "rigid"):
+            self.assertEqual(result["summary"]["5"][name]["targets"], 5)
+            self.assertEqual(result["paired"]["5"][name]["tip_px"]["n"], 5)
+            self.assertEqual(result["paired"]["5"][name]["recovery_frames"], 0)
+            self.assertEqual(result["paired"]["unmasked"][name]["clean"], 11)
+            self.assertIsNone(result["paired"]["unmasked"][name]["contact_ms"])
+        self.assertIsNone(result["wrong_player_frames"])
+        self.assertGreater(result["peak_rss_mb"], 0)
+
+    def test_manual_contact_offset_and_verified_identity_use_only_reviewed_samples(self):
+        from ricardovsky.engines.racket.benchmark import run
+        clip = swing()
+        clip["people"] = [[0, 5, 0], [6, 10, 1]]
+        # The largest motion of the tip is the step ending on frame 5.
+        clip["dets"][5][0][1][0][:2] = [106, 40]
+        strokes = [{"start_s": 0, "end_s": .3, "contact_s": .2}]
+        report = run(clip, {}, compare=True, contacts=strokes, identities={0: 0, 6: 0})
+        self.assertEqual(report["wrong_player_frames"], 1)
+        self.assertEqual(report["reviewed_player_frames"], 2)
+        self.assertAlmostEqual(report["paired"]["unmasked"]["held"]["contact_ms"], 1000/30)
+
+    def test_invalid_times_abort_the_fit_before_emitting_a_track(self):
+        clip = swing()
+        clip["seconds"][3] = clip["seconds"][2]
+        with self.assertRaisesRegex(ValueError, "sample times"):
+            predict(clip, joint=True)
+
+    def test_degenerate_tip_inside_a_valid_swing_cannot_collapse_the_fit(self):
+        clip = swing()
+        clip["dets"][5][0][1][0] = [100, 100, .95]
+        result = predict(clip, rigid=True)
+        for method in ("joint", "rigid"):
+            self.assertEqual(result[method][5]["source"][0], "filled")
+            np.testing.assert_allclose(result[method][5]["kp"][0][:2], [100, 40], atol=2)

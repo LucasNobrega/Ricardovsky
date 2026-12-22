@@ -82,22 +82,45 @@ def prepare(app, name, *, hand=None, detector=None):
     return Recording(json.loads(encoded), labels, manifest, folder, False)
 
 
-def benchmark(app, name, *, hand=None, detector=None, trial_id=None):
+def reviewed(app, name, identity_file, frames):
+    with app.db.session(read_only=True) as session:
+        recording, = session.strokes.labelled({name})
+        contacts = [r for r in recording["labels"] if r["contact_s"] is not None]
+    identities = {}
+    if identity_file:
+        raw = json.loads(Path(identity_file).read_text())
+        if not isinstance(raw, dict) or any(not 0 <= int(k) < frames or v not in (0, 1) for k, v in raw.items()):
+            raise ValueError("Expected reviewed frame numbers mapped to person 0 or 1")
+        identities = {int(k): v for k, v in raw.items()}
+    return contacts, identities
+
+
+def benchmark(app, name, *, hand=None, detector=None, trial_id=None, compare=False, identity_file=None):
     """Save a paired, offline baseline without changing production pose or objects."""
     from ricardovsky.engines.racket.benchmark import arm_trace, run
 
     sample = prepare(app, name, hand=hand, detector=detector)
     racket = app.engines("racket")
     trackers = [app.engines("racket", tracker=method)["tracker"] for method in ("none", "interp", "held")]
-    report = run(sample.observations, sample.labels, selector=racket["selector"], trackers=trackers, trial_id=trial_id)
+    contacts, ids = reviewed(app, name, identity_file, len(sample.observations["frames"])) if compare else ([], {})
+    report = run(sample.observations, sample.labels, selector=racket["selector"], trackers=trackers, trial_id=trial_id,
+                 compare=compare, contacts=contacts, identities=ids)
     report.update(cache_key=sample.key, hand=sample.manifest["hand"], trackers=[settings(t) for t in trackers])
-    if trial_id is None:
-        trace = arm_trace(sample.observations, racket["selector"])
-        app.data.write_atomic(sample.folder / "arm.json", json.dumps(trace, allow_nan=False))
     stem = f"trial-{trial_id}" if trial_id else "report"
-    app.data.write_atomic(sample.folder / f"{stem}.json", json.dumps(report, indent=2, allow_nan=False))
-    app.data.write_atomic(sample.folder / f"{stem}.md", markdown(sample, report))
-    return sample.folder
+    folder = sample.folder
+    if compare:
+        from ricardovsky.worker.replay import viewer
+        report.update(labelled_contacts=len(contacts), scoring_hash=fingerprint([contacts, ids]))
+        folder = folder / "comparison"
+        folder.mkdir(exist_ok=True)
+        html = viewer(sample.observations, report["replay"], trial_id)
+        app.data.write_atomic(folder / f"{stem}.html", html)
+    elif trial_id is None:
+        trace = arm_trace(sample.observations, racket["selector"])
+        app.data.write_atomic(folder / "arm.json", json.dumps(trace, allow_nan=False))
+    app.data.write_atomic(folder / f"{stem}.json", json.dumps(report, indent=2, allow_nan=False))
+    app.data.write_atomic(folder / f"{stem}.md", markdown(sample, report))
+    return folder
 
 
 def markdown(sample, report):
@@ -118,4 +141,25 @@ def markdown(sample, report):
             metrics = " | ".join(fmt(row[k]) for k in ("coverage", "pck", "tip_px", "centre_px", "shaft_deg"))
             lines.append(f"| {group} | {name} | {row['found']} / {row['targets']} | {metrics} | "
                          f"{row['false_positives']} / {row['empty']} | {row['runtime_ms']:.1f} |")
+    if "paired" in report:
+        lines.extend(["", "## Paired errors", "",
+                      ("All three methods must support a measurement. Errors and recovery are medians. "
+                      "Clean counts refer to accurate raw tips. Lost counts include missing tips."),
+                      "", f"Process peak RSS including preparation was {report['peak_rss_mb']:.1f} MiB.", "",
+                      ("| Gap | Method | Pairs | Tip px | Tip p90 | Centre px | Shaft ° | Lost / clean | "
+                      "Clean change px | Recovery frames | Recovered / attempts |"),
+                      "|---|---|---|---|---|---|---|---|---|---|---|"])
+        for group, methods in report["paired"].items():
+            for name, r in methods.items():
+                lines.append(f"| {group} | {name} | {r['tip_px']['n']} | {fmt(r['tip_px']['median'])} | "
+                             f"{fmt(r['tip_px']['p90'])} | {fmt(r['centre_px']['median'])} | "
+                             f"{fmt(r['shaft_deg']['median'])} | {r['lost']} / {r['clean']} | "
+                             f"{fmt(r['change_px']['median'])} | {fmt(r['recovery_frames'])} | "
+                             f"{r['recovered']} / {r['attempts']} |")
+        wrong = report["wrong_player_frames"]
+        lines.extend(["", "Wrong-player frames " + (f"{wrong} / {report['reviewed_player_frames']}"
+                      if wrong is not None else "unavailable without matched identity reviews."),
+                      "", "Median absolute offset from manual contact to peak tip speed (video ms)",
+                      *[f"- {name} {fmt(r['contact_ms'])} ({r['contacts']} supported)"
+                        for name, r in report["paired"]["unmasked"].items()]])
     return "\n".join(lines) + "\n"
