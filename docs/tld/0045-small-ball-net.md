@@ -47,6 +47,7 @@ make eval-ball ARGS="--weights ..."      F1 on the 43 test clips and ms per fram
 - **Prepared once:** each labelled frame's input, made by the app's own `Background`, and the teacher's heatmap: about 7 GB of pictures. So the teacher runs once, not in every epoch.
 - **Start:** the teacher's own channels, in each layer those its batch norm lets through most, not random weights. It learns much sooner (the check below).
 - **Loss:** the label's Gaussian plus the teacher's heatmap, both as cross-entropy weighted by the squared error. Where the teacher contradicts the label, only the label counts.
+- **Before each validation** the batch norms' averages are taken again over 256 unchanged training pictures. With the averages of the changed ones, darker and zoomed in, a net that had found every ball stayed under the threshold on plain pictures.
 - **Changes to the pictures**, the same for the background and the 4 frames: mirrored, zoomed in up to 1.25x with the ball inside, darker or slightly brighter. No crop without the ball, no zoom out, no blur: they would hide it.
 - **After a cut** the same command goes on from the last finished epoch. On Kaggle the last run's Output is added as input.
 

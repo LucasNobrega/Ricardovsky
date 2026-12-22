@@ -90,16 +90,16 @@ def test_train_then_detect():
     torch.save(blank.state_dict(), teacher)  # untrained: it finds no ball, so only the labels teach
     args = ["--rv", rv, "--cache", TMP / "cache", "--out", runs, "--teacher", teacher, "--width", 6, "--batch", 2, "--workers", 0, "--lr", 0.01]
     args = [str(a) for a in args]
-    first = train.train(train.arguments([*args, "--epochs", "16"]))
+    first = train.train(train.arguments([*args, "--epochs", "4"]))
     assert first[-1]["loss_labels"] < first[0]["loss_labels"] / 2, first
     said = io.StringIO()
     with contextlib.redirect_stdout(said):
-        more = train.train(train.arguments([*args, "--epochs", "18"]))
-    assert len(more) == 18 and more[:16] == first and "going on after epoch 16" in said.getvalue(), said.getvalue()
+        more = train.train(train.arguments([*args, "--epochs", "5"]))
+    assert len(more) == 5 and more[:4] == first and "going on after epoch 4" in said.getvalue(), said.getvalue()
     record = json.loads((runs / "ball-tracknet-d6.json").read_text())
-    assert record["width"] == 6 and record["validation"]["f1"] == max(h["f1"] for h in more) > 0.5, more
+    assert record["width"] == 6 and record["validation"]["f1"] == max(h["f1"] for h in more) and more[-1]["f1"] > 0.5, more
 
-    again = ["--teacher", runs / "ball-tracknet-d6.pt", "--cache", TMP / "cache2", "--out", TMP / "runs2", "--width", 4, "--epochs", 3]
+    again = ["--teacher", runs / "ball-tracknet-d6.pt", "--cache", TMP / "cache2", "--out", TMP / "runs2", "--width", 4, "--epochs", 1]
     taught = train.train(train.arguments([*args, *map(str, again)]))  # a teacher that knows: now its heatmaps count
     assert taught[0]["loss_teacher"] > 0 and json.loads((TMP / "runs2" / "ball-tracknet-d4.json").read_text())["teacher_validation"]["f1"] > 0.5
 

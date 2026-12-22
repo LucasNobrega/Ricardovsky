@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 import torch
 from torch.nn import functional
+from torch.optim.swa_utils import update_bn
 
 from ricardovsky.engines.ball import tracknet_model
 from ricardovsky.engines.ball.evaluate import (
@@ -108,7 +109,10 @@ def loss(logits, want):
     return ((logits.sigmoid() - want) ** 2 * each).flatten(1).sum(1)
 
 
-def validate(net, loader, rows):
+def validate(net, plain, loader, rows):
+    """The score on validation. First the batch norms' averages are taken again over plain training pictures: those of the
+    changed ones (darker, zoomed in) can keep a net that finds the ball from passing the threshold."""
+    update_bn((x.to(DEV).float() / 255 for x, _, _ in plain), net)
     net.eval()
     got = []
     with torch.no_grad(), torch.autocast(DEV.type, torch.float16, enabled=AMP):
@@ -226,12 +230,13 @@ def train(a):
     loaders = {split: torch.utils.data.DataLoader(Pictures(Path(a.cache) / split, r, split == "train"), batch,
                                                   shuffle=split == "train", drop_last=split == "train", **options)
                for split, r in rows.items()}
+    plain = torch.utils.data.DataLoader(Pictures(Path(a.cache) / "train", rows["train"][::max(1, len(rows["train"]) // 256)], False), batch, **options)
     record = {"width": a.width, "settings": {**vars(a), "batch": batch}, "teacher_sha256": hashlib.sha256(teacher.read_bytes()).hexdigest(),
               "teacher_validation": reference}
     run = Run(out, a, began, teacher)
     while len(run.history) < a.epochs and run.hours() < a.hours:
         losses = run.epoch(loaders["train"])
-        val = validate(run.net, loaders["val"], rows["val"])
+        val = validate(run.net, plain, loaders["val"], rows["val"])
         run.save(losses, val, record)
         print(f"epoch {len(run.history)}/{a.epochs}: loss {losses[0]:.2f} on labels, {losses[1]:.2f} on the teacher; validation F1 "
               f"{val['f1']:.3f}, precision {val['precision']:.3f}, recall {val['recall']:.3f}; {run.hours():.2f} h", flush=True)
