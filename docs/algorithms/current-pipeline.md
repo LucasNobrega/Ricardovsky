@@ -111,7 +111,7 @@ On [Murray's forehand](https://github.com/LucasNobrega/Ricardovsky/pull/109) the
 |---|---|
 | [Rules](../../src/ricardovsky/engines/strokes/rules.py) | Relative speed peaks of the dominant wrist and measured racket head, body-relative position and ball reversals near the head |
 | [Fusion](../../src/ricardovsky/engines/strokes/fusion.py) | Rules augmented with ball turns near the racket, contact side and head path. Missing cues fall back individually. Filled rackets are disabled by default for head cues. |
-| [Learned](../../src/ricardovsky/engines/strokes/learned.py) | A temporal convolutional network labels frames and groups runs into intervals. Fusion cues refine contact timing. |
+| [Learned](../../src/ricardovsky/engines/strokes/learned.py) | A temporal convolutional network labels frames and groups runs into intervals. The ball's turn sets the contact, else the wrist speed weighed by the network's confidence. **The default.** Without a promoted model it falls back to fusion. |
 | Hybrid | Fusion proposes strokes and the temporal network assigns type. See the [design decision](../tld/0033-hybrid-stroke-spotter.md). |
 
 [Swing detection](../../src/ricardovsky/engines/strokes/swing.py) subtracts hip motion, collapses repeated samples and measures excursion in torso lengths. The wrist and racket head can each propose a swing. Overlapping proposals count once. The rules and fusion spotters use the motion around a peak to define the classification window. Playback FPS converts frame indices to output times. The optional learned and hybrid networks retain their training cadence.

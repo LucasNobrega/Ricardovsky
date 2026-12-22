@@ -73,6 +73,8 @@ class PoseStep(Step):
         court = any(kp for _, _, kp in shots)
         doc, raw, _, _ = self.pipeline.run(str(video), progress=progress, ground=on_court(shots) if court else None,
                                            picks=picks)
+        if np.isnan(raw[..., 0]).all() and not doc["far"]:  # a blank file would read as "no strokes" everywhere downstream
+            raise ValueError("no player found" + (": no pick is on a person, click the player again" if picks["near"] else ""))
         doc["params"]["court"], doc["params"]["picks"] = court, picks
         self.write(self.data.pose_path(filename), doc, progress)
         k = doc["params"]["stride"]

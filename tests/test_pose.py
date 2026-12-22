@@ -219,6 +219,9 @@ def test_stitch_follows_the_picks():
     chosen, switches = HeightStitcher().stitch(boxes, fps, picks=[(30, 710, 520)])
     assert set(chosen.values()) == {2, 3} and switches == [62]
     assert HeightStitcher().stitch(boxes, fps, picks=[(30, 1500, 100)]) == ({}, [])  # a click on nobody: no player
+    x, y, w, _ = boxes[2][30]
+    beside = HeightStitcher().stitch(boxes, fps, picks=[(30, x + 0.9 * w, y)])[0]
+    assert set(beside.values()) == {2, 3}  # just off the box (the racket side) is still the player
 
 
 def test_contract():

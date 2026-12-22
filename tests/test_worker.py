@@ -3,6 +3,9 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
 
 DATA = Path(tempfile.mkdtemp())
 os.environ["RICARDOVSKY_PATHS_DATA"] = str(DATA)
@@ -12,7 +15,7 @@ from ricardovsky import config
 from ricardovsky.app import App
 from ricardovsky.engines.pose.params import PoseParams
 from ricardovsky.worker import cli
-from ricardovsky.worker.steps import Step
+from ricardovsky.worker.steps import PoseStep, Step
 from ricardovsky.worker.worker import Worker
 
 db, files = App.get().db, App.get().data
@@ -137,6 +140,11 @@ def test_failure_keeps_previous_file():
     j = run_with(lambda f, p: fake_pose(f, p, fail_at=5), queue("a.mp4"))
     assert (j["status"], j["message"]) == ("failed", "RuntimeError: unreadable frame") and j["finished_at"], j
     assert pose_file() == "previous" and no_part()
+    # a run that tracks nobody (a pick beside everyone) fails instead of saving a blank pose
+    blank = SimpleNamespace(run=lambda *_, **__: ({"params": {}, "far": None}, np.full((10, 17, 3), np.nan), None, 10))
+    j = run_with(PoseStep(App.get(), blank), queue("a.mp4"))
+    assert j["status"] == "failed" and "no player found" in j["message"], j
+    assert pose_file() == "previous" and no_part()
     # the real step refuses a name that leaves data/, and a file that is gone, before loading any model
     for name, msg in [("../escape.mp4", "ValueError: not a plain file name"), ("gone.mp4", "FileNotFoundError")]:
         jid = queue(name)
@@ -162,7 +170,7 @@ def test_strokes_step_adds_an_auto_set():
                                 (VIDEO["b.mp4"],)).fetchall()
     assert [(r["source"], r["is_best"]) for r in sets] == [("auto", 0), ("auto", 0)]  # a run is never made best on its own
     assert json.loads(sets[0]["params"])["min_speed"] == StrokeParams().min_speed
-    assert json.loads(sets[0]["params"])["spotter"] == "fusion"  # TLD-0032: the set says what made it
+    assert json.loads(sets[0]["params"])["spotter"] == "learned"  # TLD-0032: the set says what made it
     [s] = db.connect().execute("SELECT type, contact_s, score FROM strokes WHERE set_id = ?", (sets[1]["id"],)).fetchall()
     assert s["type"] == "forehand" and abs(s["contact_s"] - 2.0) <= 0.04 and s["score"] > 0, dict(s)
 

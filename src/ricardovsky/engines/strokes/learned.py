@@ -2,7 +2,9 @@
 frame none or a stroke type; each run of stroke frames is a stroke. The contact inside it is fusion's (the ball's turn
 at the racket, else the wrist-speed peak, TLD-0016), so the net says what and when, the ball says the exact frame.
 features() and runs() are numpy; the net is torch, imported when it runs (the catalog stays cheap for the app)."""
+import warnings
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 
@@ -172,12 +174,14 @@ class LearnedParams(FusionParams):
     candidate_fusion: bool = False  # hybrid only
     weights: str = ""  # the net's file; empty: strokes-tcn.pt in the data folder's models/, where make promote-model installs it
     threshold: float = 0.5  # a frame is part of a stroke when P(none) is below this
-    min_run_s: float = 0.3  # a shorter run is noise, not a stroke
+    min_run_s: float = 0.5  # a shorter run is noise, not a stroke
+    core_contact: bool = True  # contact without a ball: wrist speed weighed by the net's confidence and the run's middle; off: speed alone
 
 
 @register("strokes.spotter", "learned")
 class LearnedStrokeSpotter(FusionStrokeSpotter):
-    """The net's runs for what and when; fusion's contact inside each run (the ball's turn, else the wrist-speed peak)."""
+    """The net's runs for what and when; fusion's contact inside each run (the ball's turn, else the wrist-speed peak).
+    Falls back to fusion without weights."""
 
     Params = LearnedParams
     models = None  # the data folder's models/: the composition root (app.py) sets it, engines don't know data/
@@ -188,11 +192,13 @@ class LearnedStrokeSpotter(FusionStrokeSpotter):
 
     def load(self):
         if self.net is None:
-            import torch
-
             path = self.params.weights or (self.models / FILE if self.models else None)
             if path is None:
                 raise ValueError("learned spotter: no weights ([strokes] weights, or the app's models folder)")
+            if not Path(path).is_file():
+                raise FileNotFoundError(f"{path} (make train-strokes, then make promote-model)")
+            import torch
+
             saved = torch.load(path, map_location="cpu", weights_only=True)
             self.net = network(saved["width"], saved.get("inputs", N_FEATURES), saved.get("record", {}).get("options"))
             self.net.load_state_dict(saved["state"])
@@ -211,8 +217,12 @@ class LearnedStrokeSpotter(FusionStrokeSpotter):
     def detect(self, pose, hand="right", objects=None):
         if not pose["smooth"]:
             return []
-        b = self.body(pose, hand, objects)
-        return self.proposals(b, *self.infer(self.load(), pose, hand, objects))
+        try:
+            net = self.load()
+        except (ValueError, FileNotFoundError) as e:  # no model trained yet: the strokes step still works
+            warnings.warn(f"no stroke model, using the rules: {e}", stacklevel=2)
+            return [{**s, "type_from": "rules"} for s in FusionStrokeSpotter.detect(self, pose, hand, objects)]
+        return self.proposals(self.body(pose, hand, objects), *self.infer(net, pose, hand, objects))
 
     def intervals(self, b, prob):
         minimum = max(1, round(self.params.min_run_s * FPS))
@@ -228,11 +238,14 @@ class LearnedStrokeSpotter(FusionStrokeSpotter):
         for a, e, kind in self.intervals(b, prob):
             fa, fe = min(round(a * fps / FPS), last), min(round((e - 1) * fps / FPS), last)
             v = b.v[fa:fe + 1]
+            if self.params.core_contact:  # speed alone picks the recovery or the next stroke's take-back at a run's edge
+                sure = np.interp(np.arange(fa, fe + 1) * FPS / fps, np.arange(a, e), 1 - prob[a:e, 0])
+                v = v * sure * (1 - .75 * np.linspace(-1, 1, len(v)) ** 2)
             c = fa + (int(np.nanargmax(v)) if np.isfinite(v).any() else (fe - fa) // 2)
             t, source = self.contact(b, c)
             if source != "ball" and contact is not None and contact[a:e].max() >= .5:
                 t, source = min(fe, round((a + int(contact[a:e].argmax())) * fps / FPS)), "net"
-            if self.params.decode_v2 and not fa <= t <= fe:
+            if (self.params.decode_v2 or self.params.core_contact) and not fa <= t <= fe:
                 t, source = c, "wrist"
             out.append({"type": kind, "start_s": round(fa / fps, 3), "contact_s": round(float(t) / fps, 3),
                         "end_s": round(fe / fps, 3), "score": round(float(1 - prob[a:e, 0].mean()), 2), "contact_from": source})

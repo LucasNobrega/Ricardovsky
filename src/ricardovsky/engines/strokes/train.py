@@ -25,6 +25,13 @@ SPEED = 8.0  # each crop played up to this many times slower or faster (#69): a 
 SPEED_P = 0.5  # the share of crops played at another speed; the rest as filmed
 
 
+def visible(x, y):
+    """Ignore stroke frames with nobody tracked: they would teach the net that an empty picture is a stroke."""
+    seen = x[:, :N_FEATURES].reshape(-1, 17, 5)[..., 2].any(axis=1)
+    y[~seen & (y > 0)] = -100
+    return y
+
+
 def example(pose, hand, labels, extra=None, *, encoded=None):
     """(features, targets) at 25 fps over the labelled stretch of one video; None without labels or pose. extra:
     (frames, k) more channels after the pose's (the rules' cues)."""
@@ -33,10 +40,10 @@ def example(pose, hand, labels, extra=None, *, encoded=None):
     x = encoded if encoded is not None else features(pose, hand)
     if extra is not None:
         x = np.concatenate([x, extra], axis=1)
-    y = targets(labels, len(x))
+    y = visible(x, targets(labels, len(x)))
     a = max(round((min(s["start_s"] for s in labels) - PAD_S) * FPS), 0)
     e = min(round((max(s["end_s"] for s in labels) + PAD_S) * FPS), len(x))
-    return (x[a:e], y[a:e]) if e - a > 2 * len(DILATIONS) else None
+    return (x[a:e], y[a:e]) if e - a > 2 * len(DILATIONS) and (y[a:e] >= 0).any() else None
 
 
 def reviewed_examples(pose, hand, labels, intervals, extra=None, *, encoded=None, multitask=False):
@@ -46,7 +53,7 @@ def reviewed_examples(pose, hand, labels, intervals, extra=None, *, encoded=None
     x = encoded if encoded is not None else features(pose, hand)
     if extra is not None:
         x = np.concatenate([x, extra], axis=1)
-    y = targets(labels, len(x))
+    y = visible(x, targets(labels, len(x)))
     if multitask:
         y = np.column_stack([y, supervision.contacts(labels, len(x))])
     out = []

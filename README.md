@@ -55,7 +55,8 @@ OpenCV and PyTorch jobs, with SQLite tracking progress and results. The
 ### Which method finds more strokes?
 
 On one Ferrer broadcast clip, the temporal network classified strokes well
-but matched fewer events than the default fusion method. The hybrid kept
+but matched fewer events than the fusion method. Trained on 2,090 strokes it
+now leads on both and is the default ([results](docs/results.md#strokes)). The hybrid kept
 fusion's timing and used the network to name each stroke.
 
 | Method | Detection F1 | Correct type among matches | Combined F1 |

@@ -70,10 +70,16 @@ class HeightStitcher(PlayerStitcher):
             not (self.chosen and len(self.boxes[t]) < p.min_seed_s * self.fps)
 
     def under(self, f, x, y):
-        """The id whose box at frame f holds the point (the smallest, when boxes overlap), or None."""
-        hits = [(w * h, t) for t, b in self.boxes.items() if f in b
-                for cx, cy, w, h in [b[f]] if abs(x - cx) <= w / 2 and abs(y - cy) <= h / 2]
-        return min(hits)[1] if hits else None
+        """The id whose box at frame f holds the point (the smallest, when boxes overlap), else the nearest box within
+        half its width (a click on the racket or an outstretched arm), or None."""
+        hits = []
+        for t, b in self.boxes.items():
+            if f in b:
+                cx, cy, w, h = b[f]
+                miss = math.hypot(max(abs(x - cx) - w / 2, 0), max(abs(y - cy) - h / 2, 0))
+                if miss <= w / 2:
+                    hits.append((miss, w * h, t))
+        return min(hits)[2] if hits else None
 
     @staticmethod
     def far_ids(boxes, ground):
