@@ -429,14 +429,27 @@ def benchmark_racket(args):
     parser.add_argument("video", help="library filename")
     parser.add_argument("--hand", choices=("left", "right"), help="override the player's dominant hand")
     modes = parser.add_mutually_exclusive_group()
+    parser.add_argument("--cues", help="JSON stroke and optional motion cues for a single offline replay")
+    parser.add_argument("--identity-file", help="JSON mapping reviewed frames to person IDs for --compare")
+    parser.add_argument("--compare", action="store_true", help="fit both offline solvers and save a paired replay")
     modes.add_argument("--cache-only", action="store_true", help="save observations without scoring")
     modes.add_argument("--trial", help="replay a start-end frame interval from the report, end exclusive")
     a = parser.parse_args(args)
+    if (a.cache_only and a.compare) or (a.identity_file and not a.compare):
+        parser.error("--identity-file requires --compare, which cannot run with --cache-only")
+    if a.cues:
+        if a.cache_only or a.compare:
+            parser.error("--cues runs separately from --cache-only and --compare")
+        with open(a.cues) as f:
+            config = json.load(f)
+        print(engines(lambda: reconstruction.cue_report(CTX, a.video, config, hand=a.hand, trial_id=a.trial)))
+        return
     if a.cache_only:
         sample = engines(lambda: reconstruction.prepare(CTX, a.video, hand=a.hand))
         print("Reused" if sample.reused else "Saved", sample.folder / "observations.json")
     else:
-        folder = engines(lambda: reconstruction.benchmark(CTX, a.video, hand=a.hand, trial_id=a.trial))
+        folder = engines(lambda: reconstruction.benchmark(CTX, a.video, hand=a.hand, trial_id=a.trial,
+                                                           compare=a.compare, identity_file=a.identity_file))
         print(folder / (f"trial-{a.trial}.md" if a.trial else "report.md"))
 
 

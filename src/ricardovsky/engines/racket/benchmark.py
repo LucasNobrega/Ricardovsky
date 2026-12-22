@@ -32,7 +32,7 @@ def windows(clip, lengths=GAPS):
                 yield a, a + size
 
 
-def predict(clip, window=None, *, selector=None, trackers=None, timings=None):
+def predict(clip, window=None, *, selector=None, trackers=None, timings=None, joint=False, rigid=False):
     """Each method starts from fresh selection, with no labels or prior fitted tracks."""
     start, end = window or (0, 0)
     joints = clip["smooth"]
@@ -50,6 +50,15 @@ def predict(clip, window=None, *, selector=None, trackers=None, timings=None):
         begin = perf_counter()
         out[tracker.name] = tracker.track(near, joints, hand, clip["fps"], cuts)
         times[tracker.name] = times["raw"] + 1000 * (perf_counter() - begin)
+    if joint or rigid:
+        from ricardovsky.engines.racket.joint import fit
+        begin = perf_counter()
+        out["joint"] = fit(clip, near, out["held"], boundaries(clip))
+        times["joint"] = times["held"] + 1000 * (perf_counter() - begin)
+        if rigid:
+            begin = perf_counter()
+            out["rigid"] = fit(clip, near, out["held"], boundaries(clip), rigid=True)
+            times["rigid"] = times["held"] + 1000 * (perf_counter() - begin)
     return out
 
 
@@ -109,8 +118,8 @@ class Score:
             c["visible"] += 1
             if r:
                 p = r.get("handle_estimate", r["kp"][k]) if k == HANDLE else r["kp"][k]
-                c["correct"] += int(math.dist(point[:2], p[:2]) <= threshold)
-        if r and points[TOP] and points[TOP][2] == 2:
+                c["correct"] += int(p is not None and math.dist(point[:2], p[:2]) <= threshold)
+        if r and r["kp"][TOP] and points[TOP] and points[TOP][2] == 2:
             self.head(points, r["kp"])
 
     def head(self, points, kp):
@@ -118,7 +127,7 @@ class Score:
             return [(pair[TOP][i] + pair[BOTTOM][i]) / 2 for i in (0, 1)]
 
         self.errors["tip_px"].append(math.dist(points[TOP][:2], kp[TOP][:2]))
-        if not points[BOTTOM] or points[BOTTOM][2] != 2:
+        if not kp[BOTTOM] or not points[BOTTOM] or points[BOTTOM][2] != 2:
             return
         self.errors["centre_px"].append(math.dist(centre(points), centre(kp)))
         expected, actual = (shaft(p[TOP], p[BOTTOM]) for p in (points, kp))
@@ -149,20 +158,26 @@ def gap_kind(clip, raw, start, end):
             (False, True): "leading", (False, False): "unsupported"}[support]
 
 
-def run(clip, labels, *, lengths=GAPS, trial_id=None, selector=None, trackers=None):
+def run(clip, labels, *, lengths=GAPS, trial_id=None, selector=None, trackers=None, compare=False,
+        contacts=(), identities=None):
     """Evaluate one recording. Baseline row counts frames, masked rows count frame occurrences."""
     if clip["hand"] not in ARM:
         raise ValueError("Set the dominant hand in Details or use --hand left or --hand right")
+    from ricardovsky.engines.racket.comparison import Comparison
+    comparison = Comparison(clip, labels, contacts, identities) if compare else None
     pooled = defaultdict(lambda: defaultdict(Score))
     runtime = defaultdict(Counter)
     trials = []
 
     def evaluate(window=None):
         times = {}
-        output = predict(clip, window, selector=selector, trackers=trackers, timings=times)
+        output = predict(clip, window, selector=selector, trackers=trackers, timings=times, rigid=compare)
         return output, times
 
     def collect(group, output, times, frames):
+        if compare and "/" not in group:
+            replay = group == "unmasked" if trial_id is None else group.isdigit()
+            comparison.collect(group, output, frames, replay=replay)
         for name, track in output.items():
             pooled[group][name].add(clip, labels, track, frames)
             runtime[group][name] += times[name]
@@ -188,7 +203,8 @@ def run(clip, labels, *, lengths=GAPS, trial_id=None, selector=None, trackers=No
         raise ValueError(f"Unknown trial {trial_id}")
     summary = {group: {n: {**row.summary(), "runtime_ms": runtime[group][n]} for n, row in methods.items()}
                for group, methods in pooled.items()}
-    return {"summary": summary, "trials": trials, "target_indices": pooled["unmasked"]["raw"].indices}
+    return {"summary": summary, "trials": trials, "target_indices": pooled["unmasked"]["raw"].indices,
+            **(comparison.report() if compare else {})}
 
 
 def arm_trace(clip, selector):

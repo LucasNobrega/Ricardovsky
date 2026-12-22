@@ -4,6 +4,44 @@ Every model result so far, newest first within each model. Each row gives the da
 
 See the [21 December ML review](ml-review-2026-12-21.md) for pooled stroke results, the local racket validation split and the next experiments.
 
+## Optional motion cues
+
+**22 December 2026 · Keep all three cues experimental.** [Reproduction and annotation guide](algorithms/motion-cues.md). Run revision `11392f8`. The comparisons use the offline joint fit as the first pass.
+
+- **Supporting arm (#121).** Djokovic backhand, mask 12–16 inclusive. Frames 12–14 qualified. Median shaft error rose from 4.00° to 7.02°. The dominant pivot never changed. Neither pass had enough consecutive confident wrist pairs to count proximity swaps. On the synthetic aligned control, median shaft error was 0.089° before and 0.094° after with zero swaps. The forehand, serve and explicitly one-handed controls stayed at 0.089° with zero swaps. An isolated crossing caused two nearest-wrist changes in each pass and zero pivot changes.
+- **Contact (#122).** The Djokovic replay produced no candidate. No manually verified timing was available. On the synthetic hit, visual timing found the correct frame despite a missing central ball measurement. A synchronised transient 5 ms into that frame reduced the simulated timing discrepancy from 5 ms to zero. The four negative controls produced zero contact proposals across a straight pass, a distant miss, a practice swing with no ball and a marked bounce. An additional vertical reversal without a bounce label was also rejected. These are controlled checks with supplied transient times.
+- **Phase prior (#123).** A synthetic training motion per family supplied one reviewed acceleration phase. Separate trajectories used perturbed orientations and noisy anchors around a five-frame gap. The values below are median shaft errors in degrees before and after refinement. View differences are simulated by angular offsets and view tags. A missing family or a reversed trajectory with incompatible anchors suppressed the cue.
+
+| Synthetic family | Same view | Different view |
+|---|---|---|
+| Backhand | 20.74 → 15.14 | 20.67 → 18.08 |
+| Serve | 20.86 → 15.23 | 20.87 → 18.27 |
+| Forehand | 20.62 → 15.03 | 20.69 → 18.11 |
+
+No frozen groups or reviewed phase dataset were available locally. Generalisation to unseen players, actual view changes and atypical strokes remains unmeasured. Reserved labels stayed sealed.
+
+## Offline racket reconstruction
+
+**22 December 2026 · Keep `held` in production.** Run revision `170d321` with cache key `7c1eaaa86530` (prefix). [Replay instructions](algorithms/reconstruction-benchmark.md#compare-and-inspect-a-fit). The two experimental fits reduced some long-gap errors on the Djokovic development clip. They also abstained on many more frames. Neither is ready for rollout. The 66-frame clip is training material and some labels originated as suggestions. The 161 overlapping masks are correlated.
+
+Triples are **held / joint / rigid**. Median errors use frame occurrences where all three produced the required measurement. Coverage and visible-point PCK use all eligible targets for each method.
+
+| Gap | Paired tips | Tip error px | Head centre px | Shaft error ° | Coverage % | PCK@0.1 % |
+|---|---:|---|---|---|---|---|
+| Natural | 14 | 26.8 / 37.2 / 42.7 | 13.3 / 28.1 / 24.6 | 10.2 / 7.0 / 11.5 | 77.8 / 77.8 / 77.8 | 37.3 / 28.9 / 19.3 |
+| 3 | 99 | 24.1 / 26.7 / 26.8 | 14.7 / 20.3 / 22.6 | 9.4 / 6.8 / 10.7 | 90.7 / 76.7 / 76.7 | 41.7 / 34.6 / 20.8 |
+| 5 | 145 | 50.1 / 46.4 / 50.6 | 34.1 / 36.5 / 38.3 | 17.0 / 13.2 / 16.5 | 90.1 / 71.8 / 71.8 | 28.0 / 19.1 / 12.2 |
+| 10 | 184 | 162.0 / 154.9 / 146.8 | 119.7 / 106.8 / 106.8 | 79.8 / 71.0 / 72.4 | 81.6 / 58.3 / 58.3 | 5.4 / 3.8 / 2.9 |
+| 15 | 195 | 194.9 / 159.2 / 167.7 | 146.7 / 115.8 / 124.9 | 100.5 / 69.7 / 83.2 | 90.4 / 55.1 / 55.1 | 3.7 / 3.9 / 2.8 |
+
+- **Reliable observations.** All methods kept the 25 already accurate unmasked tips inside tolerance. Median changes were 0 / 0.17 / 2.69 px. The shared shape reduced 10-frame tip error but moved clean points more and degraded PCK. Keep the shape optional.
+- **Recovery.** At 3, 5, 10 and 15 frames all three methods recovered on 45/54, 41/47, 31/35 and 24/25 trials. Median delay among recoveries was 0, 0, 0 and 1 frame. No manual contact timing was available for this clip.
+- **Uncertainty.** In five-frame masks the joint fit had median tip errors of 38.2 px for scores from 5 to under 15 px (112 occurrences) and 198.0 px at 15 px or more (33). The indicator substantially understates error. Suppress unsupported speeds and contacts.
+- **Cost.** Across the masked runs the three methods took about 11 / 54 / 86 seconds respectively on the development host, including shared initialisation in each method. The process peaked near 1.1 GiB RSS including detection. Summing method times double-counts shared work.
+- **Player continuity.** On `Murray-forehand-slowmotion.mp4`, one pose detection pass at stride 1 fed the same near-player stitcher with and without the four saved picks. Automatic selection covered 1,880 of 2,169 frames and the picks covered 1,788. There were 54 different track IDs on mutually covered frames, including 36 in frames 871–1357, and 92 frames with only an automatic selection. The automatic run had five switches and the picked run had three. These disagreements need review. Verified wrong-player counts remain unknown. Reserved labels stayed sealed.
+
+**Validation gate.** The existing PCK tolerance is 10% of the longer labelled box side. Use independent practice and match sessions from [#53](https://github.com/LucasNobrega/Ricardovsky/issues/53) before any release decision. None were available for this run. Proposed gates pending agreement are lower paired tip and centre errors, no regression in coverage or clean-tip accuracy, no additional false positives or wrong-player frames and at most twice the tracker time. Review by player, camera and gap length. Keep the reserved test sealed until the gates are agreed.
+
 ## Racket keypoints (YOLO26s-pose, 5 points)
 
 Scored with PCK@0.1, the share of keypoints within 0.1 of the racket box's longer side, and with box recall, the share of labelled rackets found. Validation decides promotion, and test is reported once per promoted model.

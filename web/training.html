@@ -28,12 +28,16 @@
         <canvas id="frame" role="img" aria-label="The frame, each racket boxed with its points"></canvas>
       </div>
       <form id="frame-timeline" hidden>
-        <input id="frame-slider" type="range" min="0" aria-label="Video timeline">
+        <div class="frame-track">
+          <input id="frame-slider" type="range" min="0" aria-label="Video timeline" aria-describedby="frame-progress">
+          <canvas id="frame-marks" height="6" aria-hidden="true"></canvas>
+        </div>
         <label for="frame-number">Frame</label>
         <input id="frame-number" type="number" min="0" required>
         <span id="frame-end"></span>
         <button type="submit">Go</button>
       </form>
+      <div id="frame-progress" hidden></div>
       <p id="place-hint" class="hint" aria-live="polite"></p>
     </section>
 

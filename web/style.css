@@ -230,7 +230,12 @@ kbd { font-family: ui-monospace, monospace; font-size: 0.85em; padding: 0 0.3rem
 .canvas-box { width: 100%; }
 #frame-timeline { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-1);
   font-size: 0.9rem; font-variant-numeric: tabular-nums; color: var(--muted); }
-#frame-slider { flex: 1; min-width: 0; padding: 0; cursor: pointer; accent-color: var(--accent); }
+.frame-track { flex: 1; min-width: 0; }
+#frame-slider { width: 100%; display: block; margin: 0; padding: 0; cursor: pointer; accent-color: var(--accent); }
+#frame-marks { display: block; width: calc(100% - 16px); margin: 3px 8px 0; border-radius: 3px; }
+#frame-progress { display: flex; flex-wrap: wrap; gap: 0.85rem; margin-left: 8px; font-size: 0.8rem; color: var(--muted); }
+#frame-progress span::before { content: ""; display: inline-block; width: 0.65em; height: 0.65em;
+  margin-right: 0.35em; background: var(--mark); border-radius: 50%; }
 #frame-number { width: 7em; }
 #frame { display: block; background: var(--bg); border-radius: 4px; cursor: crosshair; touch-action: none; }
 .training-side { display: flex; flex-direction: column; gap: 0.35rem; position: sticky; top: var(--space-2); }

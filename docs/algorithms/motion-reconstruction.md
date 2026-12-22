@@ -1,10 +1,12 @@
 # Motion reconstruction from an articulated player model
 
-**Design proposal · 21 December 2026.** No reconstruction engine is enabled. The [current tracker](current-pipeline.md#4-racket-and-dominant-wrist) remains the baseline. The first experiment keeps the racket on the dominant wrist. The [hand model](https://github.com/LucasNobrega/Ricardovsky/issues/110) is deferred.
+**Design and offline experiments · 22 December 2026.** Joint fitting is opt-in. The [current tracker](current-pipeline.md#4-racket-and-dominant-wrist) remains the baseline. The first experiment keeps the racket on the dominant wrist. The [hand model](https://github.com/LucasNobrega/Ricardovsky/issues/110) is deferred.
 
 ## Implementation tickets
 
-[#114](https://github.com/LucasNobrega/Ricardovsky/issues/114) tracks the work and dependencies. The offline tools for #115–117 are implemented. See the [benchmark and first results](reconstruction-benchmark.md). The next step is fitting across a shot (#118). The observation cache feeds the benchmark and solver. The arm model supplies the state that the solver will optimise.
+[Optional second-pass experiments](motion-cues.md) implement #121–123. Real-player phase validation still needs reviewed training and validation groups.
+
+[#114](https://github.com/LucasNobrega/Ricardovsky/issues/114) tracks the work and dependencies. The observation cache and arm model feed the [offline comparison](reconstruction-benchmark.md). The joint solver (#118) and shared racket template (#120) run alongside the baseline. The [development results](../results.md#offline-racket-reconstruction) support keeping `held`. The validation portion of #119 needs independent recordings from #53.
 
 | Stage | Work | Depends on |
 |---|---|---|

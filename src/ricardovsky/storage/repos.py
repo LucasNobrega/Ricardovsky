@@ -371,6 +371,12 @@ class LabelRepo(Repo):
             ON CONFLICT (task, video_id, frame) DO UPDATE SET status = excluded.status, objects = excluded.objects,
             source = excluded.source, updated_at = {NOW}""", (task, vid, frame, status, json.dumps(objects), source))
 
+    def timeline(self, task, vid):
+        return dict(self.con.execute("""
+            SELECT frame, CASE WHEN status = 'skipped' THEN 'skipped'
+                WHEN objects = '[]' THEN 'empty' ELSE 'labelled' END
+            FROM labels WHERE task = ? AND video_id = ?""", (task, vid)))
+
     def frames(self, task, vid):
         """{frame: status} of the video's labelled and skipped frames."""
         return dict(self.con.execute("SELECT frame, status FROM labels WHERE task = ? AND video_id = ?", (task, vid)).fetchall())
