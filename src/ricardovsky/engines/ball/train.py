@@ -118,13 +118,40 @@ def validate(net, loader, rows):
     return score([(a, r["ball"]) for a, r in zip(got, rows)])
 
 
+def slim(net, teacher):
+    """The net started from the teacher's own channels (a state dict): in each layer those its batch norm lets through
+    most. From random weights a net this narrow takes far longer to see the ball at all (TLD-0045)."""
+    state, d = net.state_dict(), teacher["predictor.weight"].shape[1]
+    if state["predictor.weight"].shape[1] > d:
+        raise SystemExit(f"--width: at most {d}, the teacher's")
+
+    def block(name, into):  # into: the channels kept of what the block reads; returns those kept of what it writes
+        for conv, _ in getattr(net, name).named_children():
+            at = f"{name}.{conv}"
+            keep = teacher[f"{at}.bn.weight"].abs().topk(len(state[f"{at}.bn.weight"])).indices.sort().values
+            state[f"{at}.conv.weight"] = teacher[f"{at}.conv.weight"][keep][:, into]
+            for part in ("weight", "bias", "running_mean", "running_var"):
+                state[f"{at}.bn.{part}"] = teacher[f"{at}.bn.{part}"][keep]
+            into = keep
+        return into
+
+    one = block("down_block_1", torch.arange(3 * IMAGES, device=DEV))
+    two = block("down_block_2", one)
+    three = block("down_block_3", two)
+    up = block("up_block_1", torch.cat([block("bottleneck", three), 8 * d + three]))  # as forward joins them
+    up = block("up_block_2", torch.cat([up, 4 * d + two]))
+    up = block("up_block_3", torch.cat([up, 2 * d + one]))
+    state["predictor.weight"], state["predictor.bias"] = teacher["predictor.weight"][:, up], teacher["predictor.bias"]
+    net.load_state_dict(state)
+
+
 class Run:
     """One training run in its folder: the best weights by validation F1, with their record, and LAST to go on from."""
 
-    def __init__(self, out, a, began):
+    def __init__(self, out, a, began, teacher):
         self.a, self.out, self.began = a, Path(out), began
         self.net = tracknet_model.TrackNetV3(a.width).to(DEV)
-        torch.nn.init.constant_(self.net.predictor.bias, -4.6)  # start from "1 % ball everywhere", not 50 %
+        slim(self.net, torch.load(teacher, map_location=DEV, weights_only=True))
         self.opt = torch.optim.Adam(self.net.parameters(), lr=a.lr)
         self.scaler = torch.amp.GradScaler(DEV.type, enabled=AMP)
         self.before, self.history = 0.0, []  # hours of the runs this one goes on from; a row per epoch
@@ -201,7 +228,7 @@ def train(a):
                for split, r in rows.items()}
     record = {"width": a.width, "settings": {**vars(a), "batch": batch}, "teacher_sha256": hashlib.sha256(teacher.read_bytes()).hexdigest(),
               "teacher_validation": reference}
-    run = Run(out, a, began)
+    run = Run(out, a, began, teacher)
     while len(run.history) < a.epochs and run.hours() < a.hours:
         losses = run.epoch(loaders["train"])
         val = validate(run.net, loaders["val"], rows["val"])
@@ -216,7 +243,7 @@ def train(a):
 
 def arguments(args=None, rv=RV, cache="data/datasets/ball-pictures", models="data/models"):
     p = argparse.ArgumentParser(prog="train-ball", description="Train a narrower ball net with today's as teacher (TLD-0045)")
-    p.add_argument("--width", type=int, default=32, help="the net's d (today's: 64)")
+    p.add_argument("--width", type=int, default=32, help="the net's d (the teacher's: 64)")
     p.add_argument("--epochs", type=int, default=30)
     p.add_argument("--hours", type=float, default=8.0, help="stop after this long, the preparation and earlier runs in --out included")
     p.add_argument("--batch", type=int, help="default: 16 in fp16 (T4), 8 in fp32 (GTX 1060)")

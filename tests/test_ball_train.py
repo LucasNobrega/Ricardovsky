@@ -69,13 +69,24 @@ def test_loss_is_lowest_at_the_target():
     assert at([1e-6, 0.3, 1 - 1e-6]) < 1e-6 < min(at([0.2, 0.3, 1 - 1e-6]), at([1e-6, 0.5, 1 - 1e-6]), at([1e-6, 0.3, 0.8]))
 
 
+def test_slim_starts_from_the_teacher():
+    """At the teacher's own width it is the teacher: every channel taken, each fed by the ones that fed it."""
+    torch.manual_seed(0)
+    teacher, same = TrackNetV3(4).eval(), TrackNetV3(4).eval()
+    train.slim(same, {k: v.to(train.DEV) for k, v in teacher.state_dict().items()})
+    x = torch.rand(1, 15, 32, 48)
+    assert torch.equal(same(x), teacher(x))
+
+
 def test_train_then_detect():
     """A few minutes of the real run in seconds: prepare, learn, go on after a cut, load in the app's detector, score."""
     rv, runs = TMP / "rv", TMP / "runs"
     make_set(rv)
     torch.manual_seed(0)
     teacher = TMP / "teacher.pt"
-    torch.save(TrackNetV3(3).state_dict(), teacher)  # untrained: it agrees with few labels, and is ignored elsewhere
+    blank = TrackNetV3(8)
+    torch.nn.init.constant_(blank.predictor.bias, -4.6)  # "1 % ball" everywhere, not 50 %: empties 147,000 pixels sooner
+    torch.save(blank.state_dict(), teacher)  # untrained: it finds no ball, so only the labels teach
     args = ["--rv", rv, "--cache", TMP / "cache", "--out", runs, "--teacher", teacher, "--width", 6, "--batch", 2, "--workers", 0, "--lr", 0.01]
     args = [str(a) for a in args]
     first = train.train(train.arguments([*args, "--epochs", "16"]))
@@ -87,9 +98,9 @@ def test_train_then_detect():
     record = json.loads((runs / "ball-tracknet-d6.json").read_text())
     assert record["width"] == 6 and record["validation"]["f1"] == max(h["f1"] for h in more) > 0.5, more
 
-    again = ["--teacher", runs / "ball-tracknet-d6.pt", "--cache", TMP / "cache2", "--out", TMP / "runs2", "--epochs", 1]
+    again = ["--teacher", runs / "ball-tracknet-d6.pt", "--cache", TMP / "cache2", "--out", TMP / "runs2", "--width", 4, "--epochs", 3]
     taught = train.train(train.arguments([*args, *map(str, again)]))  # a teacher that knows: now its heatmaps count
-    assert taught[0]["loss_teacher"] > 0 and json.loads((TMP / "runs2" / "ball-tracknet-d6.json").read_text())["teacher_validation"]["f1"] > 0.5
+    assert taught[0]["loss_teacher"] > 0 and json.loads((TMP / "runs2" / "ball-tracknet-d4.json").read_text())["teacher_validation"]["f1"] > 0.5
 
     detector = TrackNetV3Detector(TrackNetParams(weights="ball-tracknet-d6.pt", colour=False))
     weights = detector.weights(runs)
@@ -114,5 +125,6 @@ if __name__ == "__main__":
     test_augment_keeps_the_ball()
     test_loss_is_lowest_at_the_target()
     test_missing_weights_say_so()
+    test_slim_starts_from_the_teacher()
     test_train_then_detect()
     print("ok")

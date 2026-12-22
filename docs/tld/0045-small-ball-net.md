@@ -1,6 +1,6 @@
 # TLD-0045: A narrower ball network, taught by today's
 
-**Status:** Proposed · **Date:** 2026-12-23 · **PR:** PR_LINK · **Issue:** [#141](https://github.com/LucasNobrega/Ricardovsky/issues/141)
+**Status:** Proposed · **Date:** 2026-12-23 · **PR:** [#155](https://github.com/LucasNobrega/Ricardovsky/pull/155) · **Issue:** [#141](https://github.com/LucasNobrega/Ricardovsky/issues/141)
 
 ## Goal
 The ball network is the slowest part of the pipeline: 65 of about 140 ms per measured frame on the GTX 1060. Train a narrower TrackNetV3 on RacketVision's tennis clips with today's network as teacher, selectable beside it. Follows [TLD-0040](0040-every-second-frame.md) (every second frame) and [TLD-0011](0011-ball-and-racket-tracking.md) (the network).
@@ -45,6 +45,7 @@ make eval-ball ARGS="--weights ..."      F1 on the 43 test clips and ms per fram
 - **Same network, same input.** The width is read from the weights file, so any width loads in the app's detector, in both pipelines. A missing file fails the job and names the file and the command that makes it. The objects file records the file's name and SHA-256.
 - **Data:** RacketVision's own splits, by match: 350 clips to train (17,494 labelled frames), 38 to validate (1,900). The labels and the validation clips were not on disk; the script fetches what is missing at the pinned revision. The 43 test clips are never opened by it.
 - **Prepared once:** each labelled frame's input, made by the app's own `Background`, and the teacher's heatmap: about 7 GB of pictures. So the teacher runs once, not in every epoch.
+- **Start:** the teacher's own channels, in each layer those its batch norm lets through most, not random weights. It learns much sooner (the check below).
 - **Loss:** the label's Gaussian plus the teacher's heatmap, both as cross-entropy weighted by the squared error. Where the teacher contradicts the label, only the label counts.
 - **Changes to the pictures**, the same for the background and the 4 frames: mirrored, zoomed in up to 1.25x with the ball inside, darker or slightly brighter. No crop without the ball, no zoom out, no blur: they would hide it.
 - **After a cut** the same command goes on from the last finished epoch. On Kaggle the last run's Output is added as input.
@@ -56,8 +57,7 @@ make eval-ball ARGS="--weights ..."      F1 on the 43 test clips and ms per fram
 | `--batch` 16 on a T4, 8 on the GTX 1060 | what fits in 16 GB in fp16 and in 6 GB in fp32, by estimate |
 | `--lr 0.001`, Adam | what the published network was trained with |
 | `--teacher-weight 1` | labels and teacher count the same: neither is known to be better |
-| Gaussian of 3.5 px | the published network's own target, so labels and teacher ask for the same shape |
-| start at "1 % ball" everywhere | the first steps go to the ball, not to emptying 147,000 pixels |
+| Gaussian of 3.5 px | the published network's own target: label and teacher pass 0.5, the detector's threshold, at the same distance from the ball |
 
 ## Checked on the CPU
 SMOKE

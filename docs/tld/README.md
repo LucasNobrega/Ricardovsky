@@ -46,4 +46,4 @@
 | [0042](0042-follow-one-player.md) | Follow one player, not the largest person of each frame (#111) | Implemented | [#152](https://github.com/LucasNobrega/Ricardovsky/pull/152) |
 | [0043](0043-run-all-steps.md) | Run every step of a video, or of several, in one action | Implemented | [#148](https://github.com/LucasNobrega/Ricardovsky/pull/148) |
 | [0044](0044-kaggle-run.md) | Train the racket model on Kaggle with one command | Implemented | [#151](https://github.com/LucasNobrega/Ricardovsky/pull/151) |
-| [0045](0045-small-ball-net.md) | A narrower ball network, taught by today's | Proposed | PR_LINK |
+| [0045](0045-small-ball-net.md) | A narrower ball network, taught by today's | Proposed | [#155](https://github.com/LucasNobrega/Ricardovsky/pull/155) |
