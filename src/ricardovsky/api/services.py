@@ -415,6 +415,12 @@ class LabelService(Service):
             raise NotFound(f"frame {n} could not be decoded")
         return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()
 
+    def timeline(self, name, vid):
+        task(name)
+        with self.session() as s:
+            s.videos.get(vid)
+            return s.labels.timeline(name, vid)
+
     def frame(self, name, vid, n, suggestion=None):
         """The frame to label: the video's size and fps, the frame's label if any, and the model's guess."""
         task(name)

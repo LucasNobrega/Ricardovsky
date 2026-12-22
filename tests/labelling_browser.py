@@ -140,7 +140,7 @@ def carry_racket(page):
     saved = []
     points = [[30, 30, 2], [40, 40, 1], [50, 50, 2], [60, 60, 2], [70, 70, 2]]
     obj = {"box": [10, 10, 80, 80], "points": points}
-    page.route("**/api/videos", lambda r: r.fulfill(json=[{"id": 1, "filename": "test.mp4", "exists": True}]))
+    page.route("**/api/videos", lambda r: r.fulfill(json=[{"id": 1, "filename": "test.mp4", "exists": True, "fps": 30, "duration_s": 1}]))
     page.route("**/frames/*.jpg", lambda r: r.fulfill(body=b64decode(image), content_type="image/png"))
 
     def next_frame(route):
@@ -154,6 +154,7 @@ def carry_racket(page):
 
     page.route("**/api/labelling/racket/next*", next_frame)
     page.route("**/api/labelling/racket/1/*", save)
+    page.route("**/api/labelling/racket/1/timeline", lambda r: r.fulfill(json={"0": "empty"}))
     page.goto(BASE + "/training?video=1")
     info = page.locator("#frame-info")
     expect(info).to_contain_text("copied from previous frame")
@@ -186,6 +187,7 @@ def carry_racket(page):
     page.keyboard.press("ArrowLeft")
     expect(info).to_contain_text("frame 1")
     expect(info).to_contain_text("already labelled")
+    expect(page.locator("#frame-progress")).to_contain_text("1 draft")
     page.locator("#forward").click()
     expect(info).to_contain_text("draft")
     assert len(saved) == 1
@@ -195,6 +197,8 @@ def carry_racket(page):
     assert saved[1]["objects"] == [{"box": [15, 15, 85, 85], "points": moved}]
     page.keyboard.press("s")
     expect(info).to_contain_text("frame 4")
+    for status in ["2 labelled", "1 empty", "1 skipped", "0 draft", "26 unreviewed"]:
+        expect(page.locator("#frame-progress")).to_contain_text(status)
     expect(page.locator("#point-tools")).to_be_empty()
 
 

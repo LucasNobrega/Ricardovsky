@@ -37,6 +37,7 @@ class FrameEditor {
       this.drafts.clear();
       this.back = [];
       this.carryOption();
+      this.loadProgress();
       this.show(null, null, "Loading…", false);
       this.next();
     };
@@ -143,6 +144,48 @@ class FrameEditor {
     this.show(got.f, got.img);
   }
 
+  async loadProgress() {
+    const marks = this.marks = {};
+    $("frame-progress").hidden = $("frame-marks").hidden = true;
+    if ($("mode").value !== "sequential") return;
+    try {
+      const saved = await api.get(`/api/labelling/${this.task}/${$("video").value}/timeline`);
+      if (marks !== this.marks) return;
+      this.marks = { ...saved, ...marks };
+      $("frame-progress").hidden = $("frame-marks").hidden = false;
+      this.progress();
+    } catch {
+      if (marks === this.marks) say($("msg"), "Could not load timeline markers.", true);
+    }
+  }
+
+  progress() {
+    if ($("frame-progress").hidden || !this.total) return;
+    const colors = { labelled: token("--ok"), empty: token("--accent"), skipped: token("--right"),
+      draft: token("--racket"), unreviewed: token("--control") };
+    const bar = $("frame-marks"), g = bar.getContext("2d");
+    bar.width = Math.max(1, Math.round(bar.clientWidth * devicePixelRatio));
+    const counts = { labelled: 0, empty: 0, skipped: 0, draft: 0, unreviewed: this.total };
+    g.fillStyle = colors.unreviewed;
+    g.fillRect(0, 0, bar.width, bar.height);
+    const states = { ...this.marks };
+    for (const [frame, draft] of this.drafts) if (draft.undo.length) states[frame] = "draft";
+    if (this.cur && this.undo.length) states[this.cur.frame] = "draft";
+    for (const [frame, status] of Object.entries(states)) {
+      if (+frame >= this.total) continue;
+      counts[status]++;
+      counts.unreviewed--;
+      g.fillStyle = colors[status];
+      g.fillRect(Math.floor(frame * bar.width / this.total), 0, Math.ceil(bar.width / this.total), bar.height);
+    }
+    $("frame-progress").replaceChildren(...Object.entries(counts).map(([status, count]) => {
+      const item = document.createElement("span");
+      item.style.setProperty("--mark", colors[status]);
+      item.textContent = `${count} ${status}${status === "draft" && count !== 1 ? "s" : ""}`;
+      return item;
+    }));
+  }
+
   timeline(frame) {
     $("frame-timeline").hidden = $("mode").value !== "sequential" || !this.total;
     if ($("frame-timeline").hidden) return;
@@ -188,6 +231,7 @@ class FrameEditor {
     this.img = img;
     this.pre = null;
     if (!f) {
+      this.progress();
       say($("frame-info"), msg, error);
       return this.draw();
     }
@@ -235,6 +279,7 @@ class FrameEditor {
     if (request !== this.request) return;
     const n = objects.length, what = tasks[this.task].label.toLowerCase();
     this.drafts.delete(f.frame);
+    this.marks[f.frame] = status === "skipped" ? "skipped" : n ? "labelled" : "empty";
     this.back.push([f.video_id, f.frame]);
     this.counts();
     await this.next(0, { video: f.video_id, frame: f.frame, objects: status === "done" ? objects : [] });
@@ -278,6 +323,7 @@ class FrameEditor {
   }
 
   hint() {
+    this.progress();
     const o = this.objects[this.sel];
     let text = "";
     if (o && this.placing !== null) {
@@ -580,5 +626,6 @@ class FrameEditor {
 
 const editor = new FrameEditor();
 await editor.videos();
+editor.loadProgress();
 editor.counts();
 editor.next();

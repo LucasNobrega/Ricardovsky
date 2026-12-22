@@ -478,6 +478,8 @@ def test_labels():
         assert c.get(f"/api/labelling/racket/{vid}/5").json()["label"]["objects"] == [obj, obj]
         r = c.put(f"/api/labelling/racket/{vid}/12", json={"status": "skipped", "objects": [obj]})
         assert r.json()["status"] == "skipped" and r.json()["objects"] == []  # skipped: never used, nothing kept
+        timeline = f"/api/labelling/racket/{vid}/timeline"
+        assert c.get(timeline).json() == {"5": "labelled", "12": "skipped"}
         bad_box = {**obj, "box": [10, 10, 70, 40]}
         for url, body, status in [
                 (f"/api/labelling/racket/{vid}/6", {"status": "done", "objects": [bad_box]}, 422),  # outside the picture
@@ -515,6 +517,8 @@ def test_labels():
             assert frame["previous"] == ([obj, obj] if n == 6 else [])
             assert (frame["video_id"], frame["frame"], frame["total_frames"]) == (vid, n, 20)
             assert c.put(f"/api/labelling/racket/{vid}/{n}", json={"status": "skipped"}).status_code == 200
+        assert c.put(f"/api/labelling/racket/{vid}/13", json={"status": "done", "objects": []}).status_code == 200
+        assert c.get(timeline).json()["13"] == "empty"
         assert c.get(ordered).status_code == 404
 
         # the file replaced by a shorter cut under the same name: a frame past its new end fails once, and the

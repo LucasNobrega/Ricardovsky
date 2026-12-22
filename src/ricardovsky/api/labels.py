@@ -49,6 +49,11 @@ def stats(task: str):
     return labels().stats(task)
 
 
+@router.get("/api/labelling/{task}/{vid}/timeline")
+def timeline(task: str, vid: int):
+    return labels().timeline(task, vid)
+
+
 @router.get("/api/labelling/{task}/{vid}/{n}")
 def get_frame(task: str, vid: int, n: int):
     return labels().frame(task, vid, n)
