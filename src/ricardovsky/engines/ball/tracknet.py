@@ -75,8 +75,9 @@ class TrackNetV3Detector(BallDetector):
         big = 1 + np.argsort(-stats[1:, cv2.CC_STAT_AREA])[:most]
         return [(float(cent[k][0]), float(cent[k][1]), float(hm[lab == k].mean())) for k in big]
 
-    def detect(self, video, weights, cuts=(), progress=None):
-        """Up to 3 candidates per frame. The frames go to the GPU in batches."""
+    def detect(self, video, weights, cuts=(), progress=None, stride=1):
+        """Up to 3 candidates per frame. The frames go to the GPU in batches. With a stride the net still reads the last
+        4 consecutive frames, as trained: it only answers less often."""
         from ricardovsky.engines.ball import tracknet_model
 
         model, dev = tracknet_model.load(weights)
@@ -89,9 +90,11 @@ class TrackNetV3Detector(BallDetector):
             while (frame := cap.read()[1]) is not None:
                 self.scale = frame.shape[1] / W, frame.shape[0] / H
                 resized = cv2.resize(frame, (W, H))
-                if colour:
-                    colour.add(i, resized, i in cut)
-                self.pending.append((i, bg.input(i, resized, i in cut)))
+                x = bg.input(i, resized, i in cut)  # every frame: the next answers read it
+                if i % stride == 0:
+                    if colour:
+                        colour.add(i, resized, i in cut)
+                    self.pending.append((i, x))
                 if len(self.pending) == self.params.batch:
                     self.flush(model, dev)
                 i += 1

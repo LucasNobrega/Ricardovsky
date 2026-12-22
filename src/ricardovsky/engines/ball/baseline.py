@@ -1,8 +1,11 @@
 """Frame-local candidates and association without trajectory corrections."""
+import numpy as np
+
 from ricardovsky.engines.ball.base import CandidatePicker, FlightTracker
 from ricardovsky.engines.ball.colour import ColourTrack, blobs
 from ricardovsky.engines.ball.track import BallTrack, TrackParams
 from ricardovsky.engines.ball.tracknet import TrackNetV3Detector
+from ricardovsky.engines.between import between
 from ricardovsky.registry import register
 
 
@@ -40,3 +43,11 @@ class MeasuredFlights(FlightTracker):
 class MeasuredBallTrack(BallTrack):
     def play(self, track, fps):
         return []
+
+    def between(self, track, stride, fps, width, cuts):
+        """(track, frames filled): the ball on the frames the detector skipped, where it could travel that far."""
+        near = self.params.max_speed * width * stride / fps
+        xy = between([p or (np.nan, np.nan) for p in track], stride, cuts,
+                     lambda a, b: np.linalg.norm(b - a, axis=1) <= near)
+        out = [None if np.isnan(p).any() else tuple(map(float, p)) for p in xy]
+        return out, [f for f, p in enumerate(out) if p and track[f] is None]

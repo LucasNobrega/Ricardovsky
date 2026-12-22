@@ -63,6 +63,9 @@ export class SkeletonLayer extends Layer {
     const pose = this.pose, skel = $("skeleton-on").checked;
     $("pose-legend").hidden = !pose || !skel;
     if (!pose) return;
+    // one frame in stride is measured, the others are the line between two of them (TLD-0040): said when paused
+    const measured = f - f % (pose.params?.stride ?? 1);
+    $("pose-estimate").hidden = f === measured || !$("video").paused;
     const c = this.canvas, g = this.g, show = $("players-on").value;
     // source pixels -> canvas pixels, one factor per axis (keypoints are in the decoder's pixels)
     this.sx = c.width / pose.width;
@@ -70,7 +73,7 @@ export class SkeletonLayer extends Layer {
     this.lw = Math.max(2 * devicePixelRatio, c.height / 180) * CONFIG.ui.skeleton_scale;
     g.lineCap = "round";
     if ($("raw-on").checked && show === "both" && pose.detections) {
-      for (const candidate of pose.detections[f] ?? []) {
+      for (const candidate of pose.detections[measured] ?? []) {
         const pts = candidate.kp.map(p => p && p[2] >= pose.params.conf ? p : null);
         if (skel) this.bones(g, pts);
         this.raw(g, pts);
@@ -79,7 +82,7 @@ export class SkeletonLayer extends Layer {
     }
     for (const p of [show !== "far" && pose, show !== "near" && pose.far]) {
       if (!p) continue;
-      const pts = $("raw-on").checked ? p.raw[f] : p.smooth[f];
+      const pts = $("raw-on").checked ? p.raw[measured] : p.smooth[f];
       if (skel && pts) {
         this.bones(g, pts);
         this.joints(g, pts);
@@ -99,7 +102,7 @@ export class SkeletonLayer extends Layer {
         const who = personName(p.people, f, this.video());
         if (who && pts.some(Boolean)) this.tag(g, pts, who);
       }
-      if ($("raw-on").checked) this.raw(g, p.raw[f] || []);
+      if ($("raw-on").checked) this.raw(g, p.raw[measured] || []);
     }
   }
 

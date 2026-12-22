@@ -8,6 +8,7 @@ from dataclasses import asdict
 import cv2
 import numpy as np
 
+from ricardovsky.engines import between
 from ricardovsky.engines.pose.contract import NAMES, contract
 from ricardovsky.engines.pose.people import people
 
@@ -46,12 +47,12 @@ class PosePipeline:
             out[::k] = raw[:len(out[::k])]
             return out, [s * k for s in switches]
         raw, switches = player("near")
-        sm = self.smoother.smooth(raw, fps, cuts=switches)
+        sm = self.smooth(raw, fps, switches)
         far, who = None, None
         if self.params.players == "both" and ground:
             far_raw, far_switches = player("far")
             who = people(video, (raw, switches), (far_raw, far_switches), self.params.conf)  # TLD-0035
-            far = far_raw, self.smoother.smooth(far_raw, fps, cuts=far_switches), far_switches, who[1]
+            far = far_raw, self.smooth(far_raw, fps, far_switches), far_switches, who[1]
         doc = contract(video, fps, width, height, raw, sm, self.record(), switches, far, who and who[0])
         if hands:
             from ricardovsky.engines.pose.grip import GripEstimator
@@ -66,9 +67,12 @@ class PosePipeline:
         doc["params"]["hands"] = "hands" in doc
         return doc, raw, sm, meta_frames
 
+    def smooth(self, raw, fps, cuts):
+        return self.smoother.smooth(raw, fps, cuts=cuts)
+
     def stride(self, fps):
         """Pose on every k-th frame: a 60 fps video at max_fps 30 takes half the time; 1 below 1.5 x max_fps."""
-        return max(1, round(fps / self.params.max_fps)) if self.params.max_fps else 1
+        return between.stride(fps, self.params.max_fps)
 
     @staticmethod
     def probe(video):

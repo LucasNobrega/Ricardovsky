@@ -1,6 +1,7 @@
 """Frame-local pose strategies. Manual selections still need identities across frames."""
 import numpy as np
 
+from ricardovsky.engines.between import between, same_person
 from ricardovsky.engines.pose.base import PlayerStitcher, Smoother
 from ricardovsky.engines.pose.pipeline import PosePipeline
 from ricardovsky.engines.pose.yolo import YoloPoseEstimator
@@ -51,14 +52,15 @@ class MeasuredJoints(Smoother):
 
 
 class MeasuredPosePipeline(PosePipeline):
-    """Preserve all detector candidates alongside the selected players."""
+    """Preserve all detector candidates alongside the selected players. A fast video is measured on one frame in k and
+    the frames between are joined by straight lines (TLD-0040): raw holds the measurements only."""
 
     def __init__(self, estimator, stitcher, smoother, picked=None):
         super().__init__(estimator, stitcher, smoother)
         self.picked = picked
 
-    def stride(self, fps):
-        return 1
+    def smooth(self, raw, fps, cuts):
+        return between(super().smooth(raw, fps, cuts), self.k, cuts, same_person)
 
     def player(self, boxes, kp, frames, fps, ground=None, half="near", picks=()):
         if half == "near":
@@ -72,7 +74,11 @@ class MeasuredPosePipeline(PosePipeline):
         if self.picked and any((picks or {}).values()):
             return self.picked.run(video, progress, ground, picks)
         doc, raw, sm, count = super().run(video, progress, ground, picks)
-        doc["detections"] = self.detections
+        doc["detections"] = [[] for _ in range(doc["frames"])]
+        doc["detections"][::self.k] = self.detections[:len(doc["detections"][::self.k])]
+        for side, points in (doc.get("hands") or {}).items():
+            xy = between([p or (np.nan, np.nan) for p in points], self.k)
+            doc["hands"][side] = [None if np.isnan(p).any() else p.round(2).tolist() for p in xy]
         del self.detections
         doc["params"].update(pipeline="baseline", estimator=self.estimator.name)
         if isinstance(self.estimator, FrameEstimator):

@@ -68,7 +68,8 @@ class GuidedRacketDetector(YoloRacketDetector):
                 return found
         return predict(image, self.params.imgsz)
 
-    def detect(self, video, weights, progress=None, total=None, *, pose=None, hand=None, selector=None):
+    def detect(self, video, weights, progress=None, total=None, *, pose=None, hand=None, selector=None,
+               stride=1):
         import cv2
         from ultralytics import YOLO
 
@@ -88,6 +89,9 @@ class GuidedRacketDetector(YoloRacketDetector):
                 ok, image = cap.read()
                 if not ok:
                     break
+                if len(out) % stride:
+                    out.append([])
+                    continue
                 joints = pose[len(out)] if pose is not None and len(out) < len(pose) else None
                 out.append(self.frame(predict, image, joints, hand, selector))
                 if progress and total:
