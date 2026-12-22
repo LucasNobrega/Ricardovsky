@@ -247,8 +247,9 @@ class LearnedStrokeSpotter(FusionStrokeSpotter):
                 t, source = min(fe, round((a + int(contact[a:e].argmax())) * fps / FPS)), "net"
             if (self.params.decode_v2 or self.params.core_contact) and not fa <= t <= fe:
                 t, source = c, "wrist"
+            score = prob[a:e, CLASSES.index(kind)].mean()  # a stroke and of this type, not only a stroke (docs/results.md)
             out.append({"type": kind, "start_s": round(fa / fps, 3), "contact_s": round(float(t) / fps, 3),
-                        "end_s": round(fe / fps, 3), "score": round(float(1 - prob[a:e, 0].mean()), 2), "contact_from": source})
+                        "end_s": round(fe / fps, 3), "score": round(float(score), 2), "contact_from": source})
             if source == "ball" and c in b.uncertainty:
                 out[-1]["contact_spread_s"] = b.uncertainty[c]
         return out

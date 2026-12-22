@@ -9,7 +9,7 @@ import functools
 import itertools
 import os
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cv2
 import numpy as np
@@ -33,12 +33,21 @@ class CourtParams:
     bright: int = 150  # line pixel: at least this bright (0-255),
     contrast: int = 20  # and this much brighter than the pixels a line-width away on both sides
     max_lines: int = 8  # the longest image lines kept per direction
+    apart: float = 10  # degrees: a line this far from the strongest one can run the other way on the court; within 25 it can
+    # run the same way too. Low behind the baseline the sidelines lie 14 to 25 degrees from it (#27). 25: never both
+    camera: bool = True  # refuse a court that no camera off the court could see, HypothesisGenerator.seen; false: any convex one
     min_blob: float = 0.02  # lines are searched for first in line-pixel blobs this share of the frame width or longer:
     # a crowd, seats and text make many small blobs that join into long false lines and crowd out the court's (#28)
     min_score: float = 0.75  # a fit is a court when this share of its projected lines (in the frame) lies on line pixels
     # (0.6 let wrong courts through on a low handheld camera, scored 0.6-0.7; right ones score 0.85-0.95)
     min_length: float = 1.5  # and when the lines on line pixels add up to this many frame widths
     samples: int = 40  # points per model line when scoring
+    fast: bool = True  # the shortcuts (#51): rough scores first, HuberRefiner, following tried two ways, search_every_s; false: none
+    search_every_s: float = 0.5  # fast: while a shot shows no court, the wait between two full searches doubles up to this
+    # (the full frames between them stay in memory, to follow a court back through them)
+
+
+ROUGH = 300  # fast: every hypothesis is scored on a fifth of the samples, and this many of the best on all of them
 
 
 class LineMask:
@@ -49,15 +58,16 @@ class LineMask:
 
     def __call__(self, gray):
         tau = max(2, round(gray.shape[1] / 200))  # about two line widths at broadcast zoom
-        g = gray.astype(np.int16)
 
-        def ridge(axis):
-            return (g - np.roll(g, tau, axis) > self.p.contrast) & (g - np.roll(g, -tau, axis) > self.p.contrast)
-        return ((g > self.p.bright) & (ridge(0) | ridge(1))).astype(np.uint8) * 255
+        def ridge(axis):  # cv2.subtract stops at 0: darker than a neighbour is no contrast
+            return (cv2.subtract(gray, np.roll(gray, tau, axis)) > self.p.contrast) & (
+                cv2.subtract(gray, np.roll(gray, -tau, axis)) > self.p.contrast)
+        return ((gray > self.p.bright) & (ridge(0) | ridge(1))).astype(np.uint8) * 255
 
 
 class LineExtractor:
-    """Group fitted lines by their angle to the strongest line, independent of camera roll."""
+    """Group fitted lines by their angle to the strongest line, independent of camera roll. A line between `apart` and
+    25 degrees from it is in both groups: the scores tell which way it runs."""
 
     def __init__(self, p):
         self.p = p
@@ -72,9 +82,10 @@ class LineExtractor:
         for _, _, pts, _ in sorted(clusters, key=lambda c: -c[3]):
             vx, vy, x0, y0 = cv2.fitLine(np.float32(pts), cv2.DIST_L2, 0, 0.01, 0.01).ravel()
             n = np.array([-vy, vx])
-            group = first if not first or abs(n @ first[0][:2]) > np.cos(np.radians(25)) else second
-            if len(group) < self.p.max_lines:
-                group.append(np.array([*n, -n @ (x0, y0)]))
+            along = abs(n @ first[0][:2]) if first else 1
+            for group, fits in (first, along > np.cos(np.radians(25))), (second, along < np.cos(np.radians(self.p.apart))):
+                if fits and len(group) < self.p.max_lines:
+                    group.append(np.array([*n, -n @ (x0, y0)]))
         return first, second
 
     @staticmethod
@@ -99,8 +110,8 @@ class LineExtractor:
 class HypothesisGenerator:
     """Match both assignments of the two image line families to the model axes."""
 
-    def __init__(self, metres):
-        self.metres = metres
+    def __init__(self, metres, camera=True):
+        self.metres, self.camera = metres, camera
         self.ys = sorted({y for _, y in metres}, reverse=True)  # model horizontals, far (top of the image) to near
         self.xs = sorted({x for x, _ in metres})  # model sidelines and centre line, left to right
         self.boxes = np.array([[(xa, ya), (xb, ya), (xa, yb), (xb, yb)] for (ya, yb), (xa, xb) in itertools.product(
@@ -111,9 +122,7 @@ class HypothesisGenerator:
         quads = self.quads(horiz, vert, wid, hgt)
         if not len(quads):
             return np.zeros((0, 3, 3))
-        n = len(self.boxes)
-        hs, ok = self.homographies(np.tile(self.boxes, (len(quads), 1, 1)), np.repeat(quads, n, axis=0))
-        hs = hs[ok]
+        hs = self.homographies(self.boxes, quads)
         hs = hs[self.plausible(hs, wid, hgt)]
         # The markings are symmetric under a half turn. Choose the lower end as
         # near, or the left end when the centre line runs across the screen.
@@ -141,20 +150,23 @@ class HypothesisGenerator:
         return np.stack([quads, quads[:, [2, 0, 3, 1]]], axis=1).reshape(-1, 4, 2)
 
     @staticmethod
-    def homographies(src, dst):
-        """Batched 4-point homographies: src, dst (N, 4, 2) -> (N, 3, 3), and which ones are well defined."""
-        n = len(src)
-        a = np.zeros((n, 8, 8))
-        X, Y, x, y = src[..., 0], src[..., 1], dst[..., 0], dst[..., 1]
-        a[:, 0::2, 0], a[:, 0::2, 1], a[:, 0::2, 2] = X, Y, 1
-        a[:, 1::2, 3], a[:, 1::2, 4], a[:, 1::2, 5] = X, Y, 1
-        a[:, 0::2, 6], a[:, 0::2, 7] = -x * X, -x * Y
-        a[:, 1::2, 6], a[:, 1::2, 7] = -y * X, -y * Y
-        b = dst.reshape(n, 8)
-        ok = np.abs(np.linalg.det(a)) > 1e-9
-        h = np.ones((n, 9))
-        h[ok, :8] = np.linalg.solve(a[ok], b[ok][..., None])[..., 0]
-        return h.reshape(n, 3, 3), ok
+    def homographies(boxes, quads):
+        """The homography of every box (B, 4, 2), an upright rectangle in metres, onto every quad (Q, 4, 2) in pixels:
+        (Q * B, 3, 3) less the undefined ones, box -> unit square -> quad (Heckbert's closed form, 1989)."""
+        def cross2(u, v):
+            return u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]
+        q0, q1, q2, q3 = quads.transpose(1, 0, 2)
+        u, v, s = q1 - q3, q2 - q3, q0 - q1 - q2 + q3
+        (xa, ya), (xb, yb) = boxes[:, 0].T, boxes[:, 3].T
+        zero, one = np.zeros(len(boxes)), np.ones(len(boxes))
+        to_unit = np.array([[one / (xb - xa), zero, -xa / (xb - xa)], [zero, one / (yb - ya), -ya / (yb - ya)],
+                            [zero, zero, one]]).transpose(2, 0, 1)
+        with np.errstate(divide="ignore", invalid="ignore"):  # three corners in line: dropped below
+            g, h = (cross2(s, v) / cross2(u, v))[:, None], (cross2(u, s) / cross2(u, v))[:, None]
+            to_quad = np.stack([np.c_[q1 - q0 + g * q1, g], np.c_[q2 - q0 + h * q2, h], np.c_[q0, np.ones(len(q0))]], axis=2)
+            hs = (to_quad[:, None] @ to_unit[None]).reshape(-1, 3, 3)
+            hs = hs / hs[:, 2:, 2:]
+        return hs[np.isfinite(hs).all((1, 2))]
 
     def plausible(self, hs, wid, hgt):
         """Require a convex, readable court in front of the camera at any orientation."""
@@ -172,7 +184,29 @@ class HypothesisGenerator:
         convex = np.all([t > 0 for t in turns], 0)  # clockwise on screen (y down)
         area = 0.5 * np.abs(sum(cross2(quad[i], quad[(i + 1) % 4]) for i in range(4)))
         far_w, near_w = np.hypot(*(fr - fl).T), np.hypot(*(nr - nl).T)
-        return front & convex & (np.minimum(far_w, near_w) > 0.1 * wid) & (area > 0.05 * wid * hgt)
+        ok = front & convex & (np.minimum(far_w, near_w) > 0.1 * wid) & (area > 0.05 * wid * hgt)
+        if self.camera:
+            ok[ok] = self.seen(hs[ok], wid, hgt)
+        return ok
+
+    def seen(self, hs, wid, hgt):
+        """Is there a camera that sees each court so? With square pixels and the principal point at the image centre, the
+        best focal length (0.3 to 20 widths) must leave the court's axes at right angles (within 15 degrees) and of one
+        scale (within a third), and the camera not low over the court or just behind a baseline, where the player is:
+        there the near baseline was taken for the service line, and the court's near end is out of the picture."""
+        c = np.array([[1, 0, -wid / 2], [0, 1, -hgt / 2], [0, 0, wid]]) / wid @ hs  # from the centre, in widths
+        x, y = c[:, :, 0], c[:, :, 1]  # the images of the court's axes
+        a = np.array([(x[:, :2] * y[:, :2]).sum(1), (x[:, :2] ** 2 - y[:, :2] ** 2).sum(1)])
+        b = -np.array([x[:, 2] * y[:, 2], x[:, 2] ** 2 - y[:, 2] ** 2])
+        w = np.clip((a * b).sum(0) / np.maximum((a * a).sum(0), 1e-12), 1 / 20 ** 2, 1 / 0.3 ** 2)  # 1 / f², least squares
+        c[:, :2] *= np.sqrt(w)[:, None, None]
+        long_x, long_y = np.linalg.norm(x, axis=1), np.linalg.norm(y, axis=1)
+        square = np.abs((x * y).sum(1)) < 0.25 * long_x * long_y
+        even = np.abs(np.log(long_x / long_y)) < 0.3
+        c /= ((long_x + long_y) / 2)[:, None, None]  # metres
+        axes = np.stack([x, y, np.cross(x, y)], axis=1)
+        at = np.abs(axes @ c[:, :, 2:])[:, :, 0]  # the camera on the court, |x| |y| |z|
+        return square & even & ~(at < [*np.abs(self.metres).max(0) + (0, 2.5), 5]).all(1)
 
 
 class CourtScorer:
@@ -219,7 +253,10 @@ class CourtRefiner:
         self.metres, self.lines = metres, lines
 
     def __call__(self, h, mask, near=4):
-        img = self.image_lines(h, np.argwhere(mask > 0)[:, ::-1].astype(float), near)
+        pix = cv2.findNonZero(mask)
+        if pix is None:
+            return h
+        img = self.image_lines(h, pix.reshape(-1, 2).astype(float), near)
         src, dst = [], []
         for x, y in self.metres:
             if ("h", y) in img and ("v", x) in img:
@@ -255,18 +292,52 @@ class CourtRefiner:
         return {key: line for key, line in zip(found, pool().map(fitted, found.values())) if line is not None}
 
 
+class HuberRefiner(CourtRefiner):
+    """The same fit without cv2.fitLine's 20 random starts: straight from the least-squares line, on the same pixels."""
+
+    def image_lines(self, h, pix, near):
+        ends = cv2.perspectiveTransform(self.metres[None], h)[0][np.array(self.lines)]  # (L, 2, 2)
+        p0, d = ends[:, 0], ends[:, 1] - ends[:, 0]
+        n = np.c_[-d[:, 1], d[:, 0]] / np.hypot(*d.T)[:, None]
+        close = np.abs(np.float32(n) @ np.float32(pix).T - np.float32((p0 * n).sum(1))[:, None]) < near  # (L, P)
+        found = {}
+        for i, (a, b) in enumerate(self.lines):
+            pts = pix[close[i]]
+            along = (pts - p0[i]) @ d[i] / (d[i] @ d[i])
+            key = ("h", self.metres[a][1]) if self.metres[a][1] == self.metres[b][1] else ("v", self.metres[a][0])
+            found.setdefault(key, []).append(pts[(along > 0.02) & (along < 0.98)])  # ends: other lines cross
+        found = {key: np.concatenate(chunks) for key, chunks in found.items()}
+        return {key: self.huber(pts) for key, pts in found.items() if len(pts) >= 20}
+
+    @staticmethod
+    def huber(pts, c=1.345, steps=5):
+        """The line (a, b, c) with the least Huber distance to the points: reweighted least squares, c as cv2's."""
+        mid = pts.mean(0)
+        x, y = (pts - mid).T.copy()
+        terms, w = np.stack([np.ones(len(x)), x, y, x * x, x * y, y * y]), np.ones(len(x))
+        for _ in range(steps):
+            n, sx, sy, sxx, sxy, syy = terms @ w
+            angle = np.arctan2(2 * (sxy - sx * sy / n), (sxx - sx * sx / n) - (syy - sy * sy / n)) / 2  # of the line
+            a, b = -np.sin(angle), np.cos(angle)
+            off = -(a * sx + b * sy) / n
+            w = c / np.maximum(np.abs(a * x + b * y + off), c)
+        return np.array([a, b, off - a * mid[0] - b * mid[1]])
+
+
 class ShotTracker:
     """The video cut into shots, each a stretch where the camera holds still: a cut, or the court moving more than
     `move` from the shot's first keyframe, starts a shot; a panning camera gives a shot each time it has moved that far."""
 
     def __init__(self, p, fit):
-        self.p, self.fit = p, fit  # fit(gray, prev h) -> (h, score)
+        self.p, self.fit = p, fit  # fit(gray, prev h, search) -> (h, score)
 
     def keyframes(self, cap, progress):
         """(cuts, keys [(frame, keypoints | None, score)], frames decoded, frame size) of the open video."""
         total = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
         every = max(1, round(self.p.every_s * cap.get(cv2.CAP_PROP_FPS)))
+        longest = round(self.p.search_every_s * cap.get(cv2.CAP_PROP_FPS)) if self.p.fast else 0
         cuts, keys, prev, nxt, i, size, h = [0], [], None, 0, 0, None, None
+        wait, search_at, unsearched = 0, 0, []  # no court: frames to the next full search, keyframes skipped
         while True:
             ok, frame = cap.read()
             if not ok:
@@ -275,25 +346,44 @@ class ShotTracker:
             if prev is not None and cv2.compareHist(prev, hist, cv2.HISTCMP_BHATTACHARYYA) > self.p.cut:
                 cuts.append(i)
                 nxt, h = i, None  # a new shot: fit its first frame, from scratch
+                wait, search_at, unsearched = 0, i, []
             if i >= nxt:
-                h, kf = self.keyframe(frame, i, h)
-                keys.append(kf)
                 nxt = i + every
+                if h is None and i < search_at:
+                    unsearched.append((len(keys), i, frame))
+                    keys.append((i, None, 0.0))
+                else:
+                    h, kf = self.keyframe(frame, i, h)
+                    keys.append(kf)
+                    if h is None:
+                        wait = min(2 * wait or every, longest)
+                        search_at = i + wait
+                    else:
+                        wait = 0
+                        self.follow_back(keys, unsearched, h)
+                    unsearched = []
             prev, i = hist, i + 1
             if progress:
                 progress(min(i / total, 0.99))
         return cuts, keys, i, size
+
+    def follow_back(self, keys, unsearched, h):
+        """The court just found, followed back through the keyframes that were not searched, until it is lost."""
+        for at, i, frame in reversed(unsearched):
+            h, keys[at] = self.keyframe(frame, i, h, search=False)
+            if h is None:
+                break
 
     @staticmethod
     def histogram(frame):
         hsv = cv2.cvtColor(cv2.resize(frame, (160, 90)), cv2.COLOR_BGR2HSV)
         return cv2.normalize(cv2.calcHist([hsv], [0, 1], None, [16, 8], [0, 180, 0, 256]), None).ravel()
 
-    def keyframe(self, frame, i, h):
+    def keyframe(self, frame, i, h, search=True):
         """(h, (frame, keypoints in source pixels | None, score)), fitted at work_width, following h."""
         k = self.p.work_width / frame.shape[1]  # source pixels -> work pixels
         gray = cv2.cvtColor(cv2.resize(frame, (self.p.work_width, round(frame.shape[0] * k))), cv2.COLOR_BGR2GRAY)
-        h, sc = self.fit(gray, h)
+        h, sc = self.fit(gray, h, search)
         return h, (i, None if h is None else cv2.perspectiveTransform(self.fit.metres[None], h)[0] / k, sc)
 
     def shots(self, cuts, keys, frames, size):
@@ -330,23 +420,39 @@ class CourtFit:
     def __init__(self, p, metres, lines):
         self.p, self.metres = p, metres
         self.mask, self.lines = LineMask(p), LineExtractor(p)
-        self.hypotheses, self.scorer = HypothesisGenerator(metres), CourtScorer(p, metres, lines)
-        self.refine = CourtRefiner(metres, lines)
+        self.hypotheses, self.scorer = HypothesisGenerator(metres, p.camera), CourtScorer(p, metres, lines)
+        self.rough = CourtScorer(replace(p, samples=max(2, p.samples // 5)), metres, lines)
+        self.refine = (HuberRefiner if p.fast else CourtRefiner)(metres, lines)
 
-    def __call__(self, gray, prev=None):
+    def __call__(self, gray, prev=None, search=True):
         """(H court metres -> image pixels, score); H is None when no court passes min_score. prev, the court a moment
         before in the same shot, is followed first: re-fitted to the line pixels near it, which is fast and keeps a
-        moving camera's court consistent; the full search runs only when that fails."""
+        moving camera's court consistent; the full search runs only when that fails, and not with search=False."""
         hgt, wid = gray.shape
         mask = self.mask(gray)
         on_line = cv2.dilate(mask, np.ones((3, 3), np.uint8)) > 0  # 1 px of slack each side
         if prev is not None:
-            h = self.refine(self.refine(prev, mask, near=wid / 100), mask)  # a 1 % move, then exact
+            h, sc = self.follow(prev, mask, on_line, wid, hgt)
+            if h is not None:
+                return h, sc
+        return self.search(mask, on_line, wid, hgt) if search else (None, 0.0)
+
+    def follow(self, prev, mask, on_line, wid, hgt):
+        """prev re-fitted to this frame: to the lines within 1 % of the width of it, then exactly."""
+        def score(h):
+            return self.scorer.verdict(h, *(x[0] for x in self.scorer(h[None], on_line)), wid)
+        tries = [(wid / 100, 4)]
+        if self.p.fast:  # the exact fit alone, too: at 1 % a low camera's far lines, closer than that, spoil each other's fit
+            tries.append((4,))
+            if score(prev)[0] is not None:  # the court is still on its lines: hardly any move, so the exact fit first
+                tries.reverse()
+        for nears in tries:
+            h = functools.reduce(lambda h, near: self.refine(h, mask, near), nears, prev)
             if self.hypotheses.plausible(h[None], wid, hgt)[0]:
-                h, sc = self.scorer.verdict(h, *(x[0] for x in self.scorer(h[None], on_line)), wid)
+                h, sc = score(h)
                 if h is not None:
                     return h, sc
-        return self.search(mask, on_line, wid, hgt)
+        return None, 0.0
 
     def search(self, mask, on_line, wid, hgt):
         """The full search: lines from the long blobs first (a crowd's small ones out), then, when that finds no court,
@@ -362,11 +468,16 @@ class CourtFit:
         hs = self.hypotheses(horiz, vert, wid, hgt)
         if not len(hs):
             return None, 0.0
+        if self.p.fast and len(hs) > ROUGH:
+            on, off = self.rough(hs, on_line)
+            hs = hs[np.argpartition(0.5 * off - on, ROUGH)[:ROUGH]]
         on, off = self.scorer(hs, on_line)
         best = int(np.argmax(on - 0.5 * off))  # Farin: pixels of the model on lines, minus half those off them
         h, sc = self.scorer.verdict(hs[best], on[best], off[best], wid)
-        return (None if h is None else self.refine(h, mask)), sc
-
+        if h is None:
+            return None, sc
+        better = self.refine(h, mask)
+        return better if self.hypotheses.plausible(better[None], wid, hgt)[0] else h, sc
 
     def long_blobs(self, mask):
         """The mask without its blobs shorter than min_blob of the width (both sides of their box)."""

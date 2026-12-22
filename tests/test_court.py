@@ -30,8 +30,8 @@ def project(h, pts):
     return cv2.perspectiveTransform(np.array(pts, float)[None], h)[0]
 
 
-def frame(with_court=True, seed=0, h=TRUTH):
-    """A broadcast-like frame: blue court, white lines, the white net tape above the net line, an ad board, noise."""
+def frame(with_court=True, seed=0, h=TRUTH, tape=40):
+    """A broadcast-like frame: blue court, white lines, the white net tape `tape` px above the net line, an ad board, noise."""
     rng = np.random.default_rng(seed)
     img = np.full((H, W, 3), (140, 90, 40), np.uint8)  # BGR: hard-court blue
     if with_court:
@@ -39,7 +39,7 @@ def frame(with_court=True, seed=0, h=TRUTH):
         for a, b in court.LINES:
             cv2.line(img, tuple(map(round, kp[a])), tuple(map(round, kp[b])), (235, 235, 235), 3, cv2.LINE_AA)
         left, right = project(h, [(-6.4, 0), (6.4, 0)])
-        cv2.line(img, (round(left[0]), round(left[1]) - 40), (round(right[0]), round(right[1]) - 40), (240, 240, 240), 4)
+        cv2.line(img, (round(left[0]), round(left[1]) - tape), (round(right[0]), round(right[1]) - tape), (240, 240, 240), 4)
     cv2.rectangle(img, (0, 0), (W, 60), (230, 230, 230), -1)  # a big bright board: not a thin line
     cv2.rectangle(img, (600, 400), (660, 560), (60, 200, 230), -1)  # a player
     noise = rng.normal(0, 6, img.shape)
@@ -62,7 +62,7 @@ def test_camera_angles():
         [(1050, 150), (1240, 600), (230, 150), (40, 600)],  # side
         [(750, 90), (1180, 340), (90, 360), (560, 670)],  # diagonal
         [(490, 90), (790, 90), (490, 650), (790, 650)],  # overhead
-        [(970, 120), (1190, 540), (230, 180), (40, 660)],  # off-centre side
+        [(922, 233), (1124, 422), (290, 333), (259, 619)],  # off-centre side
     ):
         truth = cv2.getPerspectiveTransform(np.float32(court.METRES[:4]), np.float32(corners))
         gray = cv2.cvtColor(frame(h=truth), cv2.COLOR_BGR2GRAY)
@@ -73,6 +73,36 @@ def test_camera_angles():
         assert framing([kp], H)[0] == "ok"
         tracked, _ = fitter(gray, h)
         assert tracked is not None and np.abs(project(tracked, court.METRES) - kp).max() < 3
+
+
+# a camera 1.5 m up and 7 m behind the near baseline: the sidelines lie 14 to 25 degrees from the baselines
+LOW = cv2.getPerspectiveTransform(np.float32(court.METRES[:4]), np.float32([(446, 382), (868, 383), (-298, 569), (1522, 580)]))
+
+
+def test_low_camera_behind_the_baseline():
+    """#27: the sidelines were grouped with the baselines, so the right court was never tried, and lamp posts were taken
+    for sidelines. The far baseline shows under the net tape (62 px above the net line), or is hidden by it (40)."""
+    for tape in (62, 40):
+        img = frame(h=LOW, tape=tape)
+        for x in (240, 1010):
+            cv2.line(img, (x, 60), (x, 380), (235, 235, 235), 5)  # lamp posts
+        h, score = fit(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), np.array(court.METRES), court.LINES, CourtParams())
+        assert h is not None, (tape, score)
+        err = np.abs(project(h, court.METRES) - project(LOW, court.METRES))[4:].max()  # all but the doubles corners, far off-frame
+        assert err < 5, (tape, err)
+
+
+def test_courts_no_camera_sees():
+    """The false courts of #27 are refused before they are scored: lamp posts as sidelines with the net tape as the
+    service line, and the near baseline taken for the service line, which puts the camera where the player stands."""
+    from ricardovsky.engines.court.line_fit import HypothesisGenerator
+
+    metres = np.array(court.METRES, float)
+    posts = cv2.getPerspectiveTransform(np.float32(metres[[10, 11, 6, 7]]), np.float32([(240, 356), (1010, 356), (240, 576), (1010, 576)]))
+    slid = cv2.getPerspectiveTransform(np.float32(metres[[4, 5, 10, 11]]), np.float32([(503, 353), (777, 353), (128, 489), (1152, 489)]))
+    hs = np.array([TRUTH, LOW, posts, slid])
+    assert HypothesisGenerator(metres).plausible(hs, W, H).tolist() == [True, True, False, False]
+    assert HypothesisGenerator(metres, camera=False).plausible(hs, W, H).all()
 
 
 def test_crowd_blobs_do_not_hide_the_court():
@@ -110,6 +140,54 @@ def test_quads():
     got = HypothesisGenerator.quads(horiz, vert, 1280, 720)
     assert 0 < len(want) < 2 * 10 * 6 and np.array_equal(got, want), (len(got), len(want))
     assert HypothesisGenerator.quads(horiz[:1], vert, 1280, 720).shape == (0, 4, 2)
+
+
+def test_homographies():
+    """The closed form against OpenCV's, one box and quad at a time; a quad with its last three corners in line is dropped."""
+    from ricardovsky.engines.court.line_fit import HypothesisGenerator
+
+    boxes = HypothesisGenerator(np.array(court.METRES, float)).boxes[::7]
+    quads = np.array([CORNERS, [(1050, 150), (1240, 600), (230, 150), (40, 600)], [(0, 0), (1, 1), (5, 5), (2, 2)]], float)
+    got = HypothesisGenerator.homographies(boxes, quads)
+    want = [cv2.getPerspectiveTransform(np.float32(b), np.float32(q)) for q in quads[:2] for b in boxes]
+    assert len(got) == len(want) and np.allclose(got, want, rtol=1e-3, atol=1e-3)
+
+
+def test_searches_back_off():
+    """No court for 3 s, then one: few full searches, and the court is followed back to the keyframe it appears in."""
+    from ricardovsky.engines.court.line_fit import ShotTracker
+
+    class Video:  # 6 s at 30 fps, no cut; each frame carries its number
+        n = 0
+
+        def get(self, prop):
+            return {cv2.CAP_PROP_FPS: 30, cv2.CAP_PROP_FRAME_COUNT: 180}[prop]
+
+        def read(self):
+            self.n += 1
+            return self.n <= 180, np.full((72, 128, 3), self.n, np.uint8)
+
+    class Fit:
+        metres = np.array(court.METRES, float)
+
+        def __init__(self):
+            self.searched = []
+
+        def __call__(self, gray, prev, search=True):
+            i = int(gray[0, 0]) - 1
+            if prev is None:
+                self.searched.append(i)
+            return (TRUTH, 0.9) if i >= 90 and (search or prev is not None) else (None, 0.0)
+
+    shots, searched = {}, {}
+    for fast in (True, False):
+        fake = Fit()
+        tracker = ShotTracker(CourtParams(fast=fast), fake)
+        shots[fast] = [(s["start"], s["end"], s["keypoints"] is None) for s in tracker.shots(*tracker.keyframes(Video(), None))]
+        searched[fast] = fake.searched
+    assert shots[True] == shots[False] == [(0, 89, True), (89, 180, False)], shots
+    assert searched[False] == list(range(0, 91, 3)), searched  # every keyframe
+    assert searched[True] == [0, 3, 9, 21, 36, 51, 66, 81, 96], searched  # the wait doubles up to search_every_s
 
 
 def test_no_court():
@@ -309,8 +387,12 @@ if __name__ == "__main__":
     test_follow_glides_across_a_pan()
     test_fit_finds_the_court()
     test_camera_angles()
+    test_low_camera_behind_the_baseline()
+    test_courts_no_camera_sees()
     test_crowd_blobs_do_not_hide_the_court()
     test_quads()
+    test_homographies()
+    test_searches_back_off()
     test_no_court()
     test_run_cuts_and_shots()
     print("ok")
