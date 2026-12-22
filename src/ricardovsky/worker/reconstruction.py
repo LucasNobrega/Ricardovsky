@@ -163,3 +163,64 @@ def markdown(sample, report):
                       *[f"- {name} {fmt(r['contact_ms'])} ({r['contacts']} supported)"
                         for name, r in report["paired"]["unmasked"].items()]])
     return "\n".join(lines) + "\n"
+
+
+def phase_library(app, name, training):
+    from ricardovsky.engines.racket.cues import learn
+
+    if not training:
+        return [], {}
+    roles, _ = splits.racket_partition(app)
+    if roles is None or roles.get(name) != "val" or any(roles.get(n) != "train" for n in training):
+        raise ValueError("Phase comparisons require frozen train groups and a separate validation video")
+    examples, sources = [], {}
+    for video, strokes in training.items():
+        sample = prepare(app, video)
+        if sample.manifest["hand"] not in ("left", "right"):
+            raise ValueError(f"Missing dominant hand for {video}")
+        sources[video] = sample.key
+        examples.extend((video, stroke, sample.observations, sample.labels) for stroke in strokes)
+    return learn(examples, roles), sources
+
+
+def ball_evidence(app, name, clip):
+    path = app.data.objects_path(name)
+    if not path.exists():
+        return None
+    doc = json.loads(path.read_text())
+    if doc["video"] != name or len(doc["ball"]) != len(clip["frames"]) or abs(doc["fps"] - clip["fps"]) > .001:
+        raise ValueError("Ball and pose recordings are misaligned")
+    clip.update(ball=doc["ball"], bounces=[e["frame"] for e in doc["events"] if e["kind"] == "bounce"],
+                cuts=sorted(set(clip["cuts"] + doc.get("cuts", []))))
+    return fingerprint([clip["ball"], clip["bounces"], clip["cuts"]])
+
+
+def cue_report(app, name, options, *, hand=None, detector=None, trial_id=None):
+    """One stroke, with an optional hidden interval. Reviewed contacts only enter scoring."""
+    from ricardovsky.engines.racket.cues import experiment
+
+    config = options.copy()
+    training = config.pop("training", {})
+    truth = config.pop("review", {})
+    model, sources = phase_library(app, name, training)
+    sample = prepare(app, name, hand=hand, detector=detector)
+    clip = sample.observations
+    if clip["hand"] not in ("left", "right"):
+        raise ValueError("Specify the dominant hand")
+    ball_hash = ball_evidence(app, name, clip) if config.get("contact") else None
+    window = tuple(map(int, trial_id.split("-"))) if trial_id else None
+    if window and len(window) != 2:
+        raise ValueError("Expected start-end")
+    result = experiment(clip, sample.labels, config, window, model)
+    event = result["contact"]
+    contact = truth.get("contact_s")
+    error = abs(event["time_s"] - contact)*1000 if event and contact is not None else None
+    result.update(cache=sample.key, training=sources, model=model, window=window, options=options, ball_hash=ball_hash,
+                  contact_error_ms=error, missed_contact=not event if contact is not None else None,
+                  false_contact=bool(event) if "contact_s" in truth and contact is None else None)
+    key = fingerprint([options, window, sources, ball_hash])
+    folder = sample.folder / "cues"
+    folder.mkdir(exist_ok=True)
+    path = folder / f"{key}.json"
+    app.data.write_atomic(path, json.dumps(result, allow_nan=False, indent=2))
+    return path

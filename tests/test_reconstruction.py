@@ -210,6 +210,19 @@ class ScoringTests(unittest.TestCase):
 
 
 class ReportTests(RecordingFixture):
+    def test_cue_report_checks_training_groups_and_keeps_evaluation_separate(self):
+        from ricardovsky.worker.reconstruction import cue_report
+
+        opts = {"stroke": "backhand", "start": 0, "end": 1, "support": True, "contact": True}
+        args = {"detector": self.detector, "hand": "right"}
+        path = cue_report(self.app, self.name, opts, **args)
+        report = json.loads(path.read_text())
+        self.assertEqual(report["scores"]["joint"], report["scores"]["refined"])
+        self.assertIsNone(report["contact"])
+        self.assertIsNone(report["false_contact"])
+        with self.assertRaisesRegex(ValueError, "frozen"):
+            cue_report(self.app, self.name, {**opts, "training": {"reserved.mp4": []}}, **args)
+
     def test_offline_comparison_preserves_baseline_and_produces_inspectable_replay(self):
         from ricardovsky.worker.reconstruction import benchmark
 
