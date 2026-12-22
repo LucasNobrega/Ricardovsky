@@ -84,7 +84,7 @@ The wrist selector checks handle proximity in forearm lengths, with a torso-base
 
 The [held tracker](../../src/ricardovsky/engines/racket/track.py) fits the shaft angle relative to the forearm, log apparent length and keypoint offsets in racket coordinates. A stiffer fit first identifies inconsistent detections. The fit uses both earlier and later frames. The alternatives are straight-line interpolation and keeping detections alone. The motion strategy keeps the original grip attachment. Its `handle_estimate` preserves the physical butt for raw playback and geometry validation.
 
-[Geometry validation](../../src/ricardovsky/engines/racket/geometry.py) records status, issues and the base distance from the shaft axis. The base must project between the endpoints, within the larger of two pixels and 6% of shaft length from the axis. Head sides should straddle the shaft and lie within the head span. Low-confidence or missing points can leave the check inconclusive. These heuristic checks flag measurements for review and preserve the original coordinates.
+[Geometry validation](../../src/ricardovsky/engines/racket/geometry.py) records status, issues and the base distance from the shaft axis. The base must project between the endpoints, within the larger of two pixels and 6% of shaft length from the axis. Head sides should straddle the shaft. Their connecting line should cross the shaft between the tip and base. Perspective can place either side beyond that span. Low-confidence or missing points can leave the check inconclusive. These heuristic checks flag measurements for review and preserve the original coordinates.
 
 | Racket output | Overlay | Interpretation |
 |---|---|---|

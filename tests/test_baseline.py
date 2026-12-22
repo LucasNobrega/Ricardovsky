@@ -103,6 +103,16 @@ class BaselineTests(unittest.TestCase):
         self.assertNotIn("geometry", unchecked["racket"][0])
         self.assertNotIn("geometry", unchecked["raw"]["racket"][0][0])
 
+    def test_foreshortened_head_can_extend_past_tip_and_base(self):
+        from ricardovsky.engines.racket.geometry import validate
+
+        # David Ferrer, Indian Wells 2013, frame 1094.
+        kp = [[1501.1, 472.4, 1], [1451.6, 550.6, 1], [1400.5, 631.4, 1],
+              [1467.7, 438.2, 1], [1477, 585.4, 1]]
+        self.assertEqual(validate(kp)["status"], "valid")
+        self.assertEqual(validate([*kp[:3], kp[4], kp[3]])["status"], "valid")
+        self.assertIn("sides outside head", validate([*kp[:3], [1410, 590, 1], [1440, 620, 1]])["issues"])
+
     def test_geometry_reports_without_rewriting(self):
         from ricardovsky.engines.racket.geometry import validate
         kp = [[10, 0, 1], [10, 40, 1], [10, 90, 1], [0, 20, 1], [20, 20, 1]]

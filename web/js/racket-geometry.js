@@ -19,13 +19,45 @@ export function geometry([tip, base, butt, left, right]) {
 
 // The editor and playback overlay use the same straight shaft and head outline.
 // Project only the displayed base, leaving the detector output untouched.
-export function traceHead(g, shape) {
+function headEllipse(shape) {
   if (!shape || shape.headRatio == null || shape.width == null) return null;
-  const { center, angle, length, headRatio, width } = shape;
+  const { center, angle, length, headRatio, sides: [left, right] } = shape;
   const onAxis = t => [center[0] + (t - .5) * length * Math.cos(angle),
     center[1] + (t - .5) * length * Math.sin(angle)];
-  g.ellipse(...onAxis(headRatio / 2), length * headRatio / 2, width / 2, angle, 0, 2 * Math.PI);
-  return onAxis(headRatio);
+  // Work in the shaft's local coordinates. The two half-chords u=(h,0)
+  // and v=(x,y) need not be perpendicular after camera projection.
+  const h = headRatio / 2;
+  const x = (right[0] - left[0]) / 2, y = (right[1] - left[1]) / 2;
+  if (h <= 0 || Math.abs(y) < 1e-6) return null;
+
+  // In the oblique u,v basis the four points are (±1,0), (p,q±1).
+  // An ellipse centred at (0,q) passes through all four. When the chords
+  // barely intersect, fall back to a centred fit to avoid unbounded radii.
+  const q = (left[1] + right[1]) / (2 * y);
+  const p = ((left[0] + right[0]) / 2 - h - q*x) / h;
+  const stable = Math.max(Math.abs(p), Math.abs(q)) < .9;
+  const offset = stable ? q : 0;
+  const ratio = stable ? (1 - p*p) / (1 - q*q) : 1;
+  const scale = 1 + ratio * offset**2;
+  const [cx, cy] = onAxis(h + offset*x);
+
+  // Diagonalize the transformed ellipse for Canvas, keeping stroke width uniform.
+  const xx = h*h + x*x/ratio, xy = x*y/ratio, yy = y*y/ratio;
+  const major = (xx + yy + Math.hypot(xx - yy, 2*xy)) / 2;
+  const minor = (h*y)**2 / (ratio * major);
+  const tilt = Math.atan2(2*xy, xx - yy) / 2;
+  return {
+    x: cx - offset*y*length*Math.sin(angle), y: cy + offset*y*length*Math.cos(angle),
+    a: length * Math.sqrt(scale * major), b: length * Math.sqrt(scale * minor),
+    angle: angle + tilt, base: onAxis(headRatio),
+  };
+}
+
+export function traceHead(g, shape) {
+  const head = headEllipse(shape);
+  if (!head) return null;
+  g.ellipse(head.x, head.y, head.a, head.b, head.angle, 0, 2 * Math.PI);
+  return head.base;
 }
 
 // Move a complete or partial label onto an edited axis. The fixed end stays put.
@@ -55,7 +87,16 @@ export function editPoint(points, index, point, frame) {
 export function fitBox(points, frame) {
   const visible = points.filter(Boolean);
   const xs = visible.map(p => p[0]), ys = visible.map(p => p[1]);
-  const pad = Math.max(2, (geometry(points)?.length ?? 0) * .04);
+  const shape = geometry(points), head = headEllipse(shape);
+  // At oblique angles the rim extends beyond the four marked points.
+  if (head) {
+    const {x, y, a, b, angle} = head;
+    const c = Math.cos(angle), s = Math.sin(angle);
+    const rx = Math.hypot(a*c, b*s), ry = Math.hypot(a*s, b*c);
+    xs.push(x - rx, x + rx);
+    ys.push(y - ry, y + ry);
+  }
+  const pad = Math.max(2, (shape?.length ?? 0) * .04);
   return [Math.max(0, Math.min(...xs) - pad), Math.max(0, Math.min(...ys) - pad),
     Math.min(frame.width, Math.max(...xs) + pad), Math.min(frame.height, Math.max(...ys) + pad)].map(round);
 }

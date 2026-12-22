@@ -64,7 +64,14 @@ def validate(kp, confidence=.3):
         if min(offsets) > 2 or max(offsets) < -2:
             issues.append("head sides on same side")
         along = (points[3:, :2] - tip) @ unit
-        if min(along) < -tolerance or max(along) > head + tolerance:
+        # Perspective preserves the crossing of the two head chords, but
+        # either side point may project beyond the tip or base.
+        if offsets[0] * offsets[1] < 0:
+            crossing = np.average(along, weights=np.abs(offsets[::-1]))
+            outside = not -tolerance <= crossing <= head + tolerance
+        else:
+            outside = max(along) < -tolerance or min(along) > head + tolerance
+        if outside:
             issues.append("sides outside head")
     status = "invalid" if issues else "valid" if seen.all() else "unknown"
     return {"status": status, "issues": issues, "axis_error_px": round(float(error), 2)}
