@@ -57,6 +57,22 @@
               <span id="pose-estimate" hidden>Estimated frame</span>
             </div>
           </div>
+          <div class="pick-start" role="group" aria-label="Who is tracked">
+            <span id="pick-mode" class="ov-contact" role="status" aria-live="polite"></span>
+            <button type="button" id="pick-near" aria-pressed="false" title="The person whose strokes are analysed: Body pose follows them instead of the largest person">Select player</button>
+            <button type="button" id="pick-far" aria-pressed="false" title="The person on the other side of the net (needs Court before Body pose)">Select far player</button>
+          </div>
+        </div>
+        <div id="pick-people" class="court-bar" role="group" aria-label="People in this frame" hidden>
+          <span id="pick-list" class="court-tools"></span>
+          <label class="inline"><input type="checkbox" id="pick-replace"> Another player: drop the earlier selections</label>
+          <p id="pick-ask" class="hint" role="status" aria-live="polite"></p>
+        </div>
+        <div id="pick-bar" class="court-bar" role="group" aria-label="Selected players" hidden>
+          <ul id="picks" class="picks" aria-label="Selections"></ul>
+          <button type="button" id="pick-gap" hidden>Go to next gap</button>
+          <button type="button" id="pick-clear" hidden>Back to automatic</button>
+          <p id="pick-msg" class="hint" role="status" aria-live="polite"></p>
         </div>
         <div class="controls" role="group" aria-label="Playback">
           <button type="button" id="play" aria-keyshortcuts="Space">Play</button>
@@ -105,12 +121,6 @@
         <div class="court-bar">
           <button type="button" id="camera-check" title="Fit the court on a few frames: is the camera placed so the court can be found?">Check camera</button>
           <p id="camera-msg" class="hint" role="status" aria-live="polite"></p>
-        </div>
-        <div class="court-bar" role="group" aria-label="Who the players are">
-          <button type="button" id="pick-near" aria-pressed="false" title="Then click on the near player: Body pose follows them, not a coach or a ball kid">Pick near player</button>
-          <button type="button" id="pick-far" aria-pressed="false" title="Then click on the far player (Body pose needs Court for the far player)">Pick far player</button>
-          <button type="button" id="pick-clear" hidden>Clear picks</button>
-          <p id="pick-msg" class="hint" role="status" aria-live="polite"></p>
         </div>
       </div>
       <details class="help">
