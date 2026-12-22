@@ -4,6 +4,8 @@
 
 ## Implementation tickets
 
+[Optional second-pass experiments](motion-cues.md) implement #121–123. Real-player phase validation still needs reviewed training and validation groups.
+
 [#114](https://github.com/LucasNobrega/Ricardovsky/issues/114) tracks the work and dependencies. The observation cache and arm model feed the [offline comparison](reconstruction-benchmark.md). The joint solver (#118) and shared racket template (#120) run alongside the baseline. The [development results](../results.md#offline-racket-reconstruction) support keeping `held`. The validation portion of #119 needs independent recordings from #53.
 
 | Stage | Work | Depends on |

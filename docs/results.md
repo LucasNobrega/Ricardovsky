@@ -4,6 +4,22 @@ Every model result so far, newest first within each model. Each row gives the da
 
 See the [21 December ML review](ml-review-2026-12-21.md) for pooled stroke results, the local racket validation split and the next experiments.
 
+## Optional motion cues
+
+**22 December 2026 · Keep all three cues experimental.** [Reproduction and annotation guide](algorithms/motion-cues.md). Run revision `11392f8`. The comparisons use the offline joint fit as the first pass.
+
+- **Supporting arm (#121).** Djokovic backhand, mask 12–16 inclusive. Frames 12–14 qualified. Median shaft error rose from 4.00° to 7.02°. The dominant pivot never changed. Neither pass had enough consecutive confident wrist pairs to count proximity swaps. On the synthetic aligned control, median shaft error was 0.089° before and 0.094° after with zero swaps. The forehand, serve and explicitly one-handed controls stayed at 0.089° with zero swaps. An isolated crossing caused two nearest-wrist changes in each pass and zero pivot changes.
+- **Contact (#122).** The Djokovic replay produced no candidate. No manually verified timing was available. On the synthetic hit, visual timing found the correct frame despite a missing central ball measurement. A synchronised transient 5 ms into that frame reduced the simulated timing discrepancy from 5 ms to zero. The four negative controls produced zero contact proposals across a straight pass, a distant miss, a practice swing with no ball and a marked bounce. An additional vertical reversal without a bounce label was also rejected. These are controlled checks with supplied transient times.
+- **Phase prior (#123).** A synthetic training motion per family supplied one reviewed acceleration phase. Separate trajectories used perturbed orientations and noisy anchors around a five-frame gap. The values below are median shaft errors in degrees before and after refinement. View differences are simulated by angular offsets and view tags. A missing family or a reversed trajectory with incompatible anchors suppressed the cue.
+
+| Synthetic family | Same view | Different view |
+|---|---|---|
+| Backhand | 20.74 → 15.14 | 20.67 → 18.08 |
+| Serve | 20.86 → 15.23 | 20.87 → 18.27 |
+| Forehand | 20.62 → 15.03 | 20.69 → 18.11 |
+
+No frozen groups or reviewed phase dataset were available locally. Generalisation to unseen players, actual view changes and atypical strokes remains unmeasured. Reserved labels stayed sealed.
+
 ## Offline racket reconstruction
 
 **22 December 2026 · Keep `held` in production.** Run revision `170d321` with cache key `7c1eaaa86530` (prefix). [Replay instructions](algorithms/reconstruction-benchmark.md#compare-and-inspect-a-fit). The two experimental fits reduced some long-gap errors on the Djokovic development clip. They also abstained on many more frames. Neither is ready for rollout. The 66-frame clip is training material and some labels originated as suggestions. The 161 overlapping masks are correlated.
