@@ -1,6 +1,6 @@
 # TLD-0041: Select the player to track
 
-**Status:** Proposed · **Date:** 2026-12-23 · **PR:** [#145](https://github.com/LucasNobrega/Ricardovsky/pull/145) · **Issue:** [#112](https://github.com/LucasNobrega/Ricardovsky/issues/112)
+**Status:** Implemented · **Date:** 2026-12-23 · **PR:** [#145](https://github.com/LucasNobrega/Ricardovsky/pull/145) · **Issue:** [#112](https://github.com/LucasNobrega/Ricardovsky/issues/112)
 
 ## Goal
 Body pose follows the largest person unless the owner picks one ([TLD-0023](0023-pick-the-player.md)). The pick exists, but it is hard to use: two plain buttons under the timeline, nobody highlighted, no sign of who is selected, and no way to undo one wrong click. In the DB, one video has three clicks on frame 0, probably attempts to correct the first one. This ticket makes the choice visible.
