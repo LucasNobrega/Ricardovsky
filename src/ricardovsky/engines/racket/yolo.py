@@ -36,7 +36,7 @@ class YoloRacketDetector(RacketDetector):
 
         out = []
         for r in YOLO(str(weights)).predict(str(video), stream=True, imgsz=self.params.imgsz, conf=self.params.conf,
-                                            verbose=False):
+                                            batch=4, verbose=False):  # the same output as one at a time, faster
             out.append(self.rackets(r))
             if progress and total:
                 progress(min(len(out) / total, 0.99))

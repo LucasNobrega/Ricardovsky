@@ -15,7 +15,8 @@ class FrameEstimator(YoloPoseEstimator):
         from ultralytics import YOLO
 
         boxes, kp, count = {}, {}, 0
-        results = YOLO(self.params.model).predict(video, stream=True, verbose=False, vid_stride=stride)
+        results = YOLO(self.params.model).predict(video, stream=True, verbose=False, vid_stride=stride,
+                                                  batch=4)  # the same output as one at a time, faster; 8 gains no more
         for count, r in enumerate(results, 1):
             if progress:
                 progress(count * stride)

@@ -172,6 +172,26 @@ def test_racket_projection_requires_same_shot_and_arm_motion():
     assert tracker.track([None] * 60, smooth, "left", 25) == [None] * 60
 
 
+def test_background_input():
+    """The ball net's input, against the definition in numpy: the median of the shot's samples, then the last 4 frames."""
+    from ricardovsky.engines.ball.tracknet import Background
+
+    rng = np.random.default_rng(4)
+    frames = rng.integers(0, 256, (40, 6, 8, 3), np.uint8)
+    bg, cut, samples, median = Background(9.0), 25, [], None  # a sample every 3rd frame, a median about once a second
+    for i, frame in enumerate(frames):
+        got = bg.input(i, frame, i == cut).numpy()
+        first = cut if i >= cut else 0
+        if i == cut:
+            samples = []
+        if i % 3 == 0 or not samples:
+            samples.append(frame / 255)
+            if len(samples) < 4 or i % 9 == 0:
+                median = np.median(samples, axis=0)
+        want = [median, *(frames[max(j, first)] / 255 for j in range(i - 3, i + 1))]
+        assert np.allclose(got, np.concatenate(want, 2).transpose(2, 0, 1), atol=1e-6), i
+
+
 def test_grip_follows_dominant_wrist():
     from ricardovsky.domain.labelling import guess
     from ricardovsky.engines.racket.track import (
@@ -314,6 +334,7 @@ if __name__ == "__main__":
     test_pick_skips_a_fixed_spot()
     test_racket_held_through_a_missed_swing()
     test_racket_projection_requires_same_shot_and_arm_motion()
+    test_background_input()
     test_grip_follows_dominant_wrist()
     test_objects_step_tracks_the_racket()
     test_racket_trackers_scored_alike()

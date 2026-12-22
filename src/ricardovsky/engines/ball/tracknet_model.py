@@ -50,9 +50,9 @@ def load(weights):
     return model, dev
 
 
-def heatmaps(model, dev, x):
+def heatmaps(model, inputs):
     with torch.no_grad():  # fp32: fp16 is slower on the GTX 1060 (Pascal)
-        return model(torch.from_numpy(x).to(dev)).cpu().numpy()
+        return model(torch.stack(inputs)).cpu().numpy()
 
 
 def fetch(path, url, sha256):

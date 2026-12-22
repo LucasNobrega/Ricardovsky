@@ -25,24 +25,30 @@ class TrackNetParams:
 
 class Background:
     """The median of frames sampled over the last ~10 s, refreshed about once a second, restarted at each cut; and the
-    last SEQ frames. Each frame's model input is the background then those frames."""
+    last SEQ frames. Each frame's model input is the background then those frames. All torch, on the model's device:
+    a frame is uploaded once, as bytes, and the median runs where the model does."""
 
-    def __init__(self, fps):
+    def __init__(self, fps, dev="cpu"):
+        self.dev = dev
         self.fps, self.sample_every = fps, max(1, round(fps / 3))
         self.recent, self.samples, self.bg = deque(maxlen=SEQ), deque(maxlen=30), None
 
     def input(self, i, small, cut):
-        """The (15, H, W) input for frame i (small: BGR float at W x H); cut: a new shot starts at i."""
+        """The (15, H, W) input for frame i (small: BGR bytes at W x H); cut: a new shot starts at i."""
+        import torch
+
+        small = torch.from_numpy(small).to(self.dev).permute(2, 0, 1).float() / 255  # BGR, as trained
         if cut:
             self.recent.clear()
             self.samples.clear()
         if i % self.sample_every == 0 or not self.samples:
             self.samples.append(small)
             if self.bg is None or len(self.samples) < 4 or i % round(self.fps) == 0:
-                self.bg = np.median(np.stack(self.samples), 0)
+                s, n = torch.stack(tuple(self.samples)).sort(0).values, len(self.samples)
+                self.bg = (s[(n - 1) // 2] + s[n // 2]) / 2
         self.recent.append(small)
         seq = [self.recent[0]] * (SEQ - len(self.recent)) + list(self.recent)  # the first frames of a shot repeat the oldest
-        return np.concatenate([self.bg, *seq], 2).transpose(2, 0, 1)
+        return torch.cat([self.bg, *seq])
 
 
 @register("ball.detector", "tracknet_v3")
@@ -77,7 +83,7 @@ class TrackNetV3Detector(BallDetector):
         cap = cv2.VideoCapture(str(video))
         fps, total = cap.get(cv2.CAP_PROP_FPS) or 25.0, max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
         self.out, self.pending, self.scale = {}, [], (1.0, 1.0)
-        bg, cut, i = Background(fps), set(cuts), 0
+        bg, cut, i = Background(fps, dev), set(cuts), 0
         colour = self.colour_type() if self.params.colour else None
         try:
             while (frame := cap.read()[1]) is not None:
@@ -85,8 +91,7 @@ class TrackNetV3Detector(BallDetector):
                 resized = cv2.resize(frame, (W, H))
                 if colour:
                     colour.add(i, resized, i in cut)
-                small = resized.astype(np.float32) / 255.0  # BGR, as trained
-                self.pending.append((i, bg.input(i, small, i in cut)))
+                self.pending.append((i, bg.input(i, resized, i in cut)))
                 if len(self.pending) == self.params.batch:
                     self.flush(model, dev)
                 i += 1
@@ -104,7 +109,7 @@ class TrackNetV3Detector(BallDetector):
         from ricardovsky.engines.ball import tracknet_model
 
         sx, sy = self.scale
-        hms = tracknet_model.heatmaps(model, dev, np.stack([p[1] for p in self.pending]))
+        hms = tracknet_model.heatmaps(model, [p[1] for p in self.pending])
         for (f, _), hm in zip(self.pending, hms):
             if c := self.peaks(hm, self.params.thr):
                 self.out[f] = [(round(x * sx, 1), round(y * sy, 1), round(conf, 3)) for x, y, conf in c]
