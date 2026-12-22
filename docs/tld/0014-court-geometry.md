@@ -74,6 +74,11 @@ flowchart LR
 - **Its ends span the doubles court**, not the ITF post position 0.914 m outside it: on the US Open clip the visible net ends sit near the doubles lines (singles sticks or posts vary by venue).
 - Checked on a hand-corrected US Open shot: tape centre within 2 px of the real one, the ends' height within 5 px. On a wrong fit the net shows it at once (too high or too wide), which helps spot the court errors of #22.
 
+**Addendum: cameras low behind the baseline (#27, 2026-12-23).** There the sidelines lie only 14 to 25° from the baselines in the picture. The lines were split into two directions at 25°, so sidelines and baselines fell into one group, the right court was never tried, and a wrong one (lamp posts as sidelines, the tape as a far line) was all that was left to score.
+- **Both ways:** a line 10 to 25° from the strongest one is now in both groups (`apart`; 25 is the old split), and the score decides.
+- **A camera must see it so** (`camera`; false is the old check): the best focal length must leave the court's axes at right angles and equal scale, and the camera must not be low over the court or within 2.5 m behind a baseline. The second rule is for the near baseline taken as the service line: the court's missing near end is then out of the picture and costs no score. Of the 2,072 courts stored by then it refuses 24, all wrong by eye; the right ones have their camera 6 m or more behind the baseline.
+- **The occlusion band of #27 was not needed:** with the right court among the candidates it scores 0.8 to 0.99, the far lines seen through the net or not.
+
 ## Risks and open questions
 
 - **Footage variety:** close-ups, replays and crowd shots get no court (right). The court-level practice video may have the near baseline out of the frame; the service lines can still anchor it, or the owner places it.

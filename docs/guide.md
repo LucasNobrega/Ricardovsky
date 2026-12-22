@@ -43,7 +43,9 @@ make eval-strokes                                # stroke spotting vs your label
 make eval-racket                                 # racket tracking vs RacketVision's test labels (ARGS="--tracker interp"; GPU once)
 make dataset-racket                              # the Racket page's labels, grouped when frozen (TLD-0027)
 make train-racket                                # racket keypoints (TLD-0011): fine-tune on RacketVision tennis + ours (GPU, up to 8 h); selected on validation
-make kaggle-racket                               # ... or on a free Kaggle GPU: the set as data/kaggle/racket-data.zip; kaggle/train_racket.py says how
+make kaggle-train                                # ... or on a free Kaggle GPU: uploads our labels and starts the run (ARGS=--resume after a failed start)
+make kaggle-status                               # how that run is going; when it has ended, downloads and checks the weights
+make kaggle-racket                               # once, before the first kaggle-train: the zip to upload as the private Kaggle dataset racket-data
 make train-racket ARGS="--weights racket-best.pt"  # score Kaggle's weights against the current model, promote only if better
 .venv/bin/python -m ricardovsky.worker pose match.mp4 -o out.json --render out.mp4   # same, plus a video with the skeleton burned in
 .venv/bin/python -m tests.test_pose             # stitching, smoothing and JSON contract self-check
@@ -51,6 +53,8 @@ make train-racket ARGS="--weights racket-best.pt"  # score Kaggle's weights agai
 ```
 
 The worker runs the jobs queued from the Pipeline panel (body pose, court, ball, strokes). It runs in the host `.venv` (the app container has no torch and Docker here has no GPU) and shares `data/ricardovsky.db` with the app. `make deploy` starts the app, which migrates the DB, then installs and restarts the worker as the systemd user service `ricardovsky-worker`: it restarts after a crash, and `make down` stops it. A deploy restarts it, so a job running at that moment fails and needs a Retry. Where it runs is `[worker] host` in `ricardovsky.toml`; only `"local"` (this PC) for now ([TLD-0013](tld/0013-managed-worker.md)). A user service starts at login; to start it at boot like the app, run once `sudo loginctl enable-linger $USER`. Only one worker runs per `data/`, so stop the service (`systemctl --user stop ricardovsky-worker`) before `make worker` ([TLD-0007](tld/0007-video-pipeline-runs.md)).
+
+**Run all steps** on the Pipeline panel queues Body pose, Ball and racket and Strokes for the open video. On Home, tick several videos to queue them one after the other. Tick **Find the court first** to run Court before them: a court already found is used without it, and the step is slow where there is none to find. The time shown is rough, from the last runs. If a step fails or is cancelled, the queued steps that need its result are cancelled and say why; the other videos go on. **Cancel all queued** empties the queue and leaves the running step alone. Design: [TLD-0043](tld/0043-run-all-steps.md).
 
 The **Pipeline** panel shows how long each completed step ran, excluding queue time. A speed of **2.00× real time** means the step processed a 10-second clip in 5 seconds. Speed uses the full clip duration even when a step samples frames.
 
@@ -174,7 +178,16 @@ Label strokes in the panel beside the video: pause, step with `,` / `.`, press `
 
 Body pose follows one near player per camera shot: the largest person who moves like a player. With a calibrated court, people on the far half are left out, and the far player is the largest person there in each frame. A coach or spectator in the picture at the same time is not taken for the player, even nearer the camera. While the player is hidden or out of the picture there is no pose. It can still be wrong when a coach walks in just as the player leaves, or moves more than the player ([TLD-0042](tld/0042-follow-one-player.md)).
 
-Pause on a clear frame, choose **Pick near player** or **Pick far player**, then click the player. Add another pick after a camera cut if needed. Run **Body pose** again to apply the picks. Use **Clear picks** and rerun to return to automatic selection. The far player requires Court.
+To follow one person instead ([TLD-0041](tld/0041-select-the-player.md)):
+
+1. Stop on a clear frame and choose **Select player** on the picture. Everybody detected in the frame gets a box and a letter. Step to another frame if the player has none.
+2. Click the player, or choose the letter under the picture. `Esc` cancels. **Select far player** does the same for the person across the net, and requires Court.
+3. Run **Body pose** again, then **Ball and racket**, then **Strokes**. The selection wins over size: when the player is lost, the track has a gap and nobody else takes over.
+4. A camera cut or somebody in front can end the tracking. The line under the picture says for how long the player is lost, and **Go to next gap** goes there. Select the player again and rerun.
+
+The same line lists the selections: go to one, or remove it with **×**. To change to another person, tick **Another player** while selecting. **Back to automatic** clears them all; run the steps again to apply it.
+
+Boxes need a pose file that lists everybody, which the default `baseline` pipeline writes. On an older file, or before the first Body pose, a click on the picture still works.
 
 To go back to the largest person in each frame, set `automatic = "frame"` in `[pose]`.
 

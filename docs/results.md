@@ -105,6 +105,39 @@ On RacketVision's 43 test clips (199 frames where the near player holds the rack
 
 **F1** for finding strokes counts a stroke as found when the prediction overlaps the label, or for a contact label, when it's within ±0.15 s of it. **Type** is the share of matched strokes given the right type.
 
+### What a stroke's confidence says, 5 folds by video (2026-12-23)
+
+The confidence did rank right above wrong, but it read too high. It was the net's mean probability of a stroke, of any type. **Now it is the mean probability of the type it names.** The strokes found are the same.
+
+27 labelled videos, 1,886 strokes, the one with the blank pose left out. Each video is scored by a net that never saw it (3,000 steps, seed 0). "Right" is a matched stroke with the right type.
+
+| Confidence | Detections before | Real stroke | Right | Detections now | Real stroke | Right |
+|---|---:|---:|---:|---:|---:|---:|
+| 0.9 to 1 | 1,262 | 91% | 89% | 1,004 | 92% | 91% |
+| 0.8 to 0.9 | 448 | 76% | 68% | 450 | 84% | 79% |
+| 0.7 to 0.8 | 204 | 47% | 37% | 192 | 67% | 56% |
+| 0.6 to 0.7 | 126 | 25% | 11% | 165 | 50% | 42% |
+| 0.5 to 0.6 | 41 | 15% | 5% | 127 | 43% | 29% |
+| under 0.5 | 0 | | | 143 | 38% | 20% |
+
+AUC is the chance that a right detection scores above a wrong one (0.5 is a coin toss).
+
+| Score | Right or not | Real stroke or not | Right type, among real |
+|---|---:|---:|---:|
+| before: probability of a stroke | 0.803 | **0.789** | 0.798 |
+| **now: probability of the type** | **0.814** | 0.776 | **0.871** |
+| the hybrid's weighted sum (`candidate_fusion`) | 0.805 | 0.781 | 0.833 |
+| its parts: strongest frame | 0.778 | 0.767 | 0.765 |
+| type's share of the stroke votes | 0.747 | 0.699 | 0.846 |
+| wrist speed | 0.732 | 0.736 | 0.674 |
+| ball at the racket | 0.511 | 0.509 | 0.514 |
+| joints seen | 0.383 | 0.411 | 0.316 |
+
+- **Sure gains.** The squared error against right or wrong falls from 0.181 to 0.154, and the type AUC rises by 0.07. Both hold when the videos are resampled (95%: 0.016 to 0.038, and 0.013 to 0.168). The two other AUC changes are within noise.
+- **A second round** (other folds, seed 1) agrees: squared error 0.198 to 0.167, type AUC 0.764 to 0.883, right or not 0.790 to 0.805. Telling a real stroke from none falls a little in both rounds (0.780 to 0.758 here), within noise each time.
+- **Unlabelled footage.** A detection more than 2 s before the first label or after the last is unknown and left out (65 of 2,146). Between them, a detection without a label counts as wrong. Some are real strokes nobody labelled, so every share is a lower bound.
+- **Tried, not kept.** A logistic fit, checked on folds it never saw, brings the squared error to 0.141 on this score and to 0.126 on all the parts together. It would also learn the missing labels as mistakes, and it is tied to one trained net. Worth another look once whole videos are reviewed.
+
 ### The network decides what is a stroke, 4 folds by video (2026-12-22)
 
 All 27 labelled videos, 2,090 strokes. Each video is scored by a net that never saw it (3,000 steps, seed 0, no optional features). No two videos were found to share footage at the same speed. The decoding settings were chosen on three folds and scored on the fourth. Every fold chose the same ones.

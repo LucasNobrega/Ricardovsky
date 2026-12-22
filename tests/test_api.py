@@ -156,6 +156,7 @@ def test_api():
             con.execute("DELETE FROM videos WHERE id = ?", (bad,))
 
         check_jobs(c, vid)
+        check_run_all(c, vid)
         check_court(c, vid)
         check_upload(c)
 
@@ -335,13 +336,9 @@ def check_jobs(c, vid):
     r = c.post(url, json={"step": "racket"})
     assert r.status_code == 422 and "unknown_step" in r.json()["detail"], r.text
     assert c.post("/api/videos/999/jobs", json={"step": "pose"}).status_code == 404
-    # the ball step reads the pose file: refused before one exists, served once the step wrote its file
+    # the ball step's file, served once the step wrote it
     name = next(v["filename"] for v in c.get("/api/videos").json() if v["id"] == vid)
     pose = files.pose_path(name)
-    pose.rename(pose.with_suffix(".hidden"))
-    r = c.post(url, json={"step": "objects"})
-    assert r.status_code == 409 and "Body pose" in r.json()["detail"], r.text
-    pose.with_suffix(".hidden").rename(pose)
     assert c.get(f"/api/videos/{vid}/objects").status_code == 404
     files.objects.mkdir(exist_ok=True)
     files.objects_path(name).write_text('{"version": 1}')
@@ -354,6 +351,12 @@ def check_jobs(c, vid):
     assert r.status_code == 200 and r.json()["status"] == "cancelled" and r.json()["finished_at"], r.text
     assert c.post(f"/api/jobs/{j1['id']}/cancel").status_code == 409  # already finished
     assert c.get(url).json()["jobs"]["pose"]["status"] == "cancelled"
+
+    # the ball step reads the pose file: refused with neither the file nor a Body pose on its way (TLD-0043)
+    pose.rename(pose.with_suffix(".hidden"))
+    r = c.post(url, json={"step": "objects"})
+    assert r.status_code == 409 and "Body pose" in r.json()["detail"], r.text
+    pose.with_suffix(".hidden").rename(pose)
 
     # cancel a running job: cancelling (the worker stops it), still active, cancelling twice is harmless
     j2 = c.post(url, json={"step": "pose"}).json()
@@ -380,6 +383,53 @@ def check_jobs(c, vid):
     os.utime(files.heartbeat, (old, old))
     assert c.get(url).json()["worker_online"] is False
     files.heartbeat.unlink()
+
+
+def check_run_all(c, vid):
+    """TLD-0043: every step of several videos in one request, and what a step that ends without a result does to the rest."""
+    with db.connect() as con:
+        other = con.execute("INSERT INTO videos (filename, fps, duration_s, width, height) VALUES ('other.mp4', 10, 2, 64, 48)").lastrowid
+
+    def run_all(*vids, court=False):
+        r = c.post("/api/jobs", json={"video_ids": vids, "court": court})
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    def active():
+        return [(j["video_id"], j["step"]) for j in c.get("/api/jobs").json()["jobs"]]
+
+    # in the order the worker takes them; other.mp4 has no pose file, and its Body pose queued before is enough
+    steps = ["court", "pose", "objects", "strokes"]
+    assert run_all(vid, other, court=True) == {"queued": 8, "skipped": []}
+    assert active() == [(v, s) for v in (vid, other) for s in steps]
+    assert run_all(vid, other) == {"queued": 0, "skipped": [vid, other]}  # still active: never a second set behind the first
+
+    # cancel all: the queued ones, not the running one
+    running = c.get("/api/jobs").json()["jobs"][0]["id"]
+    set_status(running, "running")
+    assert c.post("/api/jobs/cancel").json() == {"cancelled": 7} and active() == [(vid, "court")]
+    set_status(running, "done")
+
+    # Body pose cancelled: what reads the pose file goes too, on that video only, and says why
+    assert run_all(vid, other) == {"queued": 6, "skipped": []}
+    pose = c.get(f"/api/videos/{other}/jobs").json()["jobs"]["pose"]["id"]
+    assert c.post(f"/api/jobs/{pose}/cancel").status_code == 200
+    jobs = c.get(f"/api/videos/{other}/jobs").json()["jobs"]
+    assert [(jobs[s]["status"], jobs[s]["message"]) for s in ("objects", "strokes")] == [("cancelled", "Body pose was cancelled")] * 2
+    assert active() == [(vid, s) for s in steps[1:]]
+    # a late second Cancel of that job leaves the steps queued since alone
+    run_all(other)
+    assert c.post(f"/api/jobs/{pose}/cancel").status_code == 409 and len(active()) == 6
+    c.post("/api/jobs/cancel")
+
+    with db.connect() as con:  # 6 s of work on the 2 s clip
+        con.execute("INSERT INTO jobs (video_id, step, status, started_at, finished_at) VALUES"
+                    " (?, 'pose', 'done', '2026-01-01T00:00:00Z', '2026-01-01T00:00:06Z')", (other,))
+    assert round(c.get("/api/jobs").json()["pace"]["pose"], 2) == 3
+    assert c.post("/api/jobs", json={"video_ids": [vid, 999]}).status_code == 404 and active() == []  # all or nothing
+    assert c.post("/api/jobs", json={"video_ids": []}).status_code == 422
+    with db.connect() as con:
+        con.execute("DELETE FROM videos WHERE id = ?", (other,))
 
 
 def check_upload(c):

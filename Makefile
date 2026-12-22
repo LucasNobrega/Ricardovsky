@@ -13,7 +13,7 @@ COMPOSE := RICARDOVSKY_HOST_PORT=$(PORT) RICARDOVSKY_HOST_DATA=$(DATA) RICARDOVS
 PY ?= .venv/bin/python
 APP_PY ?= .venv-app/bin/python
 
-.PHONY: test-ferrer benchmark-racket benchmark-body final-racket split-dataset deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket kaggle-racket train-racket eval-racket train-strokes check-strokes experiment-strokes experiments compare-experiments promote-model rollback-model
+.PHONY: test-ferrer benchmark-racket benchmark-body final-racket split-dataset deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket kaggle-racket kaggle-train kaggle-status train-racket eval-racket train-strokes check-strokes experiment-strokes experiments compare-experiments promote-model rollback-model
 
 deploy: ## build and start the web app, wait until healthy, then (re)start the worker service
 	mkdir -p $(DATA) $(VIDEOS)  # else docker creates them as root and the app can't write the DB or uploads
@@ -91,10 +91,16 @@ split-dataset: ## ARGS=--init for inventory, no args to preview, ARGS=--freeze t
 dataset-racket: ## our racket labels (Training data page) as a YOLO set in data/datasets/racket-own/, split by video (TLD-0027)
 	$(PY) -m ricardovsky.worker dataset-racket
 
-kaggle-racket: dataset-racket ## the racket training set as data/kaggle/racket-data.zip, to train on a Kaggle GPU (kaggle/train_racket.py says how)
+kaggle-racket: dataset-racket ## the racket training set as data/kaggle/racket-data.zip, to upload to Kaggle once, before the first kaggle-train
 	mkdir -p $(DATA)/kaggle && rm -f $(DATA)/kaggle/racket-data.zip
 	cd $(DATA)/datasets && zip -0 -r -q ../kaggle/racket-data.zip racket-yolo/images racket-yolo/labels racket-own/images racket-own/labels racket-own/development.json -x "*/test/*" "*.cache"
 	@ls -lh $(DATA)/kaggle/racket-data.zip
+
+kaggle-train: ## train the racket model on a free Kaggle GPU: export our labels, upload them, start the run (TLD-0044) ; ARGS=--resume after a failed start
+	$(PY) -m ricardovsky.worker kaggle-train $(ARGS)
+
+kaggle-status: ## how the Kaggle run is going; when it has ended, download and check its weights
+	$(PY) -m ricardovsky.worker kaggle-status
 
 train-racket: ## racket keypoints (TLD-0011, 0027): fine-tune on RacketVision + racket-own, promote only if better on validation (host .venv, GPU, hours) ; ARGS="--weights PATH" scores Kaggle weights instead
 	$(PY) -m ricardovsky.worker train-racket $(ARGS)
