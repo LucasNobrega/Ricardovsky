@@ -179,14 +179,16 @@ class HandNets:
         self.device, self.centres = device, anchors()
 
     def run(self, net, images):
-        """The network's first two outputs. Batches are filled up to one size: CUDA prepares every new size for seconds."""
+        """The network's first two outputs, a batch at a time. The last one is filled up."""
         parts = []
         for i in range(0, len(images), BATCH):
             some = np.stack(images[i:i + BATCH])
             x = np.zeros((BATCH, *some.shape[1:]), np.uint8)
             x[:len(some)] = some
             x = torch.from_numpy(x).to(self.device).permute(0, 3, 1, 2).flip(1).float() / 255  # BGR to RGB
-            parts.append([y[:len(some)].float().cpu().numpy() for y in net(x)[:2]])
+            with torch.backends.cudnn.flags(enabled=False):  # as fast here, and cuDNN compiles these filters for 14 s first
+                y = net(x)[:2]
+            parts.append([v[:len(some)].cpu().numpy() for v in y])
         return [np.concatenate(p) for p in zip(*parts)]
 
     @torch.inference_mode()
