@@ -38,12 +38,12 @@ def test_api():
     with TestClient(app) as c:
         # empty data dir: schema created, latest version, no videos
         assert DATA.is_dir()
-        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.migrations) == 11
+        assert db.connect().execute("PRAGMA user_version").fetchone()[0] == len(db.migrations) == 12
         assert c.get("/api/videos").json() == []
 
         # the two pages (TLD-0005)
         for page, marker in [("/", 'src="/static/js/home.js"'), ("/label", 'src="/static/js/label.js"'),
-                             ("/training", 'src="/static/js/training.js"')]:
+                             ("/training", 'src="/static/js/training.js"'), ("/review", 'src="/static/js/review.js"')]:
             r = c.get(page)
             assert r.status_code == 200 and r.headers["content-type"].startswith("text/html") and marker in r.text, page
             assert r.headers["cache-control"] == "no-cache", page  # a deploy reaches the browser on the next load

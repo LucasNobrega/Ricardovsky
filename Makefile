@@ -13,7 +13,7 @@ COMPOSE := RICARDOVSKY_HOST_PORT=$(PORT) RICARDOVSKY_HOST_DATA=$(DATA) RICARDOVS
 PY ?= .venv/bin/python
 APP_PY ?= .venv-app/bin/python
 
-.PHONY: test-ferrer benchmark-racket benchmark-body final-racket split-dataset deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket kaggle-racket train-racket eval-racket train-strokes experiment-strokes experiments compare-experiments promote-model rollback-model
+.PHONY: test-ferrer benchmark-racket benchmark-body final-racket split-dataset deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket kaggle-racket train-racket eval-racket train-strokes check-strokes experiment-strokes experiments compare-experiments promote-model rollback-model
 
 deploy: ## build and start the web app, wait until healthy, then (re)start the worker service
 	mkdir -p $(DATA) $(VIDEOS)  # else docker creates them as root and the app can't write the DB or uploads
@@ -57,6 +57,7 @@ test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 	$(APP_PY) -m ruff check .
 	$(APP_PY) -m tests.test_api
 	$(APP_PY) -m tests.test_analytics
+	$(APP_PY) -m tests.test_review
 	$(APP_PY) -m tests.test_config
 	$(APP_PY) -m tests.test_motion
 	$(APP_PY) -m unittest tests.test_racket_projection
@@ -103,6 +104,9 @@ experiments compare-experiments promote-model rollback-model: ## inspect or swit
 
 experiment-strokes train-strokes: ## isolated training, ARGS="--test VIDEO" holds one out, promote explicitly
 	$(PY) -m ricardovsky.worker train-strokes $(ARGS)
+
+check-strokes: ## find where the labels and the detector disagree, for the Review page (CPU, four temporary models)
+	$(PY) -m ricardovsky.worker check-strokes $(ARGS)
 
 final-racket: ## score the promoted detector on reserved local frames (GPU)
 	$(PY) -m ricardovsky.worker final-racket

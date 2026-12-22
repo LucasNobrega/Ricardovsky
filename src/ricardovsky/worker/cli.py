@@ -151,6 +151,23 @@ def predictions(spotter, plan=None, role="validation"):
     return videos, missing
 
 
+@command("check-strokes")
+def check_strokes(args):
+    """Find where the labels and the stroke detector disagree, for the Review page (TLD-0039). Trains four temporary
+    nets on the CPU; each video is read by the one that never saw it. The active model does not change."""
+    from ricardovsky.worker import check
+
+    p = argparse.ArgumentParser(prog="python -m ricardovsky.worker check-strokes", description=check_strokes.__doc__)
+    p.add_argument("--steps", type=int, default=3000)
+    a = p.parse_args(args)
+    if a.steps < 1:
+        p.error("steps must be positive")
+    try:
+        check.run(CTX, a.steps)
+    except (ValueError, OSError) as e:
+        p.error(str(e))
+
+
 @command("train-strokes")
 def train_strokes(args):
     """Save an isolated stroke experiment (TLD-0036). Promote separately with promote-model.

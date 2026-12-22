@@ -267,3 +267,25 @@ kbd { font-family: ui-monospace, monospace; font-size: 0.85em; padding: 0 0.3rem
 #coverage .row { display: flex; align-items: center; justify-content: space-between; gap: .4rem; flex-wrap: wrap; margin-block: .4rem; }
 #coverage input { width: 7em; }
 #coverage-total { color: var(--teal); font-variant-numeric: tabular-nums; }
+
+/* Review (TLD-0039): one clip, one question */
+.review-side { gap: 0.35rem; overflow-y: auto; }
+.review-side > * { flex: none; }
+.review-filters { margin-top: var(--space-2); }
+#only { max-width: 24rem; }
+#card { display: grid; gap: var(--space-1); }
+#card h2 { margin: 0; font-size: 1.35rem; }
+#where { overflow-wrap: anywhere; }
+.draft { margin: 0; font-variant-numeric: tabular-nums; }
+.answers { display: grid; gap: 0.35rem; }
+.answers button { padding-block: 0.6rem; font-weight: 600; }
+.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.type-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; }
+.type-buttons button { text-align: left; border-left: 0.4rem solid var(--c); }
+.mark-buttons { margin-top: 0; }
+.mark-buttons button { padding-inline: 0.5rem; }
+.clip-rows { position: relative; display: grid; grid-template-columns: 5rem 1fr; gap: 0.25rem 0; align-items: center;
+  margin-top: var(--space-1); font-size: 0.85rem; color: var(--muted); }
+.clip-rows .segments { background: var(--bg); border-radius: 4px; }
+.clip-rows .seg { cursor: default; }
+#playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); left: calc(5rem + (100% - 5rem) * var(--at, 0)); }

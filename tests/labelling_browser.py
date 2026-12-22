@@ -297,10 +297,75 @@ def carry_racket(page):
     assert cut["box"][1] == 0 and cut["box"][3] < 70, cut
 
 
+def review(page):
+    """The review queue (TLD-0039), by keyboard alone: accept, reject, retype, refuse bad marks, skip, undo."""
+    def value(kind, start, contact):
+        return {"type": kind, "start_s": start, "contact_s": contact, "end_s": start + 1}
+
+    def card(kind, detected, label):
+        return {"kind": kind, "video_id": 1, "filename": "test.mp4", "detected": detected and {"id": 1, "score": .8, **detected},
+                "label": label and {"id": 2, "score": None, **label}}
+
+    cards = [card("extra", value("forehand", 1, 1.5), None), card("type", value("serve", 3, 3.5), value("backhand", 3, 3.5)),
+             card("timing", value("serve", 5, 5.5), value("serve", 5.2, 5.6)), card("missed", None, value("serve", 7, 7.5))]
+    saved, undone = [], []
+    page.route("**/api/videos", lambda r: r.fulfill(json=[
+        {"filename": "test.mp4", "id": 1, "exists": True, "fps": 30, "duration_s": 10, "picks": {"near": [], "far": []}}]))
+    page.route("**/api/videos/1/pose", lambda r: r.fulfill(status=404, json={"detail": "none"}))
+    page.route("**/api/review", lambda r: r.fulfill(json={"checked": "2026-12-23T10:00:00Z", "answered": {},
+                                                          "cards": cards[len(saved):] if saved else cards}))
+
+    def answer(route):
+        saved.append(route.request.post_data_json)
+        route.fulfill(status=201, json={"id": len(saved)})
+
+    def undo(route):
+        undone.append(route.request.url.split("/")[-1])
+        saved.pop()
+        route.fulfill(status=204)
+
+    page.route("**/api/review/answers", answer)
+    page.route("**/api/review/answers/*", undo)
+    page.add_init_script("""
+        Object.defineProperty(HTMLMediaElement.prototype, 'src', {set() {}});
+        Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {value: 1, writable: true});
+    """)
+    page.goto(BASE + "/review")
+    question = page.locator("#question")
+    expect(question).to_have_text("Is this a forehand?")
+    page.keyboard.press("x")
+    expect(question).to_have_text("Which timing is right?")
+    assert saved[-1]["kind"] == "extra" and saved[-1]["value"] is None
+    page.keyboard.press("z")
+    expect(question).to_have_text("Is this a forehand?")
+    assert undone == ["1"]
+    page.keyboard.press("s")  # skipped: the last one now
+    expect(question).to_have_text("Which timing is right?")
+    page.evaluate("document.querySelector('#video').currentTime = 9")
+    page.keyboard.press("q")
+    page.keyboard.press("Enter")
+    expect(page.locator("#msg")).to_contain_text("end must be after the start")
+    assert not saved
+    page.evaluate("document.querySelector('#video').currentTime = 5.1")
+    page.keyboard.press("q")
+    page.keyboard.press("1")
+    page.keyboard.press("Enter")
+    expect(question).to_have_text("Which type is it?")
+    assert saved[-1]["value"] == {"type": "serve", "start_s": 153 / 30, "contact_s": 5.5, "end_s": 6}
+    page.keyboard.press("3")
+    expect(question).to_have_text("Is this serve label right?")
+    assert saved[-1]["value"]["type"] == "backhand"
+    page.keyboard.press("Enter")
+    expect(question).to_have_text("Is this a forehand?")
+    page.keyboard.press("Enter")
+    expect(page.locator("#viewer-msg")).to_have_text("All reviewed.")
+    assert [x["kind"] for x in saved] == ["timing", "type", "missed", "extra"] and saved[-1]["value"] == value("forehand", 1, 1.5)
+
+
 if __name__ == "__main__":
     with sync_playwright() as tools:
         browser = tools.chromium.launch(channel="chrome", headless=True)
-        for check in [shortcuts, racket, carry_racket, racket_wrist, racket_preview]:
+        for check in [shortcuts, racket, carry_racket, racket_wrist, racket_preview, review]:
             tab = browser.new_page()
             errors = []
             tab.on("pageerror", lambda error, log=errors: log.append(str(error)))
