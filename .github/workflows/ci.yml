@@ -37,6 +37,7 @@ jobs:
       - run: python -m tests.test_objects
       - run: python -m tests.test_vision
       - run: python -m tests.test_reconstruction
+      - run: python -m unittest tests.test_joint
       - run: python -m tests.test_racket_dataset
       - run: python -m tests.test_learned
       - run: python -m tests.test_phase10
