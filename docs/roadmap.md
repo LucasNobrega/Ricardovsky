@@ -4,6 +4,19 @@
 
 [Recent deliveries](#recent-deliveries) · [Delivery plan](#delivery-plan) · [Data science](#data-science-opportunities) · [Release criteria](#release-criteria) · [Technical progress](#progress) · [Long-term phases](#phases)
 
+## Detection priorities
+
+| Priority | Work | Completion check | Status |
+|---|---|---|---|
+| P0 | Expose raw detection results and disable motion corrections for a baseline | Inspect per-frame pose, ball and racket measurements with gaps preserved. Keep motion processing available for comparison. | In progress |
+| P0 | Remove forced wrist attachment | The detected handle remains at its measured position in stored results and playback. | In progress |
+| P0 | Add racket geometric validation | Flag implausible shaft and head geometry without rewriting evidence. | In progress |
+| P1 | Establish a labelled detection benchmark | Score pose, ball and racket accuracy and missed detections on held-out clips by view and occlusion. | Planned |
+| P1 | Introduce hand and grip detection | Locate the dominant grip separately from the wrist and physical handle end. | Planned |
+| P1 | Implement player-relative stroke classification | Use body orientation and handedness across front, rear and side views. | Planned |
+| P1 | Train semantic court detection | Identify visible lines or keypoints in partial, handheld and side views and evaluate calibration separately. | Planned |
+| P2 | Evaluate motion models against the detection baseline | Compare identical frames with each correction enabled separately. Measure displacement, false positives, coverage and stroke accuracy. | Planned |
+
 ## Current assessment
 
 21 December 2026 · Reviewed through [PR #109](https://github.com/LucasNobrega/Ricardovsky/pull/109) against the [engineering review](evaluation-2026-12-20.md), [ML review](ml-review-2026-12-21.md) and [model results](results.md). The delivery dates are proposals. A completed phase means its core workflow is available. Independent validation has its own milestones.
