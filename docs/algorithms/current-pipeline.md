@@ -66,7 +66,7 @@ The court is symmetric. The fitter uses the lower end as near, or the left end f
 
 ## 3. Ball flights and events
 
-[TrackNetV3](../../src/ricardovsky/engines/ball/tracknet.py) reads a background image and four frames to produce a heatmap for the last frame. The [colour detector](../../src/ricardovsky/engines/ball/colour.py) adds round yellow-green candidates on close views. It checks size, predicted position and travel over multiple frames, resets at cuts and keeps TrackNet's confidence where both detectors agree. Set `ball.colour = false` to disable it. Candidate association and gap filling are separate decisions.
+[TrackNetV3](../../src/ricardovsky/engines/ball/tracknet.py) reads a background image and four frames to produce a heatmap for the last frame. The [colour detector](../../src/ricardovsky/engines/ball/colour.py) adds round yellow-green candidates on close views. It checks size, predicted position and travel over multiple frames, resets at cuts and keeps TrackNet's confidence where both detectors agree. For a slow approach with little movement across the image, a sustained track followed by a sharp reversal can also qualify. Set `ball.colour = false` to disable it. Candidate association and gap filling are separate decisions.
 
 | Stage | Current behaviour | Optional alternative |
 |---|---|---|
@@ -107,6 +107,8 @@ On [Murray's forehand](https://github.com/LucasNobrega/Ricardovsky/pull/109) the
 | Hybrid | Fusion proposes strokes and the temporal network assigns type. See the [design decision](../tld/0033-hybrid-stroke-spotter.md). |
 
 [Swing detection](../../src/ricardovsky/engines/strokes/swing.py) subtracts hip motion, collapses repeated samples and measures excursion in torso lengths. The wrist and racket head can each propose a swing. Overlapping proposals count once. The rules and fusion spotters use the motion around a peak to define the classification window. Playback FPS converts frame indices to output times. The optional learned and hybrid networks retain their training cadence.
+
+Front views reverse the expected horizontal wrist separation for a forehand. The Federer regression uses `Roger-Federer-forehand-slow-motion-HD-1080p-FullHD_001_1080p.mp4` to check a front-view forehand at frame 361 and the short outgoing flight through frame 364.
 
 The [Ferrer regression](../../tests/test_slow_motion.py) runs in CI with compressed colour masks, pose joints and measured racket points from `D-Ferrer-Backhand-in-Slow-Motion_001_1080p.mp4`. It checks ball coverage and position, a single backhand and contact within three frames of frame 162 at multiple playback rates and with repeated frames. Run `make test-ferrer` with the original video, saved pose and model weights to check the full ball and racket detectors without replacing library results.
 
