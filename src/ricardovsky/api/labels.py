@@ -3,11 +3,28 @@ counts, each one call to LabelService."""
 from typing import Literal
 
 from fastapi import APIRouter, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ricardovsky.app import App
+from ricardovsky.domain.racket_projection import fit
 
 router = APIRouter()
+
+
+class Projection(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+    width: int = Field(gt=0, le=65536)
+    height: int = Field(gt=0, le=65536)
+    focal: float = Field(gt=0, le=1e6)
+    points: list[tuple[float, float]] = Field(min_length=5, max_length=5)
+
+
+@router.post("/api/labelling/racket/project")
+def project_racket(body: Projection):
+    """Stateless preview. The label and video never change."""
+    if any(not (0 <= x <= body.width and 0 <= y <= body.height) for x, y in body.points):
+        return None
+    return fit(body.points, body.width, body.height, body.focal)
 
 
 class LabelObject(BaseModel):

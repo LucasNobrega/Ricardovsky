@@ -59,6 +59,7 @@ jobs:
       - run: python -m tests.test_analytics
       - run: python -m tests.test_config
       - run: python -m tests.test_motion
+      - run: python -m unittest tests.test_racket_projection
       - run: node tests/test_live.mjs
       - run: node tests/test_search.mjs
       - run: node tests/test_pipeline.mjs

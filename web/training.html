@@ -56,6 +56,16 @@
         <option value="random" selected>Anywhere</option>
         <option value="strokes">Around strokes (the racket fastest)</option>
       </select>
+      <label for="racket-renderer">Racket preview</label>
+      <select id="racket-renderer">
+        <option value="rigid_3d">Rigid 3D · perspective fit</option>
+        <option value="projected_2d">Projected 2D · through marked points</option>
+        <option value="ellipse_2d">Original 2D · shaft-aligned ellipse</option>
+      </select>
+      <label class="inline" id="focal-control">Focal length (px)
+        <input type="number" id="racket-focal" min="1" max="1000000" step="any" placeholder="Auto">
+      </label>
+      <output class="hint" id="racket-fit" aria-live="polite"></output>
       <label id="carry-option" hidden>
         <input type="checkbox" id="carry" checked> Copy a single racket to the next frame
       </label>

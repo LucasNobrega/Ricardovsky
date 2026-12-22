@@ -101,6 +101,41 @@ def racket(page):
     expect(page.locator("#frame-info")).to_contain_text("Keypoint uncertainty 93%")
 
 
+def racket_preview(page):
+    # Ferrer frame 1094. Switching projection and camera must preserve the annotations.
+    image = page.evaluate("document.createElement('canvas').toDataURL().split(',')[1]")
+    points = [[1501.1, 472.4, 2], [1451.6, 550.6, 2], [1400.5, 631.4, 2],
+              [1467.7, 438.2, 2], [1477, 585.4, 2]]
+    obj = {"box": [1393, 430.7, 1508.6, 638.9], "points": points}
+    label = {"status": "done", "source": "manual", "objects": [obj]}
+    frame = {"video_id": 1, "filename": "test.mp4", "frame": 5, "fps": 24,
+             "width": 1920, "height": 1080, "label": label, "guess": []}
+    saved = []
+
+    def save(route):
+        saved.append(route.request.post_data_json)
+        route.fulfill(status=204)
+
+    page.route("**/api/labelling/racket/next*", lambda r: r.fulfill(json=frame))
+    page.route("**/frames/5.jpg", lambda r: r.fulfill(body=b64decode(image), content_type="image/png"))
+    page.route("**/api/labelling/racket/1/5", save)
+    page.goto(BASE + "/training")
+    expect(page.locator("#racket-fit")).to_contain_text("3D fit")
+    previews = set()
+    for mode in ["ellipse_2d", "projected_2d", "rigid_3d"]:
+        page.select_option("#racket-renderer", mode)
+        previews.add(page.locator("#frame").evaluate("el => el.toDataURL()"))
+    assert len(previews) == 3
+    with page.expect_response("**/api/labelling/racket/project") as response:
+        page.fill("#racket-focal", "3800")
+        page.locator("#racket-focal").blur()
+    assert response.value.request.post_data_json["focal"] == 3800
+    expect(page.locator("#racket-fit")).to_contain_text("3D fit")
+    page.keyboard.press("n")
+    expect(page.locator("#msg")).to_contain_text("Saved 1")
+    assert saved == [label], saved
+
+
 def racket_wrist(page):
     # Check the actual shaft endpoint for legacy files, left-handed players and missing joints.
     page.route("**/api/videos", lambda r: r.fulfill(json=[]))
@@ -243,7 +278,7 @@ def carry_racket(page):
 if __name__ == "__main__":
     with sync_playwright() as tools:
         browser = tools.chromium.launch(channel="chrome", headless=True)
-        for check in [shortcuts, racket, carry_racket, racket_wrist]:
+        for check in [shortcuts, racket, carry_racket, racket_wrist, racket_preview]:
             tab = browser.new_page()
             errors = []
             tab.on("pageerror", lambda error, log=errors: log.append(str(error)))
