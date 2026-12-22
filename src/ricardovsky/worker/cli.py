@@ -8,6 +8,7 @@ usage: make worker   (python -m ricardovsky.worker [--model yolo26m-pose.pt]; [p
        make dataset-racket (python -m ricardovsky.worker dataset-racket: our racket labels as a dataset, TLD-0027)
        make train-racket (python -m ricardovsky.worker train-racket: racket keypoints fine-tuned on RacketVision, TLD-0011)
        make kaggle-train, make kaggle-status (python -m ricardovsky.worker kaggle-train [--resume]: the same on a Kaggle GPU, TLD-0044)
+       make train-ball, make eval-ball (python -m ricardovsky.worker train-ball [--width 32]: a narrower ball net, TLD-0045)
        make train-strokes (python -m ricardovsky.worker train-strokes [--test VIDEO]: the learned stroke spotter, TLD-0031)
        make experiments / compare-experiments / promote-model / rollback-model (stroke experiments, TLD-0036)
        make eval-racket (python -m ricardovsky.worker eval-racket [-o REPORT.md] [--tracker held|interp|none] [--wide N]:
@@ -498,6 +499,27 @@ def benchmark_body(args):
     parser.add_argument("--frames", type=int, default=900, help="posed frames read from the start")
     a = parser.parse_args(args)
     print(engines(lambda: reconstruction.body_report(CTX, a.video, hand=a.hand, limit=a.frames)))
+
+
+@command("train-ball")
+def train_ball(args):
+    """Train a narrower ball net on RacketVision with today's as teacher (TLD-0045); kaggle/train_ball.py runs the same."""
+    from ricardovsky.engines.ball import train
+
+    a = train.arguments(args, rv=str(DATA.root / "datasets" / "racketvision" / "tennis"),
+                        cache=str(DATA.root / "datasets" / "ball-pictures"), models=str(DATA.models))
+    with CTX.db.session(read_only=True) as s:
+        if s.jobs.running():
+            sys.exit("a worker job is running: training needs the GPU for hours, start it when the worker is idle")
+    train.train(a)
+
+
+@command("eval-ball")
+def eval_ball(args):
+    """A ball net's F1 on RacketVision's labelled test clips (TLD-0011, TLD-0045), and its ms per frame."""
+    from ricardovsky.engines.ball import evaluate
+
+    evaluate.main(args, rv=str(DATA.root / "datasets" / "racketvision" / "tennis"), models=str(DATA.models))
 
 
 @command("eval-racket")

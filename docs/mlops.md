@@ -7,7 +7,7 @@ How the project's models are chosen, fed, trained, judged and shipped. The appli
 | Task | Model | Weights | Trained by us | Judged by |
 |---|---|---|---|---|
 | Body pose | YOLO26m-pose (COCO, 17 keypoints) | downloaded by ultralytics | no | id switches, coverage, `make pose` |
-| Ball | TrackNetV3, RacketVision's tennis weights | `data/models/racketvision_balltrack.pth`, pinned URL and SHA-256 | no | the ball track's frames, bounces, still stretches |
+| Ball | TrackNetV3, RacketVision's tennis weights | `data/models/racketvision_balltrack.pth`, pinned URL and SHA-256 | not yet: `make train-ball` trains a narrower one with this one as teacher ([TLD-0045](tld/0045-small-ball-net.md)) | `make eval-ball`: F1 on RacketVision's 43 test clips; the ball track's frames, bounces, still stretches |
 | Racket | YOLO26s-pose fine-tuned, 5 keypoints (head tip, head base, handle, head sides) | `data/models/racket-yolo26s-pose.pt` + `.json` | yes: `make dataset-racket`, then `make train-racket` (RacketVision + ours) | PCK@0.1 and box recall on validation data for promotion, reserved local test for final reporting |
 | Court | none: line fitting (OpenCV) | — | — | keypoint error on sampled frames |
 | Strokes | rules (`rules`), rules + ball + racket (`fusion`, TLD-0016), a temporal CNN on the pose (`learned`, TLD-0031), fusion's strokes typed by that CNN (`hybrid`, TLD-0033) | `data/models/strokes-tcn.pt` + `.json` (`learned`) | yes: `make train-strokes`, on the live labels | `make eval-strokes` against the owner's labels, held-out videos for `learned` |

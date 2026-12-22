@@ -41,6 +41,8 @@ make worker                                      # the worker in the foreground,
 make pose VIDEO=data/match.mp4                   # -> data/poses/match.mp4.json (near player's keypoints; no DB, so no court: the far player comes from the Body pose job)
 make eval-strokes                                # stroke spotting vs your labels: a markdown report (ARGS="--spotter rules": v1)
 make eval-racket                                 # racket tracking vs RacketVision's test labels (ARGS="--tracker interp"; GPU once)
+make eval-ball                                   # the ball network vs RacketVision's test labels, and its ms per frame (ARGS="--weights ball-runs/ball-tracknet-d32.pt": another one)
+make train-ball                                  # a narrower ball network with today's as teacher (TLD-0045; GPU, up to 8 h; kaggle/train_ball.py says how on Kaggle)
 make dataset-racket                              # the Racket page's labels, grouped when frozen (TLD-0027)
 make train-racket                                # racket keypoints (TLD-0011): fine-tune on RacketVision tennis + ours (GPU, up to 8 h); selected on validation
 make kaggle-train                                # ... or on a free Kaggle GPU: uploads our labels and starts the run (ARGS=--resume after a failed start)

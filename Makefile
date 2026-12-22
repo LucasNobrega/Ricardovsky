@@ -13,7 +13,7 @@ COMPOSE := RICARDOVSKY_HOST_PORT=$(PORT) RICARDOVSKY_HOST_DATA=$(DATA) RICARDOVS
 PY ?= .venv/bin/python
 APP_PY ?= .venv-app/bin/python
 
-.PHONY: test-ferrer benchmark-racket benchmark-body final-racket split-dataset deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket kaggle-racket kaggle-train kaggle-status train-racket eval-racket train-strokes check-strokes experiment-strokes experiments compare-experiments promote-model rollback-model
+.PHONY: test-ferrer benchmark-racket benchmark-body final-racket split-dataset deploy dev down restart logs status test venv-app pose worker worker-service worker-logs eval-strokes dataset-racket kaggle-racket kaggle-train kaggle-status train-racket eval-racket train-ball eval-ball train-strokes check-strokes experiment-strokes experiments compare-experiments promote-model rollback-model
 
 deploy: ## build and start the web app, wait until healthy, then (re)start the worker service
 	mkdir -p $(DATA) $(VIDEOS)  # else docker creates them as root and the app can't write the DB or uploads
@@ -76,6 +76,7 @@ test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 	$(PY) -m unittest tests.test_body tests.test_joint tests.test_cues tests.test_slow_motion tests.test_baseline
 	$(PY) -m tests.test_vision
 	$(PY) -m tests.test_racket_dataset
+	$(PY) -m tests.test_ball_train
 	$(PY) -m tests.test_learned
 	$(PY) -m tests.test_experiments
 	$(PY) -m tests.test_splits
@@ -124,6 +125,12 @@ benchmark-racket: ## isolated gap trials on one labelled development clip, VIDEO
 benchmark-body: ## hidden body joints: the full-body fit vs a straight line, from the pose file (CPU), VIDEO=filename
 	@test -n "$(VIDEO)" || { echo "usage: make benchmark-body VIDEO=filename"; exit 1; }
 	$(PY) -m ricardovsky.worker benchmark-body "$(VIDEO)" $(ARGS)
+
+train-ball: ## a narrower ball net with today's as teacher (TLD-0045), on RacketVision (host .venv, GPU, hours; kaggle/train_ball.py: the same on Kaggle) ; ARGS="--width 24"
+	$(PY) -m ricardovsky.worker train-ball $(ARGS)
+
+eval-ball: ## a ball net's F1 on RacketVision's 43 test clips (host .venv, GPU) ; ARGS="--weights ball-runs/ball-tracknet-d32.pt", --skipped: the frames between two measured ones
+	$(PY) -m ricardovsky.worker eval-ball $(ARGS)
 
 eval-racket: ## racket tracking (TLD-0028) on RacketVision's test clips vs their labels (host .venv; GPU once, to cache); ARGS="--tracker interp"
 	$(PY) -m ricardovsky.worker eval-racket $(ARGS)
