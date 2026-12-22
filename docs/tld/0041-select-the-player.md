@@ -30,9 +30,18 @@ All on the Strokes page. No change to the DB, the API or the worker.
 - **Detect people when the button is pressed** (a job on the worker): works on every video, but waits behind the queue, and needs a new job step.
 - **One button, near or far decided from the court:** a wrong guess would put the player's strokes on the wrong track. The two names match the Players menu.
 
+## Results
+A 5 s clip (150 frames, 30 fps) with one player in front and three smaller people beside the court, no court file. The worker's Body pose step ran on the CPU on a temporary copy of the data.
+
+| | Frames followed | Median x | Median height of the body |
+|---|---|---|---|
+| Automatic | 150 of 150 | 994 px | 277 px |
+| One selection, a smaller person at the side | 150 of 150, no id switch | 1650 px | 123 px |
+
 ## Acceptance criteria
-- [ ] a clip with a larger bystander: select the smaller player, run Body pose, and the smaller player is followed
-- [ ] the selection is shown after a reload
-- [ ] back to automatic, run Body pose, and the largest person is followed again
-- [ ] everything can be done with the keyboard
-- [ ] `tests/test_people.mjs`: the person under a click, a point on a partly covered person, the gaps
+- [x] a clip with a larger bystander: select the smaller person, run Body pose, and the smaller person is followed
+- [x] the selection is shown after a reload
+- [x] back to automatic: the stored selection is empty again and the page names the steps to run. Body pose was not run a third time: with no selection its input is that of the first row above
+- [x] everything can be done with the keyboard
+- [x] `tests/test_people.mjs`: the person under a click, a point on a partly covered person, the gaps
+- [ ] a real camera cut or occlusion on a selected player: the gap line was checked with a made-up gap only

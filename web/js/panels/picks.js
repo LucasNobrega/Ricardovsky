@@ -122,7 +122,7 @@ export class PlayerPicker extends Layer {
   }
 
   nextGap() { // half a second in: right after a cut the tracker doesn't know anybody yet
-    const f = this.player.shown, later = Math.round(this.video.fps / 2);
+    const f = this.player.frameOf(this.player.video.currentTime), later = Math.round(this.video.fps / 2);
     const [a] = this.lost.find(([from]) => from + later > f) ?? this.lost[0];
     this.player.video.pause();
     this.player.seekFrame(a + later);
