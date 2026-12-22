@@ -39,6 +39,7 @@ jobs:
       - run: python -m tests.test_reconstruction
       - run: python -m unittest tests.test_body tests.test_joint tests.test_cues tests.test_slow_motion tests.test_baseline
       - run: python -m tests.test_racket_dataset
+      - run: python -m tests.test_kaggle
       - run: python -m tests.test_learned
       - run: python -m tests.test_phase10
       - run: python -m tests.test_experiments

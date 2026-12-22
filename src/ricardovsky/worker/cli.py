@@ -7,6 +7,7 @@ usage: make worker   (python -m ricardovsky.worker [--model yolo26m-pose.pt]; [p
        make eval-strokes (python -m ricardovsky.worker eval-strokes [-o REPORT.md] [--spotter rules|fusion]: stroke spotting vs the labels, DB read-only)
        make dataset-racket (python -m ricardovsky.worker dataset-racket: our racket labels as a dataset, TLD-0027)
        make train-racket (python -m ricardovsky.worker train-racket: racket keypoints fine-tuned on RacketVision, TLD-0011)
+       make kaggle-train, make kaggle-status (python -m ricardovsky.worker kaggle-train [--resume]: the same on a Kaggle GPU, TLD-0044)
        make train-strokes (python -m ricardovsky.worker train-strokes [--test VIDEO]: the learned stroke spotter, TLD-0031)
        make experiments / compare-experiments / promote-model / rollback-model (stroke experiments, TLD-0036)
        make eval-racket (python -m ricardovsky.worker eval-racket [-o REPORT.md] [--tracker held|interp|none] [--wide N]:
@@ -26,7 +27,7 @@ import numpy as np
 from ricardovsky.app import App
 from ricardovsky.storage.data_dir import DataDir
 from ricardovsky.storage.experiments import digest
-from ricardovsky.worker import splits
+from ricardovsky.worker import kaggle, splits
 from ricardovsky.worker.worker import SERVICE, Worker
 
 CTX = App.get()
@@ -347,6 +348,21 @@ def dataset_racket(args):
     for name, v in m["videos"].items():
         print(f"{v['split']:5} {name}: {v['frames']} frames, {v['objects']} rackets" + (f", {v['missing']} not decoded" if v["missing"] else ""))
     print(f"frames {m['frames']}, rackets {m['objects']} -> {DATA.root / 'datasets' / 'racket-own'}")
+
+
+@command("kaggle-train")
+def kaggle_train(args):
+    """Train the racket model on a free Kaggle GPU: export our labels, upload them, start the notebook (TLD-0044)."""
+    p = argparse.ArgumentParser(prog="python -m ricardovsky.worker kaggle-train", description=kaggle_train.__doc__)
+    p.add_argument("--resume", action="store_true", help="start the notebook on the last upload, after a failed start")
+    kaggle.train(DATA, lambda: dataset_racket([]), p.parse_args(args).resume)
+
+
+@command("kaggle-status")
+def kaggle_status(args):
+    """How the last Kaggle run is going; when it has ended, download and check its weights (TLD-0044)."""
+    argparse.ArgumentParser(prog="python -m ricardovsky.worker kaggle-status", description=kaggle_status.__doc__).parse_args(args)
+    kaggle.status(DATA)
 
 
 @command("train-racket")

@@ -44,3 +44,4 @@
 | [0040](0040-every-second-frame.md) | Measure every second frame of a fast video | Implemented | [#143](https://github.com/LucasNobrega/Ricardovsky/pull/143) |
 | [0041](0041-select-the-player.md) | Select the player to track (#112) | Implemented | [#145](https://github.com/LucasNobrega/Ricardovsky/pull/145) |
 | [0043](0043-run-all-steps.md) | Run every step of a video, or of several, in one action | Implemented | [#148](https://github.com/LucasNobrega/Ricardovsky/pull/148) |
+| [0044](0044-kaggle-run.md) | Train the racket model on Kaggle with one command | Implemented | [#151](https://github.com/LucasNobrega/Ricardovsky/pull/151) |
