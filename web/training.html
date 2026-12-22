@@ -69,9 +69,6 @@
       <label id="carry-option" hidden>
         <input type="checkbox" id="carry" checked> Copy a single racket to the next frame
       </label>
-      <label>
-        <input type="checkbox" id="outside" aria-keyshortcuts="O"> Room outside the frame (O)
-      </label>
       <div class="actions" id="frame-nav" hidden>
         <button type="button" id="previous" aria-keyshortcuts="ArrowLeft" disabled>← Previous frame</button>
         <button type="button" id="forward" aria-keyshortcuts="ArrowRight" disabled>Next frame →</button>
@@ -85,6 +82,9 @@
         <button type="button" id="undo" aria-keyshortcuts="Z">Undo / back (Z)</button>
         <button type="button" id="reset-zoom" aria-keyshortcuts="R">Reset zoom (R)</button>
       </div>
+      <label>
+        <input type="checkbox" id="outside" aria-keyshortcuts="O"> Room outside the frame (O)
+      </label>
       <div id="point-tools" role="group" aria-label="Selected racket points"></div>
       <p id="msg" class="hint" role="status" aria-live="polite"></p>
       <p class="hint"><strong>Label every racket in the frame, or skip it:</strong> a racket left out is taught as

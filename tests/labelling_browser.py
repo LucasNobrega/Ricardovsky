@@ -213,9 +213,10 @@ def carry_racket(page):
     page.goto(BASE + "/training?video=1")
     info = page.locator("#frame-info")
     expect(info).to_contain_text("copied from previous frame")
-    rect = page.locator("#frame").bounding_box()
 
     def drag(x, y, dx, dy):
+        rect = page.locator("#frame").bounding_box()  # each time: a click on a button can scroll the page
+
         def move(a, b):
             page.mouse.move(rect["x"] + a * rect["width"] / 100, rect["y"] + b * rect["height"] / 100)
         move(x, y)
