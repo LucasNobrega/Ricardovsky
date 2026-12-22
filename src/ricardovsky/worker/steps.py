@@ -106,12 +106,13 @@ is not the player, after a changeover (TLD-0035)."""
 
     name = "strokes"
 
-    def __init__(self, app, spotter):
+    def __init__(self, app, spotter, pipeline):
         super().__init__(app)
-        self.spotter = spotter
+        self.spotter, self.pipeline = spotter, pipeline
 
     def run(self, filename, progress):
         pose = self.pose(filename)
+        pose["smooth"] = self.pipeline.coordinates(pose)
         with self.session() as s:
             vid, hand = s.videos.by_filename(filename)
             info = s.videos.get(vid)
@@ -155,14 +156,15 @@ class ObjectsStep(Step):
     name = "objects"
     needs = frozenset({"pose"})
 
-    def __init__(self, app, ball, track, racket):
+    def __init__(self, app, ball, track, racket, pipeline):
         super().__init__(app)
+        self.pipeline = pipeline
         self.ball, self.track, self.racket = ball, track, racket  # {detector, picker}, BallTrack, {detector, selector}
 
     def run(self, filename, progress):
         video = self.video(filename)
         doc = self.pose(filename)
-        pose = doc["smooth"]
+        pose = self.pipeline.coordinates(doc)
         with self.session() as s:
             shots = s.court.shots_of(filename)
             _, hand = s.videos.by_filename(filename)
@@ -183,6 +185,7 @@ class ObjectsStep(Step):
         detector = self.ball["detector"]
         dets, frames, fps, (width, height) = detector.detect(video, detector.weights(self.data.models), cuts=cuts,
                                                              progress=progress)
+        raw = [dets.get(i, []) for i in range(frames)]
         cameras = CourtCameras(frame_courts, width, height)
         dets = self.ball["picker"].pick(dets, fps, width, on_court(shots), cuts=cuts, camera=cameras)
         court_of = courts(shots)
@@ -190,7 +193,7 @@ class ObjectsStep(Step):
             {f: d[:2] for f, d in dets.items()}, frames, fps, width, cuts=cuts, pose=pose,
             ground=lambda f, xy: Court(court_of[f]).to_metres(xy) if f in court_of else None,
             court=(model.DOUBLES, model.HALF_LENGTH))
-        return {"dets": dets, "frames": frames, "fps": fps, "width": width, "height": height, "track": track,
+        return {"raw_ball": raw, "dets": dets, "frames": frames, "fps": fps, "width": width, "height": height, "track": track,
                 "camera_frames": {"calibrated": cameras.available, "unavailable": cameras.missing},
                 "filled": filled, "events": events, "dropped": dropped, "play": self.track.play(track, fps), "cuts": cuts}
 
@@ -207,13 +210,23 @@ class ObjectsStep(Step):
         def select(side):
             return [near(rs, pose[f] if f < len(pose) else None, side) for f, rs in enumerate(candidates)]
 
-        # Either wrist can vote. Once the hand is known, detections on the
-        # other hand must not steer the racket across the player's body.
+        ball["raw_racket"] = [[{"box": box, "kp": kp, "tracked": False} for box, kp in row] for row in candidates]
         hand = hand or tracker.hand_of(select(None), pose)
         chosen = select(hand)
         return tracker.track(chosen, pose, hand, ball["fps"], cuts)
 
     def document(self, filename, b, rackets, racket_weights):
+        validator = self.racket["validator"]
+
+        def checked(row):
+            result = validator.check(row) if row else None
+            return {**row, "geometry": result} if result is not None else row
+
+        raw = b.get("raw_racket")
+        if raw is not None:
+            raw = [[checked(r) for r in frame] for frame in raw]
+        if rackets is not None:
+            rackets = [checked(r) for r in rackets]
         fill = set(b["filled"])  # a filled frame may hold a dropped detection: its conf is not the ball's
         commit = subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True,
                                 cwd=Path(__file__).parent).stdout.strip() or None
@@ -223,8 +236,12 @@ class ObjectsStep(Step):
                          for f, p in enumerate(b["track"])],
                 "cuts": b.get("cuts", []), "ball_fill": b["filled"], "events": [{"frame": f, "kind": k, "court": m} for f, k, m in b["events"]],
                 "play": b["play"],
+                "raw": {"ball": b["raw_ball"], "racket": raw},
                 "racket": rackets,
                 "params": {**self.ball["detector"].record(), **asdict(self.track.params),
+                           "pipeline": self.pipeline.name,
+                           "ball_detector": self.ball["detector"].name,
+                           "racket_validator": {"name": validator.name, **asdict(validator.params)},
                            "ball_picker": {"name": self.ball["picker"].name, **asdict(self.ball["picker"].params)},
                            "ball_camera_frames": b.get("camera_frames"),
                            "ball_tracker": self.track.tracker.name,

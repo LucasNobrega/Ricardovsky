@@ -68,7 +68,13 @@ class SlowMotionTests(unittest.TestCase):
         self.assertGreaterEqual(min(merged), 10)
         self.assertTrue(all(y == 80 for row in merged.values() for _, y, _ in row))
 
+    def test_federer_front_forehand(self):
+        self.check_clip("federer", 30000/1001, "forehand", 361, [131, 611], 337, 365, 24)
+
     def test_ferrer_backhand(self):
+        self.check_clip("ferrer", 24000/1001, "backhand", 162, [1293, 441], 100, 185, 65)
+
+    def check_clip(self, name, rate, kind, contact, xy, start, end, coverage):
         from pathlib import Path
 
         from ricardovsky.engines.ball.colour import ColourTrack
@@ -77,26 +83,29 @@ class SlowMotionTests(unittest.TestCase):
         from tests.test_objects import TrackParams, clean, pick
         from tests.test_strokes import pose
 
-        with np.load(Path(__file__).parent / "fixtures/ferrer.npz") as data:
+        with np.load(Path(__file__).parent / f"fixtures/{name}.npz") as data:
             colour = ColourTrack()
             for i, packed in enumerate(data["masks"]):
                 mask = np.unpackbits(packed).reshape(288, 512)
                 colour.add(i, mask[..., None] * np.array([35, 230, 185], np.uint8))
-            doc = dict(pose(data["joints"]), width=1920, height=1080)
+            doc = dict(pose(data["joints"]), width=1920, height=1080, viewpoint="front")
             rackets = [None if np.isnan(k).any() else {"kp": k.tolist()} for k in data["heads"]]
-        dets = pick(colour.merge({}, (3.75, 3.75)), 24000/1001, 1920, TrackParams())
-        track, filled, *_ = clean({i: d[:2] for i, d in dets.items()}, 266, 24000/1001, 1920)
-        self.assertGreaterEqual(sum(p is not None for p in track[100:185]), 65)
-        np.testing.assert_allclose(track[162], [1293, 441], atol=15)
+        dets = pick(colour.merge({}, (3.75, 3.75)), rate, 1920, TrackParams())
+        track, filled, *_ = clean({i: d[:2] for i, d in dets.items()}, len(rackets), rate, 1920)
+        self.assertGreaterEqual(sum(p is not None for p in track[start:end]), coverage)
+        np.testing.assert_allclose(track[contact], xy, atol=15)
+        if name == "federer":
+            np.testing.assert_allclose(track[364], [39, 587], atol=15)
         ball = [[*p, None if i in filled else .55] if p else None for i, p in enumerate(track)]
-        for fps, repeats in ((6, 1), (24000/1001, 1), (120, 1), (24, 4)):
+        for fps, repeats in ((6, 1), (rate, 1), (120, 1), (24, 4)):
             repeated = dict(doc, fps=fps, smooth=[f for f in doc["smooth"] for _ in range(repeats)])
             objects = {"racket": [r for r in rackets for _ in range(repeats)],
                        "ball": [b for b in ball for _ in range(repeats)]}
             for model in (RuleStrokeSpotter(), FusionStrokeSpotter()):
                 rows = model.detect(repeated, objects=objects)
-                self.assertEqual([s["type"] for s in rows], ["backhand"])
-                self.assertAlmostEqual(rows[0]["contact_s"] * fps / repeats, 162, delta=3)
+                self.assertEqual([s["type"] for s in rows], [kind])
+                self.assertEqual(rows[0]["contact_from"], "ball")
+                self.assertAlmostEqual(rows[0]["contact_s"] * fps / repeats, contact, delta=3)
 
     def test_two_sweeps_separated_by_a_hold_and_no_swing_on_camera_pan(self):
         from ricardovsky.engines.strokes.rules import RuleStrokeSpotter

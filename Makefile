@@ -64,7 +64,7 @@ test: ## the CI checks: ruff, API tests, pose engine and worker self-checks
 	$(PY) -m tests.test_court
 	$(PY) -m tests.test_objects
 	$(PY) -m tests.test_reconstruction
-	$(PY) -m unittest tests.test_joint tests.test_cues tests.test_slow_motion
+	$(PY) -m unittest tests.test_joint tests.test_cues tests.test_slow_motion tests.test_baseline
 	$(PY) -m tests.test_vision
 	$(PY) -m tests.test_racket_dataset
 	$(PY) -m tests.test_learned

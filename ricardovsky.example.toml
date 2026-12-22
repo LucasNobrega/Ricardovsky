@@ -46,6 +46,7 @@ max_fps = 30.0                           # pose on every k-th frame above this r
 players = "both"                         # "both": the far player too, as a second track (needs Court first); "near": only the near player
 
 [worker]
+pipeline = "baseline"                    # baseline for measurements, motion for the configured tracking engines
 host = "local"                           # where make deploy runs the worker: "local" = this PC, as a systemd user service
 
 [court]
@@ -92,6 +93,7 @@ acceleration_noise = 3.0                # 2D only, image widths per second squar
 gate = 4.0                              # standard deviations from the prediction
 
 [racket]
+validator = "geometry"                   # geometry for diagnostic flags, off to skip geometry checks
 detector = "yolo"                        # registered: yolo (make train-racket's fine-tuned YOLO26-pose)
 selector = "wrist"                       # registered: wrist (the racket at the racket-hand wrist)
 tracker = "held"                         # registered: held (the racket held in the hand, filled between detections, TLD-0028), interp (straight lines between detections), none

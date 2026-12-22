@@ -138,7 +138,13 @@ class QuadraticFlightTracker(FlightTracker):
         xy = {f: np.asarray(dets[f], float) for f in frames}
 
         def fits(pts, f):
-            return np.hypot(*(Quadratic(np.array(pts, float), np.array([xy[g] for g in pts]))(f) - xy[f])) <= tol
+            times = np.array(pts, float) - f
+            points = np.array([xy[g] for g in pts])
+            if np.linalg.norm(Quadratic(times, points)(0) - xy[f]) <= tol:
+                return True
+            # Three noisy samples determine a quadratic exactly. Allow a straight
+            # flight too until there is a fourth sample to constrain curvature.
+            return len(pts) == 3 and np.linalg.norm(np.polyfit(times, points, 1)[1] - xy[f]) <= tol
         while i < len(frames):
             f = frames[i]
             if len(cur) < 3 or fits(cur, f):

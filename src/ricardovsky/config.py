@@ -17,7 +17,7 @@ DEFAULTS = {
            "layers": {"overlay": True, "skeleton": True, "raw_points": False, "court": True, "ball": True, "racket": True}, "skeleton_scale": 1.0,
            "live_lag_s": 0.2},
     "pose": {},
-    "worker": {"host": "local"},
+    "worker": {"host": "local", "pipeline": "baseline"},
     "labelling": {"racket_test": [], "min_test_rackets": 100},
     "court": {},
     "ball": {},
@@ -31,7 +31,7 @@ ENGINES = {  # section -> {key naming an implementation: (registry kind, default
     "ball": {"detector": ("ball.detector", "tracknet_v3"), "picker": ("ball.picker", "nearest"),
              "tracker": ("ball.tracker", "quadratic"), "events": ("ball.events", "court")},
     "racket": {"detector": ("racket.detector", "yolo"), "selector": ("racket.selector", "wrist"),
-               "tracker": ("racket.tracker", "held")},
+               "tracker": ("racket.tracker", "held"), "validator": ("racket.validator", "geometry")},
     "strokes": {"spotter": ("strokes.spotter", "fusion")},
 }
 RULES = {  # setting -> (check, what was expected)
@@ -118,6 +118,9 @@ def env_layers(env):
 
 def merge(cfg, sources, source, section, key, value):
     """One setting from one layer into cfg, checked; an engine section passes through for its Params to check."""
+    if section == "worker" and key == "motion_corrections":  # earlier baseline configuration
+        checked(False, value, False, "worker.motion_corrections", source, sources)
+        key, value = "pipeline", "motion" if value else "baseline"
     name = f"{section}.{key}"
     if section in ENGINES:
         cfg[section][key], sources[name] = value, source
@@ -156,6 +159,7 @@ class Ui:
 @dataclass(frozen=True)
 class Worker:
     host: str
+    pipeline: str
 
 
 @dataclass(frozen=True)

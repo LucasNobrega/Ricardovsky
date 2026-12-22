@@ -25,7 +25,7 @@ A page for making training data, separate from the Labelling page (which is abou
 
 The [editor and playback overlay](../../web/js/racket-geometry.js) derive centre, angle, length, head proportion and width from the five keypoints. The tip and handle define the axis. Dragging either endpoint rotates and scales the sides around the opposite endpoint. Each side retains its own position relative to the axis so the user can adjust for perspective. The base slides on the axis. The editor fits a box around new rackets and preserves manually sized boxes while the points remain inside.
 
-The API, saved labels and YOLO targets retain their five-point order and visibility flags. Playback projects the displayed head base onto the tip-to-handle axis after wrist attachment. It leaves the stored detections intact.
+The API, saved labels and YOLO targets retain their five-point order and visibility flags. Baseline playback draws the measured points. The optional motion overlay projects the displayed head base onto the tip-to-handle axis. It leaves the stored detections intact.
 
 ## Design
 ```

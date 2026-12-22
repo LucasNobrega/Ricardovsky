@@ -8,13 +8,13 @@ The worker produces separate estimates for the court, players and objects. Strok
 flowchart TD
     V[Video] --> C[Court and camera]
     V --> P[Pose of all detected people]
-    P --> S[Choose players and smooth joints]
+    P --> S[Choose players]
     C -. court halves .-> S
-    V --> B[Ball candidates and flights]
+    V --> B[Ball candidates]
     C -. calibration .-> B
     S --> B
     V --> R[Racket detections]
-    S --> H[Select and track held racket]
+    S --> H[Select racket]
     R --> H
     S --> T[Stroke spotting]
     B -. hit evidence .-> T
@@ -26,6 +26,25 @@ flowchart TD
     T --> A
     L[Manual strokes] --> A
 ```
+
+## Detection baseline
+
+New worker jobs default to `pipeline = "baseline"` under `[worker]`. Restart the worker after changing this setting. Run **Body pose**, then **Ball and racket**, then **Strokes** for a consistent comparison. Old files keep their original results until each step runs again. Reprocessing replaces generated pose and object files, so save copies before comparing runs.
+
+* **Body pose** runs YOLO on every frame. The largest box per court half wins independently. Explicit player picks use tracker IDs to maintain identity. Neither path interpolates or smooths joints. The compatibility field `smooth` contains the confidence-filtered measurements. The pose file also stores per-frame `detections` with boxes and joint confidences before player selection.
+* **Ball** selects the highest-confidence candidate per frame. Colour and shape checks run on each image independently. TrackNet itself still consumes a frame sequence and background. Flight fitting, event classification and rally skipping are disabled.
+* **Racket** uses wrist proximity for player association only. A missing match leaves a gap. The objects file stores all pre-selection candidates under `raw.ball` and `raw.racket`. The selected measurements remain available as `ball` and `racket`.
+* **Review** on the Strokes page with **Raw detections**. Choose **Both** to see all candidate poses above the joint confidence threshold. Older files can only show measurements they retained.
+
+The [worker strategies](../../src/ricardovsky/worker/pipelines.py) select registered implementations at startup. Set `pipeline = "motion"` for the original algorithms, including temporal colour filtering and wrist attachment. The raw overlay always shows the physical handle when available.
+
+| Role | Baseline | Motion defaults |
+|---|---|---|
+| Pose estimation, selection, smoothing | `yolo_frame`, `frame`, `measured` | `yolo`, `largest`, `savitzky_golay` |
+| Ball detection, selection, tracking | `tracknet_frame`, `confidence`, `measured` | `tracknet_v3`, `nearest`, `quadratic` |
+| Racket tracking | `measured` | `held` |
+
+The baseline fixes these roles and preserves model settings. The motion strategy follows the configured engine choices. Both use the selected racket detector, selector and validator. Set `validator = "off"` under `[racket]` to skip diagnostics. The following sections detail the motion strategy.
 
 ## 1. Court and camera
 
@@ -47,7 +66,7 @@ The court is symmetric. The fitter uses the lower end as near, or the left end f
 
 ## 3. Ball flights and events
 
-[TrackNetV3](../../src/ricardovsky/engines/ball/tracknet.py) reads a background image and four frames to produce a heatmap for the last frame. The [colour detector](../../src/ricardovsky/engines/ball/colour.py) adds round yellow-green candidates on close views. It checks size, predicted position and travel over multiple frames, resets at cuts and keeps TrackNet's confidence where both detectors agree. Set `ball.colour = false` to disable it. Candidate association and gap filling are separate decisions.
+[TrackNetV3](../../src/ricardovsky/engines/ball/tracknet.py) reads a background image and four frames to produce a heatmap for the last frame. The [colour detector](../../src/ricardovsky/engines/ball/colour.py) adds round yellow-green candidates on close views. It checks size, predicted position and travel over multiple frames, resets at cuts and keeps TrackNet's confidence where both detectors agree. For a slow approach with little movement across the image, a sustained track followed by a sharp reversal can also qualify. Set `ball.colour = false` to disable it. Candidate association and gap filling are separate decisions.
 
 | Stage | Current behaviour | Optional alternative |
 |---|---|---|
@@ -61,13 +80,15 @@ The court is symmetric. The fitter uses the lower end as near, or the left end f
 
 [Full-frame YOLO](../../src/ricardovsky/engines/racket/yolo.py) detects the head tip, head base, handle butt and two head sides. [Guided detection](../../src/ricardovsky/engines/racket/guided.py) uses wrist-centred crops scaled by arm and torso size, translates points back into source pixels and can retry on the full frame.
 
-The wrist selector checks handle proximity in forearm lengths, with a torso-based lower bound when the arm points towards the camera. The configured dominant hand wins. Otherwise detections vote once across the clip before the [worker](../../src/ricardovsky/worker/steps.py) selects again using that hand.
+The wrist selector checks handle proximity in forearm lengths, with a torso-based lower bound when the arm points towards the camera. The configured dominant hand wins. In motion mode when handedness is unknown, detections vote once across the clip before the [worker](../../src/ricardovsky/worker/steps.py) selects again using that hand.
 
-The [held tracker](../../src/ricardovsky/engines/racket/track.py) fits the shaft angle relative to the forearm, log apparent length and keypoint offsets in racket coordinates. A stiffer fit first identifies inconsistent detections. The fit uses both earlier and later frames. The alternatives are straight-line interpolation and keeping detections alone. **All three attach the displayed handle to the dominant wrist.** The detector's original butt and box remain available as `handle_estimate` and `box_estimate` for labelling.
+The [held tracker](../../src/ricardovsky/engines/racket/track.py) fits the shaft angle relative to the forearm, log apparent length and keypoint offsets in racket coordinates. A stiffer fit first identifies inconsistent detections. The fit uses both earlier and later frames. The alternatives are straight-line interpolation and keeping detections alone. The motion strategy keeps the original grip attachment. Its `handle_estimate` preserves the physical butt for raw playback and geometry validation.
+
+[Geometry validation](../../src/ricardovsky/engines/racket/geometry.py) records status, issues and the base distance from the shaft axis. The base must project between the endpoints, within the larger of two pixels and 6% of shaft length from the axis. Head sides should straddle the shaft and lie within the head span. Low-confidence or missing points can leave the check inconclusive. These heuristic checks flag measurements for review and preserve the original coordinates.
 
 | Racket output | Overlay | Interpretation |
 |---|---|---|
-| `tracked: false` | Solid | Detector observation with wrist attachment |
+| `tracked: false` | Solid | Detector observation |
 | `tracked: true` without `inferred` | Dashed | Short fitted gap or replaced outlier |
 | `inferred: true` | Dotted with estimate badge | Longer projection based on arm motion and nearby observations. Excluded from label suggestions, fusion head cues and swing measurements. |
 | Missing | No racket | Insufficient support |
@@ -86,6 +107,8 @@ On [Murray's forehand](https://github.com/LucasNobrega/Ricardovsky/pull/109) the
 | Hybrid | Fusion proposes strokes and the temporal network assigns type. See the [design decision](../tld/0033-hybrid-stroke-spotter.md). |
 
 [Swing detection](../../src/ricardovsky/engines/strokes/swing.py) subtracts hip motion, collapses repeated samples and measures excursion in torso lengths. The wrist and racket head can each propose a swing. Overlapping proposals count once. The rules and fusion spotters use the motion around a peak to define the classification window. Playback FPS converts frame indices to output times. The optional learned and hybrid networks retain their training cadence.
+
+Front views reverse the expected horizontal wrist separation for a forehand. The Federer regression uses `Roger-Federer-forehand-slow-motion-HD-1080p-FullHD_001_1080p.mp4` to check a front-view forehand at frame 361 and the short outgoing flight through frame 364.
 
 The [Ferrer regression](../../tests/test_slow_motion.py) runs in CI with compressed colour masks, pose joints and measured racket points from `D-Ferrer-Backhand-in-Slow-Motion_001_1080p.mp4`. It checks ball coverage and position, a single backhand and contact within three frames of frame 162 at multiple playback rates and with repeated frames. Run `make test-ferrer` with the original video, saved pose and model weights to check the full ball and racket detectors without replacing library results.
 

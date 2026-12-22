@@ -47,6 +47,7 @@ class Background:
 
 @register("ball.detector", "tracknet_v3")
 class TrackNetV3Detector(BallDetector):
+    colour_type = ColourTrack
     Params = TrackNetParams
     URL = ("https://huggingface.co/linfeng302/RacketVision-Models/resolve/"
            "a3760773233a0988c9605259743fbdd87c59d3a3/checkpoints/balltrack_best.pth")  # pinned revision
@@ -77,7 +78,7 @@ class TrackNetV3Detector(BallDetector):
         fps, total = cap.get(cv2.CAP_PROP_FPS) or 25.0, max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
         self.out, self.pending, self.scale = {}, [], (1.0, 1.0)
         bg, cut, i = Background(fps), set(cuts), 0
-        colour = ColourTrack() if self.params.colour else None
+        colour = self.colour_type() if self.params.colour else None
         try:
             while (frame := cap.read()[1]) is not None:
                 self.scale = frame.shape[1] / W, frame.shape[0] / H

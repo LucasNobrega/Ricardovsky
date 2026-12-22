@@ -5,6 +5,8 @@ import { $, CONFIG, say, token } from "../common.js";
 import { Layer } from "../overlay.js";
 import { geometry, traceHead } from "../racket-geometry.js";
 
+const baseline = obj => obj?.params?.pipeline === "baseline" || obj?.params?.motion_corrections === false;
+
 const TRAIL_S = 0.3, EVENT_S = 0.4;
 
 export class ObjectsFile { // one fetch for both layers
@@ -31,7 +33,9 @@ export class ObjectsFile { // one fetch for both layers
     if (o && o.version !== 1) [o, msg] = [null, `The objects file is version ${o.version}; this page reads version 1.`];
     [this.data, this.filled] = [o, new Set(o?.ball_fill || [])];
     this.onLoad();
-    say($("objects-msg"), msg, !!msg);
+    const note = baseline(o) ? "Detection baseline · no motion corrections" :
+      o && !o.raw ? "Run Ball and racket again to see all raw candidates." : "";
+    say($("objects-msg"), msg || note, !!msg);
   }
 
   radius(c) { return Math.max(3 * devicePixelRatio, c.height / 160) * CONFIG.ui.skeleton_scale; }
@@ -55,6 +59,20 @@ export class BallLayer extends Layer {
     const obj = this.file.data;
     if (!obj || !$("ball-on").checked) return;
     const g = this.g, k = this.canvas.width / obj.width, r = this.file.radius(this.canvas);
+    if ($("raw-on").checked || baseline(obj)) {
+      const candidates = $("raw-on").checked ? obj.raw?.ball?.[f] : null;
+      const measured = obj.ball[f]?.[2] != null ? [obj.ball[f]] : [];
+      for (const [x, y] of candidates ?? measured) {
+        g.beginPath();
+        g.arc(x * k, y * k, r, 0, 2 * Math.PI);
+        g.fillStyle = token("--ball");
+        g.fill();
+        g.lineWidth = devicePixelRatio;
+        g.strokeStyle = token("--outline");
+        g.stroke();
+      }
+      return;
+    }
     this.trail(g, obj, f, k, r);
     this.events(g, obj, f, k, r);
   }
@@ -98,47 +116,32 @@ export class BallLayer extends Layer {
 // any court; low-confidence points fade; a racket the tracker filled between detections (TLD-0028) is dashed.
 // Loaded with the ball (BallLayer.load).
 export class RacketLayer extends Layer {
-  constructor(file, skeleton) {
+  constructor(file) {
     super("objects");
     this.file = file;
-    this.skeleton = skeleton;
-  }
-
-  // Older objects files don't record the wrist. Infer it once per clip, never
-  // swapping hands mid-swing when the other hand comes close to the grip.
-  inferWrist(track, pose) {
-    if (this.track !== track || this.pose !== pose) {
-      let votes = 0;
-      track.forEach((r, i) => {
-        const joints = pose.smooth[i];
-        if (!r || !joints) return;
-        const [x, y] = r.kp[2];
-        const distance = p => p ? Math.hypot(p[0] - x, p[1] - y) : Infinity;
-        const left = distance(joints[9]), right = distance(joints[10]);
-        if (left !== right) votes += left < right ? 1 : -1;
-      });
-      this.track = track;
-      this.pose = pose;
-      this.wrist = votes > 0 ? 9 : 10;
-    }
-    return this.wrist;
   }
 
   draw(f) {
-    const obj = this.file.data, racket = obj?.racket?.[f];
-    const enabled = $("racket-on").checked;
-    $("racket-estimate").hidden = !(enabled && racket?.inferred);
-    if (!racket || !enabled) return;
+    const obj = this.file.data, selected = obj?.racket?.[f];
+    const enabled = $("racket-on").checked, raw = $("raw-on").checked;
+    $("racket-estimate").hidden = !(enabled && !raw && selected?.inferred);
+    const visible = selected && !(raw && (selected.tracked || selected.inferred));
+    const rows = raw && obj?.raw?.racket ? obj.raw.racket[f] ?? [] : visible ? [selected] : [];
+    const issues = new Set(rows.flatMap(row => row.geometry?.issues ?? []));
+    const warning = $("racket-warning");
+    warning.hidden = !enabled || !issues.size;
+    warning.textContent = issues.size ? "Check racket · " + [...issues].join(", ") : "";
+    if (!enabled) return;
+    for (const racket of rows) this.drawRacket(racket, obj, raw || baseline(obj));
+  }
+
+  drawRacket(racket, obj, measured) {
     const g = this.g, k = this.canvas.width / obj.width, r = this.file.radius(this.canvas);
-    const pts = racket.kp.map(([x, y, conf]) => [x * k, y * k, conf]);
-    const pose = this.skeleton.pose;
-    if (pose && this.skeleton.id === this.file.id) {
-      const hand = this.skeleton.video()?.hand;
-      const index = hand ? (hand === "left" ? 9 : 10) : racket.wrist ?? this.inferWrist(obj.racket, pose);
-      const wrist = pose.smooth[f]?.[index];
-      if (wrist) pts[2] = [wrist[0] * this.canvas.width / pose.width, wrist[1] * this.canvas.height / pose.height, pts[2][2]];
-    }
-    const shape = geometry(pts);
+    // Older files saved the physical butt separately from the wrist attachment.
+    const points = racket.kp.slice();
+    if (racket.handle_estimate && (measured || obj.params?.pipeline !== "motion")) points[2] = racket.handle_estimate;
+    const pts = points.map(([x, y, conf]) => [x * k, y * k, conf]);
+    const shape = measured ? null : geometry(pts);
     const lw = Math.max(2 * devicePixelRatio, r / 2);
     // Dotted for pose projections, dashed for short gaps and solid for detections.
     g.setLineDash(racket.inferred ? [lw, 1.5 * lw] : racket.tracked ? [3 * lw, 2 * lw] : []);
@@ -146,7 +149,12 @@ export class RacketLayer extends Layer {
       g.beginPath();
       const base = traceHead(g, shape);
       if (base) pts[1] = [...base, pts[1][2]];
-      g.moveTo(pts[1][0], pts[1][1]);
+      if (measured) {
+        g.moveTo(pts[3][0], pts[3][1]);
+        g.lineTo(pts[4][0], pts[4][1]);
+        g.moveTo(pts[0][0], pts[0][1]);
+        g.lineTo(pts[1][0], pts[1][1]);
+      } else g.moveTo(pts[1][0], pts[1][1]);
       g.lineTo(pts[2][0], pts[2][1]);
       g.strokeStyle = token(colour);
       g.lineWidth = width;

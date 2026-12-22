@@ -11,7 +11,7 @@ def blobs(image):
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     for contour in contours:
         _, _, w, h = cv2.boundingRect(contour)
-        if not 8 <= min(w, h) <= max(w, h) <= 34 or min(w, h) < .74 * max(w, h):
+        if not 8 <= min(w, h) <= max(w, h) <= 34 or min(w, h) < .66 * max(w, h):
             continue
         (x, y), radius = cv2.minEnclosingCircle(contour)
         if cv2.contourArea(contour) >= .56 * math.pi * radius**2:
@@ -27,6 +27,19 @@ def distance(track, frame, point, size):
     prev, old, _ = track[-2]
     predicted = xy + (xy - old) * (frame - last) / (last - prev)
     return np.linalg.norm(point - predicted) / diameter
+
+
+def slow_turn(track, size):
+    """A foreshortened approach can travel very little before reversing at impact."""
+    if len(track) < 12:
+        return False
+    for _, pivot, _ in track[-5:-2]:
+        incoming = pivot - track[0][1]
+        outgoing = track[-1][1] - pivot
+        if (np.linalg.norm(incoming) > 1.2 * size and np.linalg.norm(outgoing) > .7 * size
+                and np.dot(incoming, outgoing) < 0):
+            return True
+    return False
 
 
 class ColourTrack:
@@ -51,10 +64,16 @@ class ColourTrack:
                 track[-1] = (frame, point, size)
                 continue
             track.append((frame, point, size))
-            del track[:-12]
-            if len(track) >= 4 and np.linalg.norm(track[0][1] - point) > 3 * size:
-                for f, xy, diameter in track:
-                    self.candidates.setdefault(f, {})[tuple(xy)] = diameter
+            del track[:-36]
+            recent = track[-12:]
+            if len(recent) >= 4 and np.linalg.norm(recent[0][1] - point) > 3 * size:
+                confirmed = recent
+            elif slow_turn(track, size):
+                confirmed = track
+            else:
+                continue
+            for f, xy, diameter in confirmed:
+                self.candidates.setdefault(f, {})[tuple(xy)] = diameter
 
     def merge(self, neural, scale):
         out = {f: list(candidates) for f, candidates in neural.items()}

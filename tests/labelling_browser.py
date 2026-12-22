@@ -120,6 +120,7 @@ def racket_wrist(page):
         const result = [];
         layer.g.lineTo = (x, y) => result.push([x, y]);
         layer.draw(0);
+        file.data.racket[0].handle_estimate = [25, 22, 1];
         file.data.racket[0].inferred = true;
         video.hand = "left";
         layer.draw(0);
@@ -129,9 +130,28 @@ def racket_wrist(page):
         pose.smooth[0][9] = null;
         layer.draw(0);
         if (!badge.hidden) throw Error("Badge persisted after the gap");
-        return result;
+        document.getElementById("raw-on").checked = true;
+        file.data.raw = {racket: [[{kp, geometry: {issues: ["bent shaft"]}}, {kp}]],
+                         ball: [[[9, 8, .8], [4, 5, .4]]]};
+        const raw = [];
+        layer.g.lineTo = (x, y) => raw.push([x, y]);
+        layer.draw(0);
+        if (!document.getElementById("racket-warning").textContent.includes("bent shaft"))
+            throw Error("Geometry warning missing");
+        const { BallLayer } = await import('/static/js/layers/objects.js');
+        const ball = new BallLayer(file, {});
+        ball.canvas = layer.canvas;
+        file.data.ball = [[11, 10, null]];
+        document.getElementById("ball-on").checked = true;
+        const dots = [];
+        ball.g.arc = (x, y) => dots.push([x, y]);
+        ball.draw(0);
+        return {result, raw, dots};
     }""")
-    expected = [[40, 40], [160, 60], [44, 42]]
+    assert endpoints["raw"] == [[50, 24], [40, 30], [44, 42]] * 4
+    assert endpoints["dots"] == [[18, 16], [8, 10]]
+    endpoints = endpoints["result"]
+    expected = [[44, 42], [50, 44], [50, 44]]
     assert endpoints == [p for p in expected for _ in range(2)], endpoints  # outline and shaft
 
 
