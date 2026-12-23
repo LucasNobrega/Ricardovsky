@@ -42,6 +42,10 @@ def check(browser):
     payload["videos"][0].update(viewpoint="front", recording="phone",
                                 feedback=[{"action": "edit", "original": "serve", "revised": "backhand", "n": 2}])
     payload["diagnostics"]["failures"] = {"own": {"candidate": {"small": [2, 8]}}}
+    line = {"name": ["behind", "forehand"], "videos": 3, "labels": 40, "detections": 38, "right": 20, "type": 6, "timing": 4, "missed": 10, "extra": 8,
+            "merged": 5, "no_player": 0, "split": 3, "precision": .53, "recall": .5, "f1": .51, "confused": [["forehand", "backhand", 6]], "small": False}
+    payload["stroke_failures"] = {"checked": "2026-12-23T12:00:00Z", "enough": 30, "total": line, "unchecked": ["Court 12"], "groups": {
+        "video": [{**line, "name": ["Court 10"]}], "camera_type": [line, {**line, "name": [None, "serve"], "small": True}]}}
     page.route("**/api/analytics", lambda route: route.fulfill(json=payload))
     page.locator("#refresh").click()
     expect(page.locator("#split-alerts")).to_contain_text("19 of 100")
@@ -67,6 +71,12 @@ def check(browser):
     assert page.locator(".review-table").evaluate("table => table.scrollWidth <= table.parentNode.clientWidth")
     page.screenshot(path="analytics-preview/mobile.png", full_page=True)
     page.locator("#show-runs").click()
+    expect(page.locator("#failed tbody")).to_contain_text("Court 10")
+    page.select_option("#failed-by", "camera_type")
+    expect(page.locator("#failed tbody th")).to_have_text(["High baseline · Forehand", "Unspecified · Serve (too few)"])
+    expect(page.locator("#failed tbody tr").first).to_contain_text("5 merged · 3 split")
+    expect(page.locator("#failed tbody tr").first).to_contain_text("Forehand → Backhand 6")
+    expect(page.locator("#failed-note")).to_contain_text("not checked: Court 12")
     page.select_option("#baseline", index=1)
     expect(page.locator("#frame-scores")).to_contain_text("Difference")
     expect(page.locator("#video-errors tbody td")).to_have_text(["11", "3", "5", "8", "2", "—", "—", "—", "—"])

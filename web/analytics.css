@@ -24,6 +24,7 @@
 .switch a:hover { color: var(--text); }
 .switch [aria-current] { background: #25425a; color: #d2edff; }
 #scope, #run-note { margin: 1rem 0 1.35rem; }
+#run-view > :first-child { margin-top: 1.35rem; }
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); background: linear-gradient(110deg,#192b3b,var(--surface) 75%);
   border: 1px solid #334457; border-radius: var(--radius); margin-bottom: var(--space); }
 .stats > div { padding: var(--space); border-right: 1px solid #334457; }
@@ -57,7 +58,10 @@
 .analytics th, .analytics td { text-align: right; padding: 0.72rem 0.65rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .analytics th { font-weight: 500; color: var(--muted); }
 .analytics tr > :first-child { text-align: left; padding-left: 0; }
-#recordings tr > :first-child { min-width: 9rem; max-width: 21rem; white-space: normal; overflow-wrap: anywhere; }
+#recordings tr > :first-child, #failed tr > :first-child { min-width: 9rem; max-width: 21rem; white-space: normal; overflow-wrap: anywhere; }
+#failed :is(th, td) { padding-inline: 0.35rem; white-space: normal; }
+#failed tr > :first-child { min-width: 11rem; }
+#failed td:nth-last-child(-n+2) { min-width: 8rem; }
 #recordings tr > :last-child { color: #ffd58c; }
 .analytics .pager { margin-top: 1rem; }
 .segments { display: flex; margin: 1.15rem 0; height: 0.8rem; }

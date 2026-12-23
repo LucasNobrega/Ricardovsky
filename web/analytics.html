@@ -155,6 +155,19 @@
         </div>
       </section>
       <section id="run-view" aria-label="Experiments" hidden>
+        <section class="panel">
+          <div class="row"><h2>Stroke failures</h2>
+            <label>Group by
+              <select id="failed-by">
+                <option value="video">Video</option><option value="player">Player</option>
+                <option value="camera">Camera</option><option value="viewpoint">Player view</option>
+                <option value="type">Stroke type</option><option value="camera_type">Camera and type</option>
+              </select>
+            </label>
+          </div>
+          <p id="failed-note" class="hint"></p>
+          <div class="scroll"><table id="failed" aria-label="Stroke failures by group"></table></div>
+        </section>
         <p id="run-note" class="muted"></p>
         <div class="panel empty" id="no-runs" hidden>
           <h2>No completed experiments in this view</h2>

@@ -201,7 +201,7 @@ class StrokeRepo(Repo):
         """Aggregate at the database boundary. Only the allowed recordings participate in the joins."""
         allowed = json.dumps(list(names)) if names is not None else None
         return self.con.execute(f"""
-            SELECT v.id, v.filename, v.duration_s, v.fps, v.camera, v.viewpoint, v.recording, v.slowdown, v.player_id, p.hand, t.type,
+            SELECT v.id, v.filename, v.duration_s, v.fps, v.camera, v.viewpoint, v.recording, v.slowdown, v.player_id, p.name AS player, p.hand, t.type,
                    count(t.id) AS n, count(t.contact_s) AS timed
             FROM videos v LEFT JOIN players p ON p.id = v.player_id
             LEFT JOIN strokes t ON t.set_id = {self.MANUAL}
@@ -256,7 +256,8 @@ class ReviewRepo(Repo):
     def videos(self):
         """Each video with labels and a held-out check: truth and checked are their sets (the labels as in labelled())."""
         return [dict(r) for r in self.con.execute(f"""
-            SELECT v.id, v.filename, c.id AS checked, c.created_at AS checked_at, {StrokeRepo.MANUAL} AS truth
+            SELECT v.id, v.filename, c.id AS checked, c.created_at AS checked_at, {StrokeRepo.MANUAL} AS truth,
+                json_extract(c.params, '$.untracked') AS untracked
             FROM videos v JOIN stroke_sets c ON c.id = (SELECT max(id) FROM stroke_sets
                 WHERE video_id = v.id AND source = 'auto' AND json_extract(params, '$.check'))
             WHERE truth IS NOT NULL ORDER BY v.filename""")]

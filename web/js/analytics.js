@@ -1,6 +1,7 @@
 // Read one snapshot on demand. Filters and comparisons never issue jobs or API requests.
 import { $, api, say, TYPES } from "./common.js";
 import { showRuns, table } from "./panels/experiment-results.js";
+import { showFailures } from "./panels/stroke-failures.js";
 
 let snapshot, page = 0;
 const pageSize = 10;
@@ -185,6 +186,7 @@ async function refresh() {
     failures(snapshot.diagnostics?.failures || {});
     renderData();
     showRuns(snapshot);
+    showFailures(snapshot.stroke_failures);
     navigate();
     $("dashboard").hidden = false;
     say($("updated"), `Updated ${new Date().toLocaleTimeString()}`);
