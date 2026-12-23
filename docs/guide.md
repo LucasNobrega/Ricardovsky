@@ -90,9 +90,9 @@ Before split planning, saves go to `<data>/splits/reviewed.json`. Initialization
 
 For a benchmark, reserve new players and matches before comparing models. Keep all split files private. The following commands read metadata and annotations without training or opening videos.
 
-1. Run `make split-dataset ARGS=--init`. Open `<data>/splits/recordings.json`. Remove entries outside this study. Leave the database fields `player_id` and `duration_s` untouched.
-2. Give every participant a consistent pseudonym in `players`. Reuse a session ID for simultaneous cameras and a source ID for clips from one match. Fill in `reviewed` with fully checked ranges in seconds, including stretches without strokes. Use `[]` for racket-only clips. A reviewed range with no manual strokes counts as negative footage.
-3. Preview with `make split-dataset ARGS="--seed 7"`. Check the printed groups, players, recordings and reviewed seconds. Leave `split` null for automatic assignment or pin `train`, `validation` or `test`. Shared players, sessions or sources stay together. At least three independent groups are required.
+1. Run `make split-dataset ARGS=--init`. Open `<data>/splits/recordings.json`. Remove entries outside this study (with `--by footage` they would train). Leave the database fields `player_id` and `duration_s` untouched.
+2. Give every participant a consistent pseudonym in `players`. Reuse a session ID for simultaneous cameras and a source ID for clips from one match. Fill in `reviewed` with fully checked ranges in seconds, including stretches without strokes. Use `[]` for racket-only clips. A reviewed range with no manual strokes counts as negative footage. With `[]` everywhere, labelled stroke recordings count whole, as without a split.
+3. Preview with `make split-dataset ARGS="--seed 7"`. Check the printed groups, players, recordings and reviewed seconds. Leave `split` null for automatic assignment or pin `train`, `validation` or `test`. Shared players, sessions or sources stay together. When compilations join most of the library that way, add `--by footage` here and in step 4: only sessions and sources stay together ([TLD-0046](tld/0046-frozen-evaluation.md)). At least three independent groups are required.
 4. Run `make split-dataset ARGS="--seed 7 --freeze"` with the same seed. This creates `<data>/splits/frozen.json` once. Use `make split-dataset` to inspect it. Archive the entire splits directory and reports before starting a different study.
 
 One inventory entry might look like this.
@@ -108,7 +108,7 @@ One inventory entry might look like this.
 }
 ```
 
-Draft files block routine training until frozen. With a frozen split, only listed recordings participate. Training uses train, and `make eval-strokes` uses validation. Learn or compare on these partitions only. Train and promote a matching model before evaluating learned or hybrid spotting. Re-export racket labels with `make dataset-racket` before racket training. For imported Kaggle weights, keep the matching `racket-best.json` beside `racket-best.pt`.
+Draft files block routine training until frozen. With a frozen split, only listed recordings participate. Frozen `--by footage`, a video added later joins train: do not add another upload of an evaluation recording. Training uses train, and `make eval-strokes` uses validation. Learn or compare on these partitions only. Train and promote a matching model before evaluating learned or hybrid spotting. Re-export racket labels with `make dataset-racket` before racket training. For imported Kaggle weights, keep the matching `racket-best.json` beside `racket-best.pt`.
 
 **After selecting the model**, use `make eval-strokes ARGS="--final --out final.md"` for the reserved stroke test or `make final-racket` for the promoted detector. These run inference. Keep the test out of future tuning. See [TLD-0037](tld/0037-evaluation-integrity.md) for scoring rules and limitations.
 
@@ -186,7 +186,8 @@ To follow one person instead ([TLD-0041](tld/0041-select-the-player.md)):
 1. Stop on a clear frame and choose **Select player** on the picture. Everybody detected in the frame gets a box and a letter. Step to another frame if the player has none.
 2. Click the player, or choose the letter under the picture. `Esc` cancels. **Select far player** does the same for the person across the net, and requires Court.
 3. Run **Body pose** again, then **Ball and racket**, then **Strokes**. The selection wins over size: when the player is lost, the track has a gap and nobody else takes over.
-4. A camera cut or somebody in front can end the tracking. The line under the picture says for how long the player is lost, and **Go to next gap** goes there. Select the player again and rerun.
+4. A camera cut or somebody in front can end the tracking. The job's message and the line under the picture say for how long the player is lost, and **Go to next gap** goes there. Select the player again and rerun.
+5. When a selection is on nobody the tracker knows, the job's message says which one. When all of them are, Body pose fails and the earlier pose stays. Right after a camera cut nobody is tracked yet: select half a second later.
 
 The same line lists the selections: go to one, or remove it with **×**. To change to another person, tick **Another player** while selecting. **Back to automatic** clears them all; run the steps again to apply it.
 
@@ -208,7 +209,7 @@ With `pipeline = "motion"`, the default in `[pose]` is `stitcher = "largest"`. E
 
 ### Training data
 
-**Racket** (`/training`) labels frames for the models: each racket in a frame boxed with its 5 points, starting from the model's guess; `N` saves and shows the next frame ([TLD-0026](tld/0026-training-data-page.md)). Right-click a point to remove just that point. Select a racket to place, hide, show or remove points by name. Hide keeps the estimated location of an obscured point. Remove leaves it unlabelled. When the edge of the frame cuts the racket, press `O` for room around the frame and place the missing points where they would be. Those points are left out of training, and the box covers only the visible part. Use `Z` to undo, `R` to reset zoom and `Esc` to stop placing. **Delete** removes the whole selected racket. See **Keys and mouse** on the page.
+**Racket** (`/training`) labels frames for the models: each racket in a frame boxed with its 5 points, starting from the model's guess; `N` saves and shows the next frame, `0` saves a frame with no racket in it ([TLD-0026](tld/0026-training-data-page.md)). Right-click a point to remove just that point. Select a racket to place, hide, show or remove points by name. Hide keeps the estimated location of an obscured point. Remove leaves it unlabelled. When the edge of the frame cuts the racket, press `O` for room around the frame and place the missing points where they would be. Those points are left out of training, and the box covers only the visible part. Use `Z` to undo, `R` to reset zoom and `Esc` to stop placing. **Delete** removes the whole selected racket. See **Keys and mouse** on the page.
 
 ### Stroke sets
 

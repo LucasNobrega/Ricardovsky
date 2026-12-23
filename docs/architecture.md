@@ -174,7 +174,7 @@ make pose VIDEO=data/clip.mp4   # -> data/poses/clip.mp4.json; prints frame coun
 | `version` | `1` |
 | `video`, `fps`, `frames`, `width`, `height` | source file name and its decoder properties; `frames` = decoded frame count |
 | `keypoints`, `skeleton` | the 17 COCO names, and the joint index pairs to draw |
-| `params` | `model`, `ultralytics`, `tracker`, `conf`, `max_gap_s`, `window_s`, `polyorder`, the stitch thresholds `max_wait_s`, `min_height`, `min_seed_s`, `max_overlap_s`, `players` (TLD-0008, TLD-0022), `commit`: everything needed to reproduce the run |
+| `params` | `model`, `ultralytics`, `tracker`, `conf`, `max_gap_s`, `window_s`, `polyorder`, the stitch thresholds `max_wait_s`, `min_height`, `min_seed_s`, `max_overlap_s`, `players` (TLD-0008, TLD-0022), `picks_missed` (the selections that are on nobody, per half; when all are, or nobody is found, the run fails and the earlier file stays), `commit`: everything needed to reproduce the run |
 | `id_switches` | frames where the stitched player changes tracker id |
 | `raw` | per frame, 17 × `[x, y, conf]` or `null` (not seen, or below `conf`) |
 | `smooth` | per frame, 17 × `[x, y]` or `null` |

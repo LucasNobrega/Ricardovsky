@@ -3,7 +3,7 @@ import json
 import math
 from dataclasses import asdict, replace
 
-from ricardovsky.domain.splits import components
+from ricardovsky.domain.splits import groups, reviewed
 from ricardovsky.engines.strokes import learned, supervision
 from ricardovsky.storage.data_dir import DataDir
 
@@ -25,14 +25,13 @@ def configure(args, spotters):
 
 
 def reserve(plan, args):
-    if not plan and (args.calibrate or args.hard_negatives or args.prioritize or args.multitask):
-        raise ValueError("calibration, mining, prioritization and multi-task training require a frozen split")
+    if not reviewed(plan) and (args.calibrate or args.hard_negatives or args.prioritize or args.multitask):
+        raise ValueError("calibration, mining, prioritization and multi-task training require a frozen split with reviewed intervals")
     if not args.calibrate:
         return set()
-    rows = plan["recordings"]
-    if rows.get(args.calibrate, {}).get("split") != "train":
+    if plan["recordings"].get(args.calibrate, {}).get("split") != "train":
         raise ValueError("calibration must use a frozen train recording")
-    return set(next(group for group in components(rows) if args.calibrate in group))
+    return set(next(group for group in groups(plan) if args.calibrate in group))
 
 
 def finish(net, splits, record, folder):

@@ -232,6 +232,13 @@ class Analytics(unittest.TestCase):
         frozen = self.snapshot()["stroke_failures"]
         self.assertEqual([g["name"] for g in frozen["groups"]["video"]], [["b.mp4"]])
         self.assertEqual((frozen["total"]["labels"], frozen["total"]["detections"]), (3, 3))
+        path = self.data.root / "splits" / "frozen.json"
+        doc = json.loads(path.read_text())
+        doc["recordings"]["b.mp4"]["reviewed"] = doc["recordings"]["a.mp4"]["reviewed"] = doc["recordings"]["secret.mp4"]["reviewed"] = []
+        path.write_text(json.dumps({**doc, "hash": fingerprint({k: v for k, v in doc.items() if k != "hash"})}))
+        whole = self.snapshot()["stroke_failures"]  # frozen without reviewed stretches: whole recordings, the final test still out
+        self.assertEqual([g["name"] for g in whole["groups"]["video"]], [["b.mp4"]])
+        self.assertEqual((whole["total"]["labels"], whole["total"]["detections"]), (7, 7))
 
     def test_validation_buckets(self):
         self.library()
@@ -244,8 +251,10 @@ class Analytics(unittest.TestCase):
         saved.write_text(json.dumps({"split_hash": sha, "export": "v1", "candidate": {
             "own": {"breakdown": {"low": [1, 5], "medium": [3, 2], "private": "secret"}}}}))
         self.assertEqual(self.snapshot()["diagnostics"]["failures"]["own"]["candidate"], {"low": [1, 5]})
-        path.write_text(json.dumps({"hash": "v2", "split_hash": sha, "videos": {}}))
+        added = {"added-later.mp4": {"split": "train", "frames": 2, "objects": 1}}
+        path.write_text(json.dumps({"hash": "v2", "split_hash": sha, "videos": added}))
         self.assertEqual(self.snapshot()["diagnostics"]["failures"], {})
+        self.assertEqual(self.snapshot()["diagnostics"]["racket"]["counts"]["train"], {"videos": 1, "frames": 2, "objects": 1})
 
     def test_empty(self):
         self.assertEqual(self.snapshot()["videos"], [])

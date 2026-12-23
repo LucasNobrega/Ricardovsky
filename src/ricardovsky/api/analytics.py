@@ -145,7 +145,7 @@ def snapshot(ctx):
         with ctx.db.session(read_only=True) as session:
             library = session.videos.recordings()
             if plan:
-                splits.check_library(plan["recordings"], library)
+                splits.check_library(plan, library)
             videos = inventory(session, plan, {} if plan else coverage.staged(ctx.data))
             feedback(session, videos)
             failures = stroke_failures(session, plan, videos)

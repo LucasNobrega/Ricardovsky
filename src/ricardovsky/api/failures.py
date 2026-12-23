@@ -5,6 +5,7 @@ from collections import Counter
 
 from ricardovsky.api.review import disagreements, overlap
 from ricardovsky.domain.matching import AS_CLASS
+from ricardovsky.domain.splits import reviewed
 
 ENOUGH = 30  # labelled strokes: with fewer, a recall is known to ±18 points at best (95%)
 GROUPS = {  # table: (video, stroke type) -> the group's name, in parts; None: not filled in
@@ -78,14 +79,16 @@ def table(rows, by):
 
 def stroke_failures(session, plan, videos):
     """{checked: when, total, groups: {table: lines}, unchecked: [filename]}, or None before the first make check-strokes.
-    videos: the inventory, without the final test. With a frozen split only its reviewed footage counts."""
+    videos: the inventory, without the final test. With a frozen split only its reviewed footage counts, when it says which."""
     known, rows, checked = {v["id"]: v for v in videos}, [], {}
     for r in session.reviews.videos():
         if r["id"] not in known:
             continue
         v, checked[r["id"]] = known[r["id"]], r["checked_at"]
         labels, detected = session.reviews.strokes(r["truth"]), session.reviews.strokes(r["checked"])
-        for a, b in plan["recordings"][v["filename"]]["reviewed"] if plan else [(float("-inf"), float("inf"))]:
+        # as in training: a plan without reviewed stretches, or a recording added since the freeze, counts whole
+        spec = plan["recordings"].get(v["filename"]) if reviewed(plan) else None
+        for a, b in spec["reviewed"] if spec else [(float("-inf"), float("inf"))]:
             rows += [(v, o) for o in outcomes([x for x in labels if a <= x["start_s"] and x["end_s"] <= b],
                                               [d for d in detected if a <= d["contact_s"] < b], json.loads(r["untracked"] or "[]"))]
     if not checked:

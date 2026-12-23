@@ -70,6 +70,7 @@ Scored with PCK@0.1, the share of keypoints within 0.1 of the racket box's longe
 | | | | RacketVision test (892) | 0.655 | 0.883 | handle 0.414 | test, after promotion: below run 1's 0.682 |
 | 2026-12-23 | Kaggle run 4: 61 epochs on a T4 in 4.7 h, best epoch 46, batch 16, imgsz 960 | RacketVision + 1,147 of our frames | Our val (135) | 0.816 | 0.881 | left 0.722 | beat run 1, then lost to run 3 by 3 keypoints of 662 |
 | | | | RacketVision val (767) | 0.693 | 0.919 | handle 0.456 | |
+| | | | RacketVision test (892) | 0.669 | 0.918 | handle 0.428 | test, scored for the comparison below |
 | 2026-12-23 | Kaggle run 1, re-scored as the baseline | | Our val (135) | 0.770 | 0.830 | right 0.656 | replaced |
 | 2026-12-21 | Kaggle run 2: 106 epochs on a T4 in 6.9 h, batch 16, imgsz 960. Meant for the new labels, but Kaggle mounted the old dataset version | RacketVision + the same 377 frames as run 1 | RacketVision val (767) | 0.702 | 0.922 | handle 0.494 | kept run 1: 0.702 < 0.707 |
 | | | | Our val (19) | 0.269 | 0.316 | | |
@@ -88,6 +89,30 @@ What runs 3 and 4 say:
 - **Our labels help on our videos:** 0.770 to 0.822, and 9 of 16 small rackets found instead of 2.
 - **They cost a little on broadcast footage:** 0.682 to 0.655 on RacketVision's test set, which does not decide the promotion.
 - **373 more labelled frames gave no measurable gain** (runs 3 and 4 are level on our validation set). It is one run each.
+
+### Run 3 (installed) against run 4 (the candidate), 2026-12-23
+
+**The data can't tell them apart, so run 3 stays.** Differences are run 4 minus run 3. The range (95%) comes from resampling whole moments of our videos (frames under 0.5 s apart count as one) or whole RacketVision clips, 20,000 times. Through a tracker, found means shown, and the practice video was scored on clips of a second each side of its labels.
+
+| Scored on | Run 1 | Run 3 | Run 4 | PCK difference | Rackets found |
+|---|---|---|---|---|---|
+| Our val: 135 rackets, 25 moments, 2 videos | 0.770 | 0.822 | 0.816 | -0.006 (-0.071 to +0.041) | -0.022 (-0.090 to +0.008) |
+| RacketVision val: 767 rackets, 35 clips | 0.707 | 0.712 | 0.693 | -0.018 (-0.035 to -0.001) | -0.004 (-0.021 to +0.014) |
+| RacketVision test: 892 rackets, 43 clips | 0.682 | 0.655 | 0.669 | +0.014 (-0.019 to +0.061) | +0.035 (-0.002 to +0.087) |
+| Our val through the app's default tracker (`measured`), near player, 114 rackets | 0.893 | 0.891 | 0.904 | +0.013 (-0.021 to +0.059) | +0.009 (0 to +0.050) |
+| Our val through `held` (`motion` pipeline), near player, 116 rackets | 0.854 | 0.847 | 0.873 | +0.026 (-0.014 to +0.095) | 0 |
+
+- **By video:** the Ferrer backhand 0.963 against 0.951 (87 rackets), the Alcaraz and Ruud practice 0.564 against 0.568 (48).
+- **By size** (longer side): under 64 px 0.412 against 0.325 (16 rackets), 64 to 128 px 0.642 against 0.733 (26), larger 0.939 against 0.922 (93).
+- **By keypoint:** run 4 is lower on the top (-0.045), bottom (-0.023) and handle (-0.060), level on the left (+0.008) and higher on the right (+0.092). The top's range alone leaves out zero, one of many looked at.
+- **One shot carries run 4's gains.** Run 4 gains 13 keypoints on 19 frames in a row (0.3 s) of one player walking, where run 3 misplaces the right side of the head, and loses 17 on all the rest. Without that shot, a check made after seeing the result, run 4 is behind on our val by 0.030 (0.007 to 0.086) and level through both trackers (-0.004 and -0.002).
+
+How far to trust our validation set:
+- **It only shows large differences:** about 0.08 or more, 4 times in 5. With separate moments from more videos, if they vary as these do, about 150 would show a difference of 0.03 and 330 one of 0.02. Today's 0.006 would need about 3,600, which isn't worth labelling.
+- **The PCK reads high.** 62 of its 123 frames with a racket repeat the label before, because the player stands still. 56 of those are easy Ferrer frames where every model scores 1. On the other 73 rackets the three score 0.582, 0.690 and 0.673.
+- **False boxes can't be counted.** 51 frames are labelled as having no racket, and run 3 puts a box on 45 of them, run 4 on 44. In at least 41 the player walks with the racket in plain view, so the label is missing. PCK isn't affected.
+- **Training has the same fault.** 154 of run 4's training frames have an empty label. Run 1 is at least 0.5 sure of a racket in 22 of them, and by eye at least 14 of those show one. Whether that held run 4 back wasn't tested.
+- **Neither score is fully independent.** Both runs picked their best epoch on validation: run 3 with 30 of these 174 frames, run 4 with all of them.
 
 ### Near-racket coverage on our clips (2026-12-21)
 

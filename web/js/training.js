@@ -292,12 +292,14 @@ class FrameEditor {
       this.sel = -1;
       this.placing = null;
     });
-    this.save("done");
+    this.save("done", true);
   }
 
-  async save(status) {
+  async save(status, empty = false) {
     const f = this.cur;
     if (!f || this.drag) return;
+    // N on frames nobody boxed once saved dozens as "no racket" with the racket in plain view
+    if (status === "done" && !this.objects.length && !empty) return say($("msg"), "Nothing is boxed. 0 saves it as none here, S skips it.");
     if (status === "done" && this.source === "guess" && this.objects.length && !this.asked) {
       this.asked = true;
       return say($("msg"), "The guess unchanged: is every racket in the frame boxed? N again to save it.");

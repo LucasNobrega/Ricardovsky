@@ -77,7 +77,7 @@ class Experiments(unittest.TestCase):
 
     def test_group(self):
         args = SimpleNamespace(calibrate="a")
-        rows = {n: {"players": [player], "source": n, "session": n, "split": role}
+        rows = {n: {"players": [player], "source": n, "session": n, "split": role, "reviewed": [[0, 4]]}
                 for n, player, role in [("a", "1", "train"), ("b", "1", "train"), ("c", "2", "validation")]}
         self.assertEqual(stroke_options.reserve({"recordings": rows}, args), {"a", "b"})
         args.calibrate = "c"
@@ -97,7 +97,7 @@ class Experiments(unittest.TestCase):
         roles = {"a": "train", "b": "train", "c": "validation", "d": "test"}
         rows = {n: {"players": [n], "source": n, "session": n, "split": role, "duration_s": 4,
                     "reviewed": [[0, 4]]} for n, role in roles.items()}
-        session.videos.recordings.return_value = {n: {"duration_s": 4} for n in roles}
+        session.videos.recordings.return_value = {n: {"duration_s": 4, "player_id": None} for n in roles}
         session.videos.cameras.return_value = {}
         session.videos.viewpoints.return_value = {"c": "front"}
         session.court.shots_of.return_value = []

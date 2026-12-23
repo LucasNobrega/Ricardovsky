@@ -78,12 +78,11 @@ def visible(session):
     """The library without the frozen final test, or Invalid when the split cannot be verified."""
     try:
         plan = splits.load(App.get().data)
-        if plan:
-            splits.check_library(plan["recordings"], session.videos.recordings())
+        role = splits.roles(plan, session.videos.recordings()) if plan else {}
     except (ValueError, TypeError, KeyError) as e:
         raise Invalid(f"Check the recording split. {e}") from e
     return [v for v in session.reviews.videos()
-            if not plan or plan["recordings"].get(v["filename"], {}).get("split") in ("train", "validation")]
+            if not plan or role.get(v["filename"]) in ("train", "validation")]
 
 
 @router.get("/api/review")
