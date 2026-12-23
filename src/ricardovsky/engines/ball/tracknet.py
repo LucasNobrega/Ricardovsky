@@ -2,6 +2,7 @@
 that sees the background and the last 4 frames and outputs a heatmap of the ball in the last one. Chosen in the
 TLD-0011 spike: F1 0.918 on RacketVision's tennis test clips, against 0.867 for WASB and 0.692 for YOLO.
 The video and weights in, ball candidates per frame in source pixels out. OpenCV, numpy; torch in tracknet_model."""
+import hashlib
 from collections import deque
 from dataclasses import dataclass
 
@@ -21,6 +22,7 @@ class TrackNetParams:
     thr: float = 0.5  # heatmap threshold of a candidate blob
     colour: bool = True  # add moving, round yellow-green candidates in close-ups
     batch: int = 8  # frames per GPU batch (16 runs out of the GTX 1060's memory)
+    weights: str = ""  # a file in data/models, of any width (make train-ball, TLD-0045); "": RacketVision's
 
 
 class Background:
@@ -63,9 +65,17 @@ class TrackNetV3Detector(BallDetector):
     def weights(self, models):
         from ricardovsky.engines.ball import tracknet_model
 
+        if self.params.weights:
+            self.own = models / self.params.weights
+            if not self.own.is_file():
+                raise FileNotFoundError(f"[ball] weights: no {self.own} (make train-ball trains one; \"\" is RacketVision's)")
+            return self.own
         return tracknet_model.fetch(models / self.FILE, self.URL, self.SHA256)
 
     def record(self):
+        if self.params.weights:
+            return {"ball_model": self.params.weights, "ball_sha256": hashlib.sha256(self.own.read_bytes()).hexdigest(),
+                    "ball_colour": self.params.colour}
         return {"ball_model": self.URL, "ball_sha256": self.SHA256, "ball_colour": self.params.colour}
 
     @staticmethod

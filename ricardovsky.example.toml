@@ -78,6 +78,7 @@ events = "court"                         # registered: court (hit or bounce wher
 thr = 0.5                                # heatmap threshold of a candidate
 colour = true                            # add moving round yellow-green candidates on close views
 batch = 8                                # frames per GPU batch
+weights = ""                             # "": RacketVision's network; or a file in data/models from make train-ball, e.g. "ball-runs/ball-tracknet-d32.pt": narrower, faster (TLD-0045)
 max_speed = 2.5                          # frame widths per second, at most, between two detections
 max_gap_s = 0.2                          # the longest gap inside a flight filled from its fit, seconds
 tol = 0.01                               # frame widths: a detection this far from its flight is off it

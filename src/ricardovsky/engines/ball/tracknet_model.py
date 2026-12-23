@@ -31,6 +31,9 @@ class TrackNetV3(nn.Module):
         self.up_block_3, self.predictor = Block(3 * d, d, 2), nn.Conv2d(d, SEQ, 1)
 
     def forward(self, x):
+        return torch.sigmoid(self.logits(x))[:, -1]  # trained on the last frame only
+
+    def logits(self, x):
         pool, up = nn.functional.max_pool2d, nn.functional.interpolate
         x1 = self.down_block_1(x)
         x2 = self.down_block_2(pool(x1, 2))
@@ -39,14 +42,15 @@ class TrackNetV3(nn.Module):
         x = self.up_block_1(torch.cat([up(x, scale_factor=2), x3], 1))
         x = self.up_block_2(torch.cat([up(x, scale_factor=2), x2], 1))
         x = self.up_block_3(torch.cat([up(x, scale_factor=2), x1], 1))
-        return torch.sigmoid(self.predictor(x))[:, -1]  # trained on the last frame only
+        return self.predictor(x)
 
 
 def load(weights):
-    """The network on the GPU if there is one, in eval mode, with its weights."""
+    """The network on the GPU if there is one, in eval mode, with its weights, as wide as they are (TLD-0045)."""
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = TrackNetV3().to(dev).eval()
-    model.load_state_dict(torch.load(weights, map_location=dev, weights_only=True))
+    state = torch.load(weights, map_location=dev, weights_only=True)
+    model = TrackNetV3(state["predictor.weight"].shape[1]).to(dev).eval()
+    model.load_state_dict(state)
     return model, dev
 
 
