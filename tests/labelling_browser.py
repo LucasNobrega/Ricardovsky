@@ -296,6 +296,7 @@ def carry_racket(page):
     assert [round(v) for v in cut["points"][0]] == [50, -20, 0] and cut["points"][2][2] == 2, cut
     assert cut["box"][1] == 0 and cut["box"][3] < 70, cut
     n = len(saved)
+    page.keyboard.press("Delete")  # the copy of the previous frame's racket
     page.keyboard.press("n")  # nothing boxed: only 0 says there is no racket
     expect(page.locator("#msg")).to_contain_text("Nothing is boxed")
     expect(info).to_contain_text("frame 7")
