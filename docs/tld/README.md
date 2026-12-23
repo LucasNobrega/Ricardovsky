@@ -47,4 +47,4 @@
 | [0043](0043-run-all-steps.md) | Run every step of a video, or of several, in one action | Implemented | [#148](https://github.com/LucasNobrega/Ricardovsky/pull/148) |
 | [0044](0044-kaggle-run.md) | Train the racket model on Kaggle with one command | Implemented | [#151](https://github.com/LucasNobrega/Ricardovsky/pull/151) |
 | [0045](0045-small-ball-net.md) | A narrower ball network, taught by today's | Implemented | [#155](https://github.com/LucasNobrega/Ricardovsky/pull/155) |
-| [0046](0046-frozen-evaluation.md) | The frozen evaluation set | Proposed | — |
+| [0046](0046-frozen-evaluation.md) | The frozen evaluation set | Proposed | [#161](https://github.com/LucasNobrega/Ricardovsky/pull/161) |

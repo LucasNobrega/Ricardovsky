@@ -1,6 +1,6 @@
 # TLD-0046: The frozen evaluation set
 
-**Status:** Proposed · **Date:** 2026-12-23 · Uses the split file of [TLD-0037](0037-evaluation-integrity.md), never frozen until now
+**Status:** Proposed · **Date:** 2026-12-23 · **PR:** [#161](https://github.com/LucasNobrega/Ricardovsky/pull/161) · Uses the split file of [TLD-0037](0037-evaluation-integrity.md), never frozen until now
 
 ## Goal
 Our racket validation score rests on 2 recordings: 174 labelled frames, but only 37 moments at least 0.5 s apart. The last promotion was decided by 3 keypoints of 662. Freeze a validation set of many different recordings, and a final test kept apart, for the racket detector and the stroke spotter.
