@@ -13,7 +13,7 @@ import numpy as np
 from ricardovsky.domain import court as model
 from ricardovsky.domain.geometry import Court, CourtCameras, courts, follow
 from ricardovsky.domain.movement import court_track, near_only, on_court, the_players
-from ricardovsky.engines.pose.contract import has_player, unfollowed
+from ricardovsky.engines.pose.contract import gaps, has_player, unfollowed
 
 
 class Cancelled(Exception):
@@ -84,14 +84,25 @@ class PoseStep(Step):
         far = doc["far"] and sum(any(p is not None for p in f) for f in doc["far"]["raw"][::k])
         n = len(picks["near"]) + len(picks["far"])
         missed = unfollowed(doc)
-        last = picks["near"] and np.flatnonzero(~np.isnan(raw[:, 0, 0]))[-1] / doc["fps"]  # a cut can end the track for good
-        return (f"{seen}/{len(raw[::k])} frames{f' (posed 1 in {k}, the rest filled in)' * (k > 1)}, {len(doc['id_switches'])} id switches"
+        return (f"{seen}/{len(raw[::k])} frames ({seen / len(raw[::k]):.0%}{f', posed 1 in {k}, the rest filled in' * (k > 1)}), "
+                f"{len(doc['id_switches'])} id switches"
                 + (f", from {n} pick{'s' * (n != 1)}" if n else "")
-                + (f", player last seen at {last:.0f} of {len(raw) / doc['fps']:.0f} s" if picks["near"] else "")
-                + (f"; NOT followed: {missed}" if missed else "")
+                + (f"; NOT followed: {missed}" if missed else "") + gap_note(doc, picks["near"])
                 + (f"; far player in {far} frames" if doc["far"] else "")
                 + (f"; near half: person 1 in {share(doc['people']):.0%} of frames (TLD-0035)" if doc.get("people") else "")
                 + court_note(shots))
+
+
+def gap_note(doc, picked):
+    """Where the player is missing for a second or more. A selection is followed to the next camera cut and no further
+    (TLD-0023), so there it says what to do. Without one it does not: selecting someone turns the automatic choice off."""
+    lost, fps = gaps(doc, doc["fps"]), doc["fps"]
+    if not lost:
+        return ""
+    first, _ = max(lost, key=lambda g: g[1] - g[0])
+    return (f"; {'player lost' if picked else 'no player'} for {sum(b - a + 1 for a, b in lost) / fps:.0f} s in {len(lost)} "
+            f"place{'s' * (len(lost) != 1)}, the longest from {first / fps:.2f} s"
+            + (": if they are in the picture, select them again (Go to next gap) or use Back to automatic" if picked else ""))
 
 
 def share(people):

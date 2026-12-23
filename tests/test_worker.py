@@ -180,9 +180,9 @@ def test_failure_keeps_previous_file():
         assert job(jid)["status"] == "failed" and job(jid)["message"].startswith(msg), job(jid)
 
 
-def body_pose(people, picks=None, court=False):
-    """The Body pose job of a.mp4 on 1 s of a 60 fps video (posed on every 2nd frame): the real step, stitcher and
-    contract; people: {track id: box}, each standing still."""
+def body_pose(people, picks=None, court=False, cut=180):
+    """The Body pose job of a.mp4 on 3 s of a 60 fps video (posed on every 2nd frame): the real step, stitcher and
+    contract; people: {track id: box}, each standing still until the frame cut."""
     from ricardovsky.domain.geometry import Court
     from ricardovsky.engines.pose.pipeline import PosePipeline
     from ricardovsky.engines.pose.smooth import SavitzkyGolaySmoother
@@ -195,16 +195,16 @@ def body_pose(people, picks=None, court=False):
             return "fake"
 
         def track(self, video, progress=None, stride=1):
-            n = 60 // stride
+            n = cut // stride
             return ({t: dict.fromkeys(range(n), box) for t, box in people.items()},
-                    {(t, i): np.array([[*box[:2], 0.9]] * 17) for t, box in people.items() for i in range(n)}, n)
+                    {(t, i): np.array([[*box[:2], 0.9]] * 17) for t, box in people.items() for i in range(n)}, 180 // stride)
 
     pipe = PosePipeline(Tracker(), HeightStitcher(PoseParams()), SavitzkyGolaySmoother(PoseParams()))
-    pipe.probe = lambda video: (60.0, 60, 1280, 720)
+    pipe.probe = lambda video: (60.0, 180, 1280, 720)
     with db.connect() as con:
         con.execute("DELETE FROM court_shots WHERE video_id = ?", (VIDEO["a.mp4"],))
         if court:
-            con.execute("INSERT INTO court_shots (video_id, start_frame, end_frame, keypoints, score) VALUES (?, 0, 60, ?, 1)",
+            con.execute("INSERT INTO court_shots (video_id, start_frame, end_frame, keypoints, score) VALUES (?, 0, 180, ?, 1)",
                         (VIDEO["a.mp4"], json.dumps(Court.default(1280, 720).keypoints)))
         con.execute("UPDATE videos SET picks = ? WHERE id = ?", (picks and json.dumps(picks), VIDEO["a.mp4"]))
     return run_with(PoseStep(App.get(), pipe), queue("a.mp4"))
@@ -230,13 +230,22 @@ def test_failed_selection_keeps_previous_file():
 
 def test_partly_followed_selection_is_reported():
     """One selection on the player (on the last frame), one on nobody, a far one without a court: done, and said so."""
-    j = body_pose({1: PLAYER}, {"near": [[59, *PLAYER[:2]], [30, 900, 100]], "far": [[12, *FAR[:2]]]})
-    assert j["status"] == "done" and "30/30 frames" in j["message"] and "from 3 picks, player last seen at 1 of 1 s" in j["message"], j
+    j = body_pose({1: PLAYER}, {"near": [[179, *PLAYER[:2]], [30, 900, 100]], "far": [[12, *FAR[:2]]]})
+    assert j["status"] == "done" and j["message"].startswith("90/90 frames (100%, posed 1 in 2") and "lost" not in j["message"], j
     assert "NOT followed: player selected at 0.50 s: nobody" in j["message"], j
     assert "far player selected at 0.20 s: needs the court" in j["message"], j
     assert json.loads(pose_file())["params"]["picks_missed"] == {"near": [[30, 900, 100]], "far": [[12, *FAR[:2]]]}
     j = body_pose({1: PLAYER, 2: FAR}, {"near": [[30, *PLAYER[:2]]], "far": [[30, *FAR[:2]]]}, court=True)
-    assert j["status"] == "done" and "NOT followed" not in j["message"] and "far player in 30 frames" in j["message"], j
+    assert j["status"] == "done" and "NOT followed" not in j["message"] and "far player in 90 frames" in j["message"], j
+
+
+def test_a_lost_player_is_reported():
+    """A selection is followed to a camera cut and not after it: the job says how long the player is lost and from when."""
+    j = body_pose({1: PLAYER}, {"near": [[30, *PLAYER[:2]]], "far": []}, cut=60)
+    assert j["status"] == "done" and j["message"].startswith("30/90 frames (33%"), j
+    assert "player lost for 2 s in 1 place, the longest from 0.98 s: if they are in the picture, select them again" in j["message"], j
+    j = body_pose({1: PLAYER}, cut=60)  # automatic: the same fact, but one selection would turn the automatic choice off
+    assert "no player for 2 s in 1 place, the longest from 0.98 s" in j["message"] and "select" not in j["message"], j
 
 
 def test_steps_refuse_an_empty_pose():

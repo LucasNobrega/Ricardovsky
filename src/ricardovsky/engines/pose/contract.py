@@ -34,6 +34,13 @@ def has_player(track):
     return any(any(joints or []) for joints in track["smooth"])
 
 
+def gaps(track, least):
+    """[(first, last)]: the stretches of least frames or more without the player, as the Strokes page counts them (gaps()
+    in people.js)."""
+    seen = [f for f, joints in enumerate(track["smooth"]) if any(joints or [])]
+    return [(a + 1, b - 1) for a, b in zip([-1, *seen], [*seen, len(track["smooth"])]) if b - a - 1 >= least]
+
+
 def unfollowed(doc):
     """The owner's selections (#49) that the run could not follow: which, when, and what to do. "" when there are none."""
     out = []
