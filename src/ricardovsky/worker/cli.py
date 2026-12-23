@@ -26,6 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from ricardovsky.app import App
+from ricardovsky.domain.splits import LINKS
 from ricardovsky.storage.data_dir import DataDir
 from ricardovsky.storage.experiments import digest
 from ricardovsky.worker import kaggle, splits
@@ -87,6 +88,7 @@ def split_dataset(args):
     mode.add_argument("--init", action="store_true", help="write an editable private inventory")
     mode.add_argument("--freeze", action="store_true", help="save the checked assignment once")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--by", choices=LINKS, default="player", help="keep players and footage apart, or footage alone (TLD-0046)")
     a = p.parse_args(args)
     try:
         splits.plan(CTX, a)
@@ -342,6 +344,8 @@ def dataset_racket(args):
         rows = s.labels.done("racket")
     assignment, split_hash = engines(lambda: splits.racket_partition(CTX))
     if assignment is not None:
+        if out := {r["filename"] for r in rows} - assignment.keys():
+            print("left out, no place in the frozen split:", ", ".join(sorted(out)))
         rows = [r for r in rows if r["filename"] in assignment]
         if not rows:
             sys.exit("no racket annotations in this split")
@@ -406,8 +410,10 @@ def train_racket(args):
         for name, root in validation.items():
             breakdown = {}
             pck, per, recall, n = t.pck(weights, split="val", root=root, diagnostics=breakdown)
-            out[name] = {"breakdown": breakdown, "pck": pck, "per_keypoint": per, "box_recall": recall, "rackets": n}
-            print(f"  {name} validation: PCK@0.1 {pck:.3f} {per}, box recall {recall:.3f} over {n} rackets", flush=True)
+            each = breakdown.pop("recordings", [])
+            out[name] = {"breakdown": breakdown, "pck": pck, "per_keypoint": per, "box_recall": recall, "rackets": n,
+                         "recordings": len(each), "pck_per_recording": sum(each) / len(each) if each else None}
+            print(f"  {name} validation: PCK@0.1 {pck:.3f} {per}, box recall {recall:.3f} over {n} rackets{averaged(each)}", flush=True)
         return out
 
     current = DATA.models / YoloRacketDetector.FILE
@@ -415,6 +421,9 @@ def train_racket(args):
     new = scores(best)
     print("current model:")
     cur = scores(current) if current.is_file() else None
+    if cur and expected and not from_split(current, expected):
+        print("  it did not train with this split, so it may know our validation recordings: RacketVision's validation decides")
+        cur.pop("own", None)
     ok, why = better(new, cur, CTX.settings.labelling.min_test_rackets)
     commit = subprocess.run(["git", "describe", "--always", "--dirty"], check=False, capture_output=True, text=True).stdout.strip()
     datasets = [{"name": "racketvision"}] + ([{"name": "racket-own", **{k: v for k, v in json.loads((own / "manifest.json").read_text()).items()
@@ -431,6 +440,18 @@ def train_racket(args):
         print(f"kept the current model ({why}); the new weights stay in {best}")
 
 
+def averaged(each):
+    """Frames of one recording look alike: the mean of the recordings' own scores, beside the pooled one."""
+    return f"; {sum(each) / len(each):.3f} as the mean of {len(each)} recordings" if each else ""
+
+
+def from_split(model, expected):
+    """Whether these weights are the ones promoted from training with this frozen split."""
+    record = model.with_suffix(".json")
+    record = json.loads(record.read_text()) if record.is_file() else {}
+    return record.get("sha256") == digest(model.read_bytes()) and any(d.get("split_hash") == expected for d in record["datasets"])
+
+
 @command("final-racket")
 def final_racket(args):
     """Score the selected detector on the frozen local test frames, without training or promotion."""
@@ -444,14 +465,15 @@ def final_racket(args):
     if not expected:
         p.error("final scoring needs a frozen local dataset")
     model = DATA.models / YoloRacketDetector.FILE
-    record = json.loads(model.with_suffix(".json").read_text())
-    if record.get("sha256") != digest(model.read_bytes()) or not any(d.get("split_hash") == expected for d in record["datasets"]):
+    if not from_split(model, expected):
         p.error("the promoted model does not belong to this frozen split")
     t = RacketTrainer(DATA.root / "datasets" / "racketvision" / "tennis", DATA.root / "datasets" / "racket-yolo")
-    pck, per, recall, n = t.pck(model, split="test", root=own)
+    breakdown = {}
+    pck, per, recall, n = t.pck(model, split="test", root=own, diagnostics=breakdown)
     if not n:
         p.error("no test rackets to score")
-    print(f"Final test {expected}: PCK@0.1 {pck:.3f} {per}, box recall {recall:.3f} over {n} rackets")
+    print(f"Final test {expected}: PCK@0.1 {pck:.3f} {per}, box recall {recall:.3f} over {n} rackets"
+          + averaged(breakdown.get("recordings", [])))
 
 
 @command("benchmark-racket")

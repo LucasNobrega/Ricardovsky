@@ -127,20 +127,22 @@ class RacketTrainer:
     def pck(self, weights, split="test", alpha=0.1, imgsz=960, root=None, diagnostics=None):
         """Keypoint accuracy on a split of a YOLO pose set (root, default RacketVision's): for each labelled racket, the
         predicted racket with the best box IoU (>= 0.5); a keypoint is right within alpha x the longer side of its box.
-        Returns (pck, per-keypoint pck, box recall, n)."""
+        Returns (pck, per-keypoint pck, box recall, n). diagnostics: the failure counts, and the pck of each recording."""
         from ultralytics import YOLO
         root, model, score = Path(root or self.out), YOLO(str(weights)), Pck(alpha)
         failures = FailureCounts(alpha) if diagnostics is not None else None
+        clips = {}
         for img in sorted((root / "images" / split).glob("*.jpg")):
             lines = (root / "labels" / split / f"{img.stem}.txt").read_text().split("\n")
             gts = [np.array(ln.split()[1:], float) for ln in lines if ln.strip()]
             if gts or failures:
                 prediction = model.predict(str(img), imgsz=imgsz, verbose=False, conf=0.25)[0]
                 score.add(prediction, gts)
+                clips.setdefault(img.stem.rpartition("_")[0], Pck(alpha)).add(prediction, gts)  # <recording>_<frame>
                 if failures:
                     failures.add(prediction, gts)
         if failures:
-            diagnostics.update(failures.rows)
+            diagnostics.update(failures.rows, recordings=[c.result()[0] for c in clips.values() if c.seen.any()])
         return score.result()
 
 

@@ -2,7 +2,7 @@
 import json
 import re
 
-from ricardovsky.domain.splits import PARTITIONS, components
+from ricardovsky.domain.splits import PARTITIONS, groups
 
 
 def racket_export(ctx, plan):
@@ -13,18 +13,19 @@ def racket_export(ctx, plan):
         doc = json.loads(path.read_text())
         if doc.get("split_hash") != (plan["hash"] if plan else None):
             return {"state": "stale"}
-        groups = {"train": [], "val": [], "test": []}
+        split = {n: r["split"] for n, r in plan["recordings"].items()} if plan else {}
+        videos = {"train": [], "val": [], "test": []}
         for name, row in doc["videos"].items():
             role = row["split"]
-            if plan and plan["recordings"][name]["split"] != ("validation" if role == "val" else role):
+            if plan and split.get(name, "train") != ("validation" if role == "val" else role):  # new ones train
                 return {"state": "stale"}
             if row["frames"] > 0:
-                groups[role].append(row)
+                videos[role].append(row)
         totals = {role: {"videos": len(rows), "frames": sum(r["frames"] for r in rows),
-                         "objects": sum(r["objects"] for r in rows)} for role, rows in groups.items() if role != "test"}
-        return {"state": "ready", "test_videos": len(groups["test"]), "counts": totals,
+                         "objects": sum(r["objects"] for r in rows)} for role, rows in videos.items() if role != "test"}
+        return {"state": "ready", "test_videos": len(videos["test"]), "counts": totals,
                 "minimum": ctx.settings.labelling.min_test_rackets,
-                "largest": max((row["objects"] for row in groups["val"]), default=0)}
+                "largest": max((row["objects"] for row in videos["val"]), default=0)}
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return {"state": "invalid"}
 
@@ -32,9 +33,8 @@ def racket_export(ctx, plan):
 def diagnostics(ctx, plan, videos):
     out = {"racket": racket_export(ctx, plan), "failures": racket_results(ctx, plan)}
     if plan:
-        rows = plan["recordings"]
-        groups = [rows[group[0]]["split"] for group in components(rows)]
-        out["groups"] = {role: groups.count(role) for role in PARTITIONS}
+        found = [plan["recordings"][group[0]]["split"] for group in groups(plan)]
+        out["groups"] = {role: found.count(role) for role in PARTITIONS}
         out["coverage"] = {}
         for role in ("train", "validation"):
             pool = [v for v in videos if v["split"] == role]

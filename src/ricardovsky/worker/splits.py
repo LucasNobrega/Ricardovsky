@@ -4,10 +4,16 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from ricardovsky.domain.splits import PARTITIONS, components, partition, reviewed_labels
+from ricardovsky.domain.splits import (
+    PARTITIONS,
+    groups,
+    partition,
+    reviewed,
+    reviewed_labels,
+)
 from ricardovsky.storage import coverage
 from ricardovsky.storage.experiments import digest, fingerprint
-from ricardovsky.storage.splits import check_library, load
+from ricardovsky.storage.splits import check_library, load, roles
 
 
 def save_new(path, doc):
@@ -20,18 +26,21 @@ def save_new(path, doc):
 
 def summarize(doc, library):
     rows = doc["recordings"]
-    check_library(rows, library)
-    groups = list(components(rows))
-    validation = [g for g in groups if rows[g[0]]["split"] == "validation"]
-    print(f"{len(groups)} independent groups, split {doc['hash']}")
+    check_library(doc, library)
+    linked = groups(doc)
+    validation = [g for g in linked if rows[g[0]]["split"] == "validation"]
+    print(f"{len(linked)} independent groups, split {doc['hash']}")
     if len(validation) == 1:
         print("Warning: validation has one independent group. Add another independent recording before drawing conclusions.")
+    people = {n: {p.strip().casefold() for p in r["players"]} for n, r in rows.items()}
+    trained = set().union(*(people[n] for n, r in rows.items() if r["split"] == "train"))
     for split in PARTITIONS:
         selected = [n for n, r in rows.items() if r["split"] == split]
         seconds = sum(b - a for n in selected for a, b in rows[n]["reviewed"])
-        players = {p.strip().casefold() for n in selected for p in rows[n]["players"]}
-        print(f"{split}: {len(selected)} recordings, {len(players)} players, {seconds:g} reviewed seconds: {', '.join(sorted(selected))}")
-        if not seconds and any(r["reviewed"] for r in rows.values()):
+        players = set().union(*(people[n] for n in selected))
+        apart = "" if split == "train" else f" ({sum(not people[n] & trained for n in selected)} recordings without a player of train)"
+        print(f"{split}: {len(selected)} recordings, {len(players)} players{apart}, {seconds:g} reviewed seconds: {', '.join(sorted(selected))}")
+        if not seconds and reviewed(doc):
             raise ValueError(f"missing reviewed intervals for {split}")
 
 
@@ -67,33 +76,36 @@ def prepare(ctx, args):
             raise ValueError("refusing to replace an existing frozen split")
         doc = load(ctx.data)
     else:
-        rows = partition(json.loads(draft.read_text()), args.seed)
-        doc = {"schema": 1, "seed": args.seed, "recordings": rows}
+        rows = partition(json.loads(draft.read_text()), args.seed, args.by)
+        doc = {"schema": 1, "seed": args.seed, "by": args.by, "recordings": rows}
         doc["hash"] = fingerprint(doc)
     summarize(doc, library)
     if args.freeze:
         # Before publishing, verify annotation boundaries even on the reserved clips.
-        if any(r["reviewed"] for r in doc["recordings"].values()):
+        if reviewed(doc):
             with ctx.db.session(read_only=True) as session:
                 select(session, doc, set(PARTITIONS))
         save_new(frozen, doc)
         print(f"Frozen -> {frozen}")
 
 
-def select(session, doc, roles):
+def select(session, doc, wanted):
+    """The labelled videos of these partitions. Reviewed stretches limit the recordings they were declared for. A plan
+    without any, or a recording added since, counts whole."""
     if doc is None:
         return session.strokes.labelled()
     rows = doc["recordings"]
-    check_library(rows, session.videos.recordings())
-    names = {n for n, r in rows.items() if r["split"] in roles and r["reviewed"]}
-    if roles - {rows[n]["split"] for n in names}:
-        raise ValueError(f"missing reviewed footage for requested partitions: {sorted(roles)}")
-    videos = session.strokes.labelled(names)
+    split = {n: s for n, s in roles(doc, session.videos.recordings()).items()
+             if s in wanted and (n not in rows or rows[n]["reviewed"] or not reviewed(doc))}
+    if wanted - {split[n] for n in split.keys() & rows.keys()}:
+        raise ValueError(f"missing reviewed footage for requested partitions: {sorted(wanted)}")
+    videos = session.strokes.labelled(set(split))
     for v in videos:
-        row = rows[v["filename"]]
-        v.update(reviewed=row["reviewed"], duration_s=row["duration_s"], players=row["players"])
-        v["labels"] = reviewed_labels(v["labels"], row["reviewed"])
-    return videos
+        row = rows.get(v["filename"])
+        if row and row["reviewed"]:
+            v.update(reviewed=row["reviewed"], duration_s=row["duration_s"], players=row["players"])
+            v["labels"] = reviewed_labels(v["labels"], row["reviewed"])
+    return [v for v in videos if v["labels"] or "reviewed" in v]
 
 
 def check_weights(data, spotter, doc):
@@ -105,7 +117,7 @@ def check_weights(data, spotter, doc):
     path = Path(spotter.params.weights) if spotter.params.weights else data.models / FILE
     record = json.loads(path.with_suffix(".json").read_text())
     if record.get("split_hash") != doc["hash"] or record.get("sha256") != digest(path.read_bytes()):
-        raise ValueError("use a verified stroke model trained with this frozen split")
+        raise ValueError("use a verified stroke model trained with this frozen split: make train-strokes, then make promote-model")
 
 
 def racket_partition(ctx):
@@ -113,9 +125,8 @@ def racket_partition(ctx):
     if doc is None:
         return None, None
     with ctx.db.session(read_only=True) as session:
-        check_library(doc["recordings"], session.videos.recordings())
-    roles = {"validation": "val", "train": "train", "test": "test"}
-    return {n: roles[r["split"]] for n, r in doc["recordings"].items()}, doc["hash"]
+        split = roles(doc, session.videos.recordings())
+    return {n: "val" if role == "validation" else role for n, role in split.items()}, doc["hash"]
 
 
 def check_racket_export(ctx, own):
