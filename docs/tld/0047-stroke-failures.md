@@ -1,6 +1,6 @@
 # TLD-0047: Stroke failures by video, player, camera and type
 
-**Status:** Proposed · **Date:** 2026-12-23
+**Status:** Proposed · **Date:** 2026-12-23 · **PR:** [#159](https://github.com/LucasNobrega/Ricardovsky/pull/159)
 
 ## Goal
 After each training, see where the stroke detector fails and why, to choose what to fix or label next. One score for the whole library hides that a single video can cause a third of the failures.
