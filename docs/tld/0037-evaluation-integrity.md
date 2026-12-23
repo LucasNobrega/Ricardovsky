@@ -14,7 +14,7 @@ The [partitioner](../../src/ricardovsky/domain/splits.py) builds connected compo
 
 Sort unpinned groups deterministically by a hash of the seed and first filename. Assign each group to the partition with the smallest count relative to its target share (70% training, 15% validation, 15% test). The shares apply to groups. Video counts, durations and class balance can differ substantially. Review the counts and pin groups before freezing. Reserve genuinely unseen footage for the final test. Past experiments cannot be made independent retroactively.
 
-The [split loader](../../src/ricardovsky/worker/splits.py) verifies a versioned JSON snapshot and its checksum. The frozen assignment is an allowlist. Changes to a selected recording's database player or duration invalidate it. New clips stay out. A draft alone blocks routine fitting and evaluation until resolved. Frozen training rejects legacy holdout flags. With neither file, legacy runs continue as exploratory diagnostics.
+The [split loader](../../src/ricardovsky/worker/splits.py) verifies a versioned JSON snapshot and its checksum. The frozen assignment is an allowlist. Changes to a selected recording's database player or duration invalidate it. New clips stay out. [TLD-0046](0046-frozen-evaluation.md) adds grouping by footage alone, where they train. A draft alone blocks routine fitting and evaluation until resolved. Frozen training rejects legacy holdout flags. With neither file, legacy runs continue as exploratory diagnostics.
 
 ## What counts as a negative?
 
