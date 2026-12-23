@@ -42,7 +42,7 @@ class HeightStitcher(PlayerStitcher):
         self.bounds = {t: (min(b), max(b)) for t, b in boxes.items()}
         if picks:
             # Reserve all explicit tracks before a continuation can claim their frames.
-            picked = {f: t for f, x, y in picks if (t := self.under(f, x, y)) is not None}
+            picked = {f: t for f, x, y in picks if (t := self.under(boxes, f, x, y)) is not None}
             self.chosen.update(picked)
             seeds = list(dict.fromkeys(picked.values()))
             for t in seeds:
@@ -73,11 +73,12 @@ class HeightStitcher(PlayerStitcher):
         return self.free(t) and height >= p.min_height * first_height and \
             not (self.chosen and len(self.boxes[t]) < p.min_seed_s * self.fps)
 
-    def under(self, f, x, y):
+    @staticmethod
+    def under(boxes, f, x, y):
         """The id whose box at frame f holds the point (the smallest, when boxes overlap), else the nearest box within
         half its width (a click on the racket or an outstretched arm), or None."""
         hits = []
-        for t, b in self.boxes.items():
+        for t, b in boxes.items():
             if f in b:
                 cx, cy, w, h = b[f]
                 miss = math.hypot(max(abs(x - cx) - w / 2, 0), max(abs(y - cy) - h / 2, 0))

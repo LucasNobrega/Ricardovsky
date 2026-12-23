@@ -185,7 +185,8 @@ To follow one person instead ([TLD-0041](tld/0041-select-the-player.md)):
 1. Stop on a clear frame and choose **Select player** on the picture. Everybody detected in the frame gets a box and a letter. Step to another frame if the player has none.
 2. Click the player, or choose the letter under the picture. `Esc` cancels. **Select far player** does the same for the person across the net, and requires Court.
 3. Run **Body pose** again, then **Ball and racket**, then **Strokes**. The selection wins over size: when the player is lost, the track has a gap and nobody else takes over.
-4. A camera cut or somebody in front can end the tracking. The line under the picture says for how long the player is lost, and **Go to next gap** goes there. Select the player again and rerun.
+4. A camera cut or somebody in front can end the tracking. The job's message and the line under the picture say for how long the player is lost, and **Go to next gap** goes there. Select the player again and rerun.
+5. When a selection is on nobody the tracker knows, the job's message says which one. When all of them are, Body pose fails and the earlier pose stays. Right after a camera cut nobody is tracked yet: select half a second later.
 
 The same line lists the selections: go to one, or remove it with **×**. To change to another person, tick **Another player** while selecting. **Back to automatic** clears them all; run the steps again to apply it.
 
@@ -207,7 +208,7 @@ With `pipeline = "motion"`, the default in `[pose]` is `stitcher = "largest"`. E
 
 ### Training data
 
-**Racket** (`/training`) labels frames for the models: each racket in a frame boxed with its 5 points, starting from the model's guess; `N` saves and shows the next frame ([TLD-0026](tld/0026-training-data-page.md)). Right-click a point to remove just that point. Select a racket to place, hide, show or remove points by name. Hide keeps the estimated location of an obscured point. Remove leaves it unlabelled. When the edge of the frame cuts the racket, press `O` for room around the frame and place the missing points where they would be. Those points are left out of training, and the box covers only the visible part. Use `Z` to undo, `R` to reset zoom and `Esc` to stop placing. **Delete** removes the whole selected racket. See **Keys and mouse** on the page.
+**Racket** (`/training`) labels frames for the models: each racket in a frame boxed with its 5 points, starting from the model's guess; `N` saves and shows the next frame, `0` saves a frame with no racket in it ([TLD-0026](tld/0026-training-data-page.md)). Right-click a point to remove just that point. Select a racket to place, hide, show or remove points by name. Hide keeps the estimated location of an obscured point. Remove leaves it unlabelled. When the edge of the frame cuts the racket, press `O` for room around the frame and place the missing points where they would be. Those points are left out of training, and the box covers only the visible part. Use `Z` to undo, `R` to reset zoom and `Esc` to stop placing. **Delete** removes the whole selected racket. See **Keys and mouse** on the page.
 
 ### Stroke sets
 
