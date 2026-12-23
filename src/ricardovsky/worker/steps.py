@@ -13,6 +13,7 @@ import numpy as np
 from ricardovsky.domain import court as model
 from ricardovsky.domain.geometry import Court, CourtCameras, courts, follow
 from ricardovsky.domain.movement import court_track, near_only, on_court, the_players
+from ricardovsky.engines.pose.contract import has_player, unfollowed
 
 
 class Cancelled(Exception):
@@ -39,7 +40,10 @@ class Step(ABC):
         path = self.data.pose_path(filename)
         if not path.is_file():
             raise FileNotFoundError("no pose file yet: run Body pose first")
-        return json.loads(path.read_text())
+        doc = json.loads(path.read_text())
+        if not has_player(doc):  # a file from before the pose run refused to write one
+            raise ValueError("the pose file has no player in any frame: select the player, then run Body pose again")
+        return doc
 
     def objects(self, filename):
         """The objects file (the ball and the near racket), or None before the Ball step ran."""
@@ -73,16 +77,18 @@ class PoseStep(Step):
         court = any(kp for _, _, kp in shots)
         doc, raw, _, _ = self.pipeline.run(str(video), progress=progress, ground=on_court(shots) if court else None,
                                            picks=picks)
-        if np.isnan(raw[..., 0]).all() and not doc["far"]:  # a blank file would read as "no strokes" everywhere downstream
-            raise ValueError("no player found" + (": no pick is on a person, click the player again" if picks["near"] else ""))
         doc["params"]["court"], doc["params"]["picks"] = court, picks
         self.write(self.data.pose_path(filename), doc, progress)
         k = doc["params"]["stride"]
         seen = int((~np.isnan(raw[::k, 0, 0])).sum())  # posed frames with the stitched player, as make pose prints
         far = doc["far"] and sum(any(p is not None for p in f) for f in doc["far"]["raw"][::k])
         n = len(picks["near"]) + len(picks["far"])
+        missed = unfollowed(doc)
+        last = picks["near"] and np.flatnonzero(~np.isnan(raw[:, 0, 0]))[-1] / doc["fps"]  # a cut can end the track for good
         return (f"{seen}/{len(raw[::k])} frames{f' (posed 1 in {k}, the rest filled in)' * (k > 1)}, {len(doc['id_switches'])} id switches"
                 + (f", from {n} pick{'s' * (n != 1)}" if n else "")
+                + (f", player last seen at {last:.0f} of {len(raw) / doc['fps']:.0f} s" if picks["near"] else "")
+                + (f"; NOT followed: {missed}" if missed else "")
                 + (f"; far player in {far} frames" if doc["far"] else "")
                 + (f"; near half: person 1 in {share(doc['people']):.0%} of frames (TLD-0035)" if doc.get("people") else "")
                 + court_note(shots))

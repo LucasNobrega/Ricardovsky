@@ -27,3 +27,20 @@ def contract(video, fps, width, height, raw, smoothed, params, id_switches, far=
     return {"version": VERSION, "video": os.path.basename(video), "fps": fps, "frames": len(raw),
             "width": width, "height": height, "keypoints": NAMES, "skeleton": [list(e) for e in SKELETON],
             "params": params, **player(raw, smoothed, id_switches, people), "far": far and player(*far)}
+
+
+def has_player(track):
+    """Whether the player of a pose file (or its "far") is seen at all: every frame has its 17 entries without them too."""
+    return any(any(joints or []) for joints in track["smooth"])
+
+
+def unfollowed(doc):
+    """The owner's selections (#49) that the run could not follow: which, when, and what to do. "" when there are none."""
+    out = []
+    for half, clicks in doc["params"]["picks_missed"].items():
+        if clicks:
+            why = ("needs the court: run Court, then Body pose" if half == "far" and not doc["far"] else
+                   "nobody is tracked there: select them again in a clear frame, half a second or more after a camera cut")
+            times = ", ".join(f"{f / doc['fps']:.2f} s" for f, *_ in clicks)  # as the Strokes page lists them
+            out.append(f"{'far player' if half == 'far' else 'player'} selected at {times}: {why}")
+    return "; ".join(out)

@@ -9,8 +9,9 @@ import cv2
 import numpy as np
 
 from ricardovsky.engines import between
-from ricardovsky.engines.pose.contract import NAMES, contract
+from ricardovsky.engines.pose.contract import NAMES, contract, has_player, unfollowed
 from ricardovsky.engines.pose.people import people
+from ricardovsky.engines.pose.stitch import HeightStitcher
 
 
 class PosePipeline:
@@ -24,7 +25,8 @@ class PosePipeline:
     def run(self, video, progress=None, ground=None, picks=None):
         """progress(fraction of the metadata frame count, below 1) is called after every frame. ground: the court, for
         the stitcher (PlayerStitcher.stitch), or None. picks: {"near": [(frame, x, y)], "far": [...]}, the owner's
-        clicks on each player (#49), or None.
+        clicks on each player (#49), or None; those on nobody are listed in params.picks_missed. Raises ValueError when
+        nobody is found, or no click is on a person: the caller has nothing to save, and an earlier file stays.
         Returns (keypoints file as a dict, raw (frames, 17, 3), smoothed (frames, 17, 2), frame count in the metadata)."""
         fps, meta_frames, width, height = self.probe(video)
         models = getattr(self.estimator, "models", None)
@@ -36,13 +38,14 @@ class PosePipeline:
         # the frames: the last sample is frame (samples - 1) k; the metadata's count when it agrees, else up to k - 1
         # trailing frames stay unseen
         frames = meta_frames if (samples - 1) * k < meta_frames <= samples * k else samples * k
-        picks = picks or {}
+        picks = {half: (picks or {}).get(half, []) for half in ("near", "far")}
+        # the sample shown at the click, as the page's measured(): rounding up could pass the last one
+        clicks = {half: [(f // k, x, y) for f, x, y in p] for half, p in picks.items()}
 
         def player(half):
             """The stitcher runs on the samples (its seconds at fps / k), its result spread to the frames."""
             g = ground and (lambda fs, pts: ground([f * k for f in fs], pts))
-            pk = [(round(f / k), x, y) for f, x, y in picks.get(half, ())]
-            raw, switches = self.player(boxes, kp, samples, fps / k, g, half, pk)
+            raw, switches = self.player(boxes, kp, samples, fps / k, g, half, clicks[half])
             out = np.full((frames, len(NAMES), 3), np.nan)
             out[::k] = raw[:len(out[::k])]
             return out, [s * k for s in switches]
@@ -54,6 +57,13 @@ class PosePipeline:
             who = people(video, (raw, switches), (far_raw, far_switches), self.params.conf)  # TLD-0035
             far = far_raw, self.smooth(far_raw, fps, far_switches), far_switches, who[1]
         doc = contract(video, fps, width, height, raw, sm, self.record(), switches, far, who and who[0])
+        missed = doc["params"]["picks_missed"] = {half: [
+            p for p, click in zip(picks[half], clicks[half])
+            if (half == "far" and not far) or HeightStitcher.under(boxes, *click) is None] for half in picks}
+        # the far player alone is a result only when nobody was selected as the near one
+        found = has_player(doc) or (far and not picks["near"] and has_player(doc["far"]))
+        if not found or (any(picks.values()) and missed == picks):
+            raise ValueError(unfollowed(doc) or "no player found in any frame: select the player, then run Body pose again")
         if hands:
             from ricardovsky.engines.pose.grip import CudaGripEstimator, GripEstimator
 
