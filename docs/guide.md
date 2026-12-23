@@ -185,7 +185,8 @@ To follow one person instead ([TLD-0041](tld/0041-select-the-player.md)):
 1. Stop on a clear frame and choose **Select player** on the picture. Everybody detected in the frame gets a box and a letter. Step to another frame if the player has none.
 2. Click the player, or choose the letter under the picture. `Esc` cancels. **Select far player** does the same for the person across the net, and requires Court.
 3. Run **Body pose** again, then **Ball and racket**, then **Strokes**. The selection wins over size: when the player is lost, the track has a gap and nobody else takes over.
-4. A camera cut or somebody in front can end the tracking. The line under the picture says for how long the player is lost, and **Go to next gap** goes there. Select the player again and rerun.
+4. A camera cut or somebody in front can end the tracking. The job's message and the line under the picture say for how long the player is lost, and **Go to next gap** goes there. Select the player again and rerun.
+5. When a selection is on nobody the tracker knows, the job's message says which one. When all of them are, Body pose fails and the earlier pose stays. Right after a camera cut nobody is tracked yet: select half a second later.
 
 The same line lists the selections: go to one, or remove it with **×**. To change to another person, tick **Another player** while selecting. **Back to automatic** clears them all; run the steps again to apply it.
 

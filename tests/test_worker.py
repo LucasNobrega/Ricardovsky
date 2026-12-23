@@ -3,7 +3,6 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 
@@ -174,16 +173,90 @@ def test_failure_keeps_previous_file():
     j = run_with(lambda f, p: fake_pose(f, p, fail_at=5), queue("a.mp4"))
     assert (j["status"], j["message"]) == ("failed", "RuntimeError: unreadable frame") and j["finished_at"], j
     assert pose_file() == "previous" and no_part()
-    # a run that tracks nobody (a pick beside everyone) fails instead of saving a blank pose
-    blank = SimpleNamespace(run=lambda *_, **__: ({"params": {}, "far": None}, np.full((10, 17, 3), np.nan), None, 10))
-    j = run_with(PoseStep(App.get(), blank), queue("a.mp4"))
-    assert j["status"] == "failed" and "no player found" in j["message"], j
-    assert pose_file() == "previous" and no_part()
     # the real step refuses a name that leaves data/, and a file that is gone, before loading any model
     for name, msg in [("../escape.mp4", "ValueError: not a plain file name"), ("gone.mp4", "FileNotFoundError")]:
         jid = queue(name)
         worker.run_job(worker.claim())
         assert job(jid)["status"] == "failed" and job(jid)["message"].startswith(msg), job(jid)
+
+
+def body_pose(people, picks=None, court=False, cut=180):
+    """The Body pose job of a.mp4 on 3 s of a 60 fps video (posed on every 2nd frame): the real step, stitcher and
+    contract; people: {track id: box}, each standing still until the frame cut."""
+    from ricardovsky.domain.geometry import Court
+    from ricardovsky.engines.pose.pipeline import PosePipeline
+    from ricardovsky.engines.pose.smooth import SavitzkyGolaySmoother
+    from ricardovsky.engines.pose.stitch import HeightStitcher
+
+    class Tracker:
+        params = PoseParams()
+
+        def version(self):
+            return "fake"
+
+        def track(self, video, progress=None, stride=1):
+            n = cut // stride
+            return ({t: dict.fromkeys(range(n), box) for t, box in people.items()},
+                    {(t, i): np.array([[*box[:2], 0.9]] * 17) for t, box in people.items() for i in range(n)}, 180 // stride)
+
+    pipe = PosePipeline(Tracker(), HeightStitcher(PoseParams()), SavitzkyGolaySmoother(PoseParams()))
+    pipe.probe = lambda video: (60.0, 180, 1280, 720)
+    with db.connect() as con:
+        con.execute("DELETE FROM court_shots WHERE video_id = ?", (VIDEO["a.mp4"],))
+        if court:
+            con.execute("INSERT INTO court_shots (video_id, start_frame, end_frame, keypoints, score) VALUES (?, 0, 180, ?, 1)",
+                        (VIDEO["a.mp4"], json.dumps(Court.default(1280, 720).keypoints)))
+        con.execute("UPDATE videos SET picks = ? WHERE id = ?", (picks and json.dumps(picks), VIDEO["a.mp4"]))
+    return run_with(PoseStep(App.get(), pipe), queue("a.mp4"))
+
+
+PLAYER, FAR = (300, 500, 100, 250), (640, 200, 30, 70)
+
+
+def test_failed_selection_keeps_previous_file():
+    """A selection on nobody fails the job, says which and what to do, and leaves the earlier pose file. With a court
+    too: its far track is there with no far player in it, and once let an empty file through."""
+    (POSES / "a.mp4.json").write_text("previous")
+    for court in (False, True):
+        j = body_pose({1: PLAYER}, {"near": [[30, 900, 100]], "far": []}, court)
+        assert j["status"] == "failed" and "player selected at 0.50 s: nobody is tracked there: select them again" in j["message"], j
+        assert pose_file() == "previous" and no_part()
+    j = body_pose({1: PLAYER}, {"near": [], "far": [[30, *FAR[:2]]]})  # nothing selected was followed
+    assert j["status"] == "failed" and "far player selected at 0.50 s: needs the court: run Court" in j["message"], j
+    j = body_pose({}, court=True)  # nobody in the picture, nobody selected
+    assert j["status"] == "failed" and "no player found in any frame" in j["message"], j
+    assert pose_file() == "previous" and no_part()
+
+
+def test_partly_followed_selection_is_reported():
+    """One selection on the player (on the last frame), one on nobody, a far one without a court: done, and said so."""
+    j = body_pose({1: PLAYER}, {"near": [[179, *PLAYER[:2]], [30, 900, 100]], "far": [[12, *FAR[:2]]]})
+    assert j["status"] == "done" and j["message"].startswith("90/90 frames (100%, posed 1 in 2") and "lost" not in j["message"], j
+    assert "NOT followed: player selected at 0.50 s: nobody" in j["message"], j
+    assert "far player selected at 0.20 s: needs the court" in j["message"], j
+    assert json.loads(pose_file())["params"]["picks_missed"] == {"near": [[30, 900, 100]], "far": [[12, *FAR[:2]]]}
+    j = body_pose({1: PLAYER, 2: FAR}, {"near": [[30, *PLAYER[:2]]], "far": [[30, *FAR[:2]]]}, court=True)
+    assert j["status"] == "done" and "NOT followed" not in j["message"] and "far player in 90 frames" in j["message"], j
+
+
+def test_a_lost_player_is_reported():
+    """A selection is followed to a camera cut and not after it: the job says how long the player is lost and from when."""
+    j = body_pose({1: PLAYER}, {"near": [[30, *PLAYER[:2]]], "far": []}, cut=60)
+    assert j["status"] == "done" and j["message"].startswith("30/90 frames (33%"), j
+    assert "player lost for 2 s in 1 place, the longest from 0.98 s: if they are in the picture, select them again" in j["message"], j
+    j = body_pose({1: PLAYER}, cut=60)  # automatic: the same fact, but one selection would turn the automatic choice off
+    assert "no player for 2 s in 1 place, the longest from 0.98 s" in j["message"] and "select" not in j["message"], j
+
+
+def test_steps_refuse_an_empty_pose():
+    """A pose file with nobody in it, from an earlier version: Ball and racket and Strokes say so instead of running."""
+    nobody = [[None] * 17] * 100
+    (POSES / "a.mp4.json").write_text(json.dumps({"fps": 25, "frames": 100, "raw": nobody, "smooth": nobody, "far": None}))
+    for step in ("objects", "strokes"):
+        j = run_with(STEPS[step], queue("a.mp4", step), step)
+        assert j["status"] == "failed" and "the pose file has no player in any frame" in j["message"], j
+    assert not files.objects_path("a.mp4").exists()
+    assert not db.connect().execute("SELECT 1 FROM stroke_sets WHERE video_id = ?", (VIDEO["a.mp4"],)).fetchone()
 
 
 def test_strokes_step_adds_an_auto_set():

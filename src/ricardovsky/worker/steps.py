@@ -13,6 +13,7 @@ import numpy as np
 from ricardovsky.domain import court as model
 from ricardovsky.domain.geometry import Court, CourtCameras, courts, follow
 from ricardovsky.domain.movement import court_track, near_only, on_court, the_players
+from ricardovsky.engines.pose.contract import gaps, has_player, unfollowed
 
 
 class Cancelled(Exception):
@@ -39,7 +40,10 @@ class Step(ABC):
         path = self.data.pose_path(filename)
         if not path.is_file():
             raise FileNotFoundError("no pose file yet: run Body pose first")
-        return json.loads(path.read_text())
+        doc = json.loads(path.read_text())
+        if not has_player(doc):  # a file from before the pose run refused to write one
+            raise ValueError("the pose file has no player in any frame: select the player, then run Body pose again")
+        return doc
 
     def objects(self, filename):
         """The objects file (the ball and the near racket), or None before the Ball step ran."""
@@ -73,19 +77,32 @@ class PoseStep(Step):
         court = any(kp for _, _, kp in shots)
         doc, raw, _, _ = self.pipeline.run(str(video), progress=progress, ground=on_court(shots) if court else None,
                                            picks=picks)
-        if np.isnan(raw[..., 0]).all() and not doc["far"]:  # a blank file would read as "no strokes" everywhere downstream
-            raise ValueError("no player found" + (": no pick is on a person, click the player again" if picks["near"] else ""))
         doc["params"]["court"], doc["params"]["picks"] = court, picks
         self.write(self.data.pose_path(filename), doc, progress)
         k = doc["params"]["stride"]
         seen = int((~np.isnan(raw[::k, 0, 0])).sum())  # posed frames with the stitched player, as make pose prints
         far = doc["far"] and sum(any(p is not None for p in f) for f in doc["far"]["raw"][::k])
         n = len(picks["near"]) + len(picks["far"])
-        return (f"{seen}/{len(raw[::k])} frames{f' (posed 1 in {k}, the rest filled in)' * (k > 1)}, {len(doc['id_switches'])} id switches"
+        missed = unfollowed(doc)
+        return (f"{seen}/{len(raw[::k])} frames ({seen / len(raw[::k]):.0%}{f', posed 1 in {k}, the rest filled in' * (k > 1)}), "
+                f"{len(doc['id_switches'])} id switches"
                 + (f", from {n} pick{'s' * (n != 1)}" if n else "")
+                + (f"; NOT followed: {missed}" if missed else "") + gap_note(doc, picks["near"])
                 + (f"; far player in {far} frames" if doc["far"] else "")
                 + (f"; near half: person 1 in {share(doc['people']):.0%} of frames (TLD-0035)" if doc.get("people") else "")
                 + court_note(shots))
+
+
+def gap_note(doc, picked):
+    """Where the player is missing for a second or more. A selection is followed to the next camera cut and no further
+    (TLD-0023), so there it says what to do. Without one it does not: selecting someone turns the automatic choice off."""
+    lost, fps = gaps(doc, doc["fps"]), doc["fps"]
+    if not lost:
+        return ""
+    first, _ = max(lost, key=lambda g: g[1] - g[0])
+    return (f"; {'player lost' if picked else 'no player'} for {sum(b - a + 1 for a, b in lost) / fps:.0f} s in {len(lost)} "
+            f"place{'s' * (len(lost) != 1)}, the longest from {first / fps:.2f} s"
+            + (": if they are in the picture, select them again (Go to next gap) or use Back to automatic" if picked else ""))
 
 
 def share(people):

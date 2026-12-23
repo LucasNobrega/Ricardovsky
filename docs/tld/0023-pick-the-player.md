@@ -32,7 +32,7 @@ pose file params.picks: the picks the run used
 - **Two columns instead of JSON:** that means more schema for the same thing. The picks are read whole and written whole.
 
 ## Risks and open questions
-- **A click on nobody** (or between two frames' boxes) seeds nothing. The summary says how many picks the run used, but not which ones missed.
+- **A click on nobody** (or between two frames' boxes) seeds nothing. The summary names the ones that missed; when all of them did, the job fails and the earlier pose file stays.
 - **The far player's picks need the court**, like the far player itself (TLD-0022).
 
 ## Acceptance criteria
