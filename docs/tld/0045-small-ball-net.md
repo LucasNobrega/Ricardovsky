@@ -1,11 +1,11 @@
 # TLD-0045: A narrower ball network, taught by today's
 
-**Status:** Proposed · **Date:** 2026-12-23 · **PR:** [#155](https://github.com/LucasNobrega/Ricardovsky/pull/155) · **Issue:** [#141](https://github.com/LucasNobrega/Ricardovsky/issues/141)
+**Status:** Implemented, the full training run still to do · **Date:** 2026-12-23 · **PR:** [#155](https://github.com/LucasNobrega/Ricardovsky/pull/155) · **Issue:** [#141](https://github.com/LucasNobrega/Ricardovsky/issues/141)
 
 ## Goal
 The ball network is the slowest part of the pipeline: 65 of about 140 ms per measured frame on the GTX 1060. Train a narrower TrackNetV3 on RacketVision's tennis clips with today's network as teacher, selectable beside it. Follows [TLD-0040](0040-every-second-frame.md) (every second frame) and [TLD-0011](0011-ball-and-racket-tracking.md) (the network).
 
-**To agree before the training run: the lowest F1 the narrower network may have.** See below.
+**Lowest F1 the narrower network may have:** agreed on 23 December 2026, see below.
 
 ## What width buys
 Measured on the CPU (2 threads, one picture, median of 5); the GPU was not free.
@@ -23,9 +23,9 @@ The estimate is 65 ms times the CPU's ratio. The range goes from the ratio of mu
 **d = 32.** It takes most of what there is to take: the next step down saves about 8 ms more of 140, for 44 % fewer parameters to see a 3 px ball with. `--width 24` is one option away if 32 passes with room to spare.
 
 ## Lowest acceptable F1
-Proposed: **at most 0.02 under today's network, both measured with `make eval-ball` on the 43 test clips.** The new command does not repeat the 0.918 of TLD-0011, so the limit is on the command's scale:
+Agreed: **at most 0.02 under today's network, both measured with `make eval-ball` on the 43 test clips.** The new command does not repeat the 0.918 of TLD-0011, so the limit is on the command's scale:
 
-| | TLD-0011, TLD-0040 | `make eval-ball` | Lowest proposed |
+| | TLD-0011, TLD-0040 | `make eval-ball` | Lowest accepted |
 |---|---|---|---|
 | Every frame measured | 0.918 | 0.900, on 2 in 3 of the labels (CPU) | **0.880** |
 | Frames between two measured ones (`--skipped`) | 0.881, on 16 clips | not run yet | **0.02 under that** |
@@ -96,6 +96,6 @@ Nothing implemented: no idea both keeps the output identical and is known to sav
 ## Acceptance criteria
 - [x] `tests/test_ball_train.py`: on synthetic clips the loss falls, a cut run goes on, the weights load in the detector and score, a missing file says so
 - [x] a run on real clips on the CPU does the same
-- [ ] the owner agrees on the lowest F1
+- [x] the owner agrees on the lowest F1
 - [ ] one full run; F1 on validation, then once on the 43 test clips, against the limits
 - [ ] ms per frame and GPU memory on the GTX 1060
