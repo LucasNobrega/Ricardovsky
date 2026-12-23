@@ -29,7 +29,7 @@ def source(data, library):
     draft = root / "recordings.json"
     if (root / "frozen.json").exists():
         plan = load(data)
-        check_library(plan["recordings"], library)
+        check_library(plan, library)
         return "frozen", None, plan["recordings"]
     if draft.exists():
         return "draft", draft, json.loads(draft.read_text())

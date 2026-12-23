@@ -89,9 +89,9 @@ Before split planning, saves go to `<data>/splits/reviewed.json`. Initialization
 
 For a benchmark, reserve new players and matches before comparing models. Keep all split files private. The following commands read metadata and annotations without training or opening videos.
 
-1. Run `make split-dataset ARGS=--init`. Open `<data>/splits/recordings.json`. Remove entries outside this study. Leave the database fields `player_id` and `duration_s` untouched.
-2. Give every participant a consistent pseudonym in `players`. Reuse a session ID for simultaneous cameras and a source ID for clips from one match. Fill in `reviewed` with fully checked ranges in seconds, including stretches without strokes. Use `[]` for racket-only clips. A reviewed range with no manual strokes counts as negative footage.
-3. Preview with `make split-dataset ARGS="--seed 7"`. Check the printed groups, players, recordings and reviewed seconds. Leave `split` null for automatic assignment or pin `train`, `validation` or `test`. Shared players, sessions or sources stay together. At least three independent groups are required.
+1. Run `make split-dataset ARGS=--init`. Open `<data>/splits/recordings.json`. Remove entries outside this study (with `--by footage` they would train). Leave the database fields `player_id` and `duration_s` untouched.
+2. Give every participant a consistent pseudonym in `players`. Reuse a session ID for simultaneous cameras and a source ID for clips from one match. Fill in `reviewed` with fully checked ranges in seconds, including stretches without strokes. Use `[]` for racket-only clips. A reviewed range with no manual strokes counts as negative footage. With `[]` everywhere, labelled stroke recordings count whole, as without a split.
+3. Preview with `make split-dataset ARGS="--seed 7"`. Check the printed groups, players, recordings and reviewed seconds. Leave `split` null for automatic assignment or pin `train`, `validation` or `test`. Shared players, sessions or sources stay together. When compilations join most of the library that way, add `--by footage` here and in step 4: only sessions and sources stay together ([TLD-0046](tld/0046-frozen-evaluation.md)). At least three independent groups are required.
 4. Run `make split-dataset ARGS="--seed 7 --freeze"` with the same seed. This creates `<data>/splits/frozen.json` once. Use `make split-dataset` to inspect it. Archive the entire splits directory and reports before starting a different study.
 
 One inventory entry might look like this.
@@ -107,7 +107,7 @@ One inventory entry might look like this.
 }
 ```
 
-Draft files block routine training until frozen. With a frozen split, only listed recordings participate. Training uses train, and `make eval-strokes` uses validation. Learn or compare on these partitions only. Train and promote a matching model before evaluating learned or hybrid spotting. Re-export racket labels with `make dataset-racket` before racket training. For imported Kaggle weights, keep the matching `racket-best.json` beside `racket-best.pt`.
+Draft files block routine training until frozen. With a frozen split, only listed recordings participate. Frozen `--by footage`, a video added later joins train: do not add another upload of an evaluation recording. Training uses train, and `make eval-strokes` uses validation. Learn or compare on these partitions only. Train and promote a matching model before evaluating learned or hybrid spotting. Re-export racket labels with `make dataset-racket` before racket training. For imported Kaggle weights, keep the matching `racket-best.json` beside `racket-best.pt`.
 
 **After selecting the model**, use `make eval-strokes ARGS="--final --out final.md"` for the reserved stroke test or `make final-racket` for the promoted detector. These run inference. Keep the test out of future tuning. See [TLD-0037](tld/0037-evaluation-integrity.md) for scoring rules and limitations.
 

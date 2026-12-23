@@ -3,6 +3,7 @@ import hashlib
 import math
 
 PARTITIONS = ("train", "validation", "test")
+LINKS = ("player", "footage")  # what two partitions never share: people and footage, or footage alone (TLD-0046)
 
 
 def ranges(intervals, duration):
@@ -36,13 +37,15 @@ def checked(name, row):
     return {**row, "reviewed": ranges(row.get("reviewed"), row["duration_s"])}
 
 
-def components(rows):
-    """Transitive closure. A shared player, recording session OR source match joins two clips."""
+def components(rows, by="player"):
+    """Transitive closure. A shared recording session OR source match joins two clips, and by player a shared player too."""
     index = {}
     for name, row in rows.items():
-        keys = [("player", p) for p in row["players"]] + [(k, row[k]) for k in ("source", "session")]
-        if row.get("player_id") is not None:
-            keys.append(("database_player", str(row["player_id"])))
+        keys = [(k, row[k]) for k in ("source", "session")]
+        if by == "player":
+            keys += [("player", p) for p in row["players"]]
+            if row.get("player_id") is not None:
+                keys.append(("database_player", str(row["player_id"])))
         for kind, value in keys:
             index.setdefault((kind, value.strip().casefold()), []).append(name)
     linked = {n: set() for n in rows}
@@ -60,15 +63,25 @@ def components(rows):
         yield sorted(group)
 
 
-def partition(recordings, seed=0):
+def groups(plan):
+    return list(components(plan["recordings"], plan.get("by", "player")))
+
+
+def reviewed(plan):
+    """Whether the plan says which stretches were checked for every stroke. Without them a stroke label counts as today:
+    everything outside it, in the whole video, is background."""
+    return bool(plan) and any(r["reviewed"] for r in plan["recordings"].values())
+
+
+def partition(recordings, seed=0, by="player"):
     """Pin requested groups first. Allocate remaining independent groups deterministically, approximately 70/15/15."""
-    if not isinstance(recordings, dict) or type(seed) is not int:
-        raise ValueError("expected a recordings object and integer seed")
+    if not isinstance(recordings, dict) or type(seed) is not int or by not in LINKS:
+        raise ValueError("expected a recordings object, an integer seed and a known link")
     rows = {n: checked(n, row) for n, row in recordings.items()}
-    groups = list(components(rows))
-    if len(groups) < 3:
+    linked = list(components(rows, by))
+    if len(linked) < 3:
         raise ValueError("need at least three independent groups for train, validation and final test")
-    ordered = sorted(groups, key=lambda g: hashlib.sha256(f"{seed}:{g[0]}".encode()).digest())
+    ordered = sorted(linked, key=lambda g: hashlib.sha256(f"{seed}:{g[0]}".encode()).digest())
     counts = dict.fromkeys(PARTITIONS, 0)
     free = []
     for group in ordered:

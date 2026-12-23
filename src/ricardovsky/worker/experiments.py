@@ -9,6 +9,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from ricardovsky.domain.movement import court_track, near_only
+from ricardovsky.domain.splits import reviewed
 from ricardovsky.engines.strokes import kinematics, learned
 from ricardovsky.engines.strokes import train as training
 from ricardovsky.engines.strokes.evaluate import StrokeEvaluator
@@ -85,7 +86,7 @@ def dataset(ctx, args, rules, record):
         raise ValueError("a frozen split cannot be overridden with --test or --test-camera")
     holdout = "validation" if plan else "test"
     record["split_hash"] = plan["hash"] if plan else None
-    record["protocol"]["coverage"] = "reviewed" if plan else "legacy"
+    record["protocol"]["coverage"] = "reviewed" if reviewed(plan) else "legacy"
     reserved = stroke_options.reserve(plan, args)
     videos, cameras = library(ctx, plan)
     held = holdouts(args, plan, cameras, holdout)
@@ -102,8 +103,8 @@ def dataset(ctx, args, rules, record):
             splits[role][name] = examples
             if name in held:
                 test[name] = v
-    if plan and record["skipped"]:
-        raise ValueError(f"unusable frozen inputs: {record['skipped']}")
+    if plan and (lost := {n: why for n, why in record["skipped"].items() if n in held}):
+        raise ValueError(f"unusable frozen inputs: {lost}")
     validate_split(args, splits, cameras)
     return assembled(record, cameras, splits, test)
 

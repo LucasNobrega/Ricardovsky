@@ -200,8 +200,10 @@ class Analytics(unittest.TestCase):
         saved.write_text(json.dumps({"split_hash": sha, "export": "v1", "candidate": {
             "own": {"breakdown": {"low": [1, 5], "medium": [3, 2], "private": "secret"}}}}))
         self.assertEqual(self.snapshot()["diagnostics"]["failures"]["own"]["candidate"], {"low": [1, 5]})
-        path.write_text(json.dumps({"hash": "v2", "split_hash": sha, "videos": {}}))
+        added = {"added-later.mp4": {"split": "train", "frames": 2, "objects": 1}}
+        path.write_text(json.dumps({"hash": "v2", "split_hash": sha, "videos": added}))
         self.assertEqual(self.snapshot()["diagnostics"]["failures"], {})
+        self.assertEqual(self.snapshot()["diagnostics"]["racket"]["counts"]["train"], {"videos": 1, "frames": 2, "objects": 1})
 
     def test_empty(self):
         self.assertEqual(self.snapshot()["videos"], [])

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from copy import deepcopy
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import numpy as np
 
@@ -210,7 +210,7 @@ class Workflow(unittest.TestCase):
             record = json.loads((self.data.models / YoloRacketDetector.FILE).with_suffix(".json").read_text())
             self.assertEqual(record["training"], {"base": "yolo26s-pose.pt", "imgsz": 960, "batch": 16, "epochs": 3, "hours": 2.5})
             cli.final_racket([])
-            score.assert_called_with(self.data.models / YoloRacketDetector.FILE, split="test", root=own)
+            score.assert_called_with(self.data.models / YoloRacketDetector.FILE, split="test", root=own, diagnostics={})
 
     def test_stale_stroke_weights(self):
         model = self.data.root / "net.pt"
@@ -242,6 +242,118 @@ class Workflow(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "export"):
             splits.check_racket_export(self.ctx, self.data.root)
         self.assertFalse(better({"racketvision": {"rackets": 0}}, None, 1)[0])
+
+
+class Footage(unittest.TestCase):
+    """TLD-0046: footage kept apart, not players, and a library that goes on changing after the freeze."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.data = DataDir(tmp.name)
+        self.ctx = App(self.data)
+        self.ctx.db = Mock()
+        s = self.session = Mock()
+        self.ctx.db.session.return_value = nullcontext(s)
+        self.library = {n: {"duration_s": 8 + i, "player_id": None} for i, n in enumerate("abc")}
+        s.videos.recordings.return_value = self.library
+        s.videos.cameras.return_value = {}
+        s.court.shots_of.return_value = []
+        s.jobs.running.return_value = False
+        s.strokes.labelled.side_effect = lambda names: [
+            {"filename": n, "fps": 25, "hand": None, "labels": [] if n == "unlabelled" else [shot(1)]} for n in sorted(names)]
+        self.enterContext(patch.multiple(cli, CTX=self.ctx, DATA=self.data))
+        self.enterContext(redirect_stdout(io.StringIO()))
+        self.enterContext(redirect_stderr(io.StringIO()))
+        self.rows = {n: {**recording(n), "duration_s": self.library[n]["duration_s"], "players": ["same"], "reviewed": [], "split": role}
+                     for n, role in zip("abc", PARTITIONS)}
+        (self.data.root / "splits").mkdir()
+        (self.data.root / "splits" / "recordings.json").write_text(json.dumps(self.rows))
+        cli.split_dataset(["--by", "footage", "--freeze"])
+        self.plan = splits.load(self.data)
+
+    def test_players_may_cross_footage_may_not(self):
+        with self.assertRaisesRegex(ValueError, "independent"):
+            partition(self.rows)
+        self.rows["d"] = {**self.rows["b"], "source": "d", "session": "c"}
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            partition(self.rows, by="footage")
+
+    def test_library_changes(self):
+        del self.library["a"]
+        self.library["b"]["player_id"] = 4
+        self.library.update(new={"duration_s": 60, "player_id": 4}, renamed={"duration_s": 10, "player_id": None})
+        self.assertEqual(splits.racket_partition(self.ctx)[0], {"a": "train", "b": "val", "c": "test", "new": "train"})
+        self.library["c"]["duration_s"] = 5
+        with self.assertRaisesRegex(ValueError, "duration changed"):
+            splits.racket_partition(self.ctx)
+
+    def test_strokes_without_reviewed_stretches(self):
+        self.library.update(new={"duration_s": 60, "player_id": None}, unlabelled={"duration_s": 61, "player_id": None})
+        train = splits.select(self.session, self.plan, {"train"})
+        self.assertEqual([v["filename"] for v in train], ["a", "new"])
+        self.assertNotIn("reviewed", train[0])
+        self.plan["recordings"]["a"]["reviewed"] = [[0, 3]]
+        train = splits.select(self.session, self.plan, {"train"})
+        self.assertEqual([v.get("reviewed") for v in train], [[[0, 3]], None])
+
+    def test_only_a_lost_evaluation_pose_stops_training(self):
+        self.library["new"] = {"duration_s": 60, "player_id": None}
+        self.data.poses.mkdir()
+        pose = json.dumps({"smooth": [None] * 200, "fps": 25})
+        for n in "ab":
+            self.data.pose_path(n).write_text(pose)
+        with patch.object(experiments.training, "train") as fit, patch.object(experiments.training, "frame_scores", return_value={}), \
+                patch.object(experiments.training, "save", lambda net, path, width, rec: path.write_bytes(b"fixture")), \
+                patch.object(experiments, "report", return_value=("text", {})):
+            cli.train_strokes([])
+            self.assertEqual(len(fit.call_args.args[0]), 1)
+            self.data.pose_path("b").unlink()
+            with self.assertRaises(SystemExit):
+                cli.train_strokes([])
+
+    def test_a_model_from_before_the_freeze(self):
+        """It may have trained on what is now validation: our validation set cannot compare it with a new one."""
+        own = self.data.root / "datasets" / "racket-own"
+        (own / "images" / "val").mkdir(parents=True)
+        (own / "manifest.json").write_text(json.dumps({"split_hash": self.plan["hash"]}))
+        (own.parent / "racket-yolo").mkdir()
+        (own.parent / "racket-yolo" / "data.yaml").touch()
+        new, current = self.data.root / "new.pt", self.data.models / YoloRacketDetector.FILE
+        self.data.models.mkdir()
+        for path in (new, current):
+            path.write_bytes(path.name.encode())
+
+        def pck(trainer, weights, split, root, diagnostics):
+            return {(True, True): .7, (True, False): .8, (False, True): .9, (False, False): .6}[weights == new, root == own], {}, 1, 120
+        with patch.object(RacketTrainer, "train", return_value=new), patch.object(RacketTrainer, "pck", pck), \
+                patch("ricardovsky.engines.racket.train.training", return_value={}):
+            cli.train_racket([])
+            self.assertEqual(current.read_bytes(), b"new.pt")
+            new.write_bytes(b"worse on ours")
+            with patch.object(RacketTrainer, "pck", lambda t, weights, **_: (.5 if weights == new else .7, {}, 1, 120)):
+                cli.train_racket([])
+        self.assertEqual(current.read_bytes(), b"new.pt")
+
+    def test_each_recording_counts_once(self):
+        root = self.data.root / "set"
+        for kind in ("images", "labels"):
+            (root / kind / "val").mkdir(parents=True)
+        for stem in ("long_000001", "long_000002", "long_000003", "short_000001"):
+            (root / "images" / "val" / f"{stem}.jpg").touch()
+            (root / "labels" / "val" / f"{stem}.txt").write_text("0 .5 .5 .4 .4" + " .5 .5 2" * 5)
+        found, missed = MagicMock(orig_shape=(100, 100)), MagicMock(orig_shape=(100, 100))
+        for result, box in ((found, [50, 50, 40, 40]), (missed, [5, 5, 4, 4])):
+            result.boxes.__len__.return_value = 1
+            result.boxes.xywh.cpu().numpy.return_value = np.array([box])
+            result.boxes.conf.cpu().numpy.return_value = np.array([.9])
+            result.keypoints.xy.cpu().numpy.return_value = np.full((1, 5, 2), 50)
+        model = Mock()
+        model.predict.side_effect = lambda path, **_: [missed if "short" in path else found]
+        out = {}
+        with patch("ultralytics.YOLO", return_value=model):
+            pck, *_ = RacketTrainer("", root).pck("w.pt", split="val", root=root, diagnostics=out)
+        self.assertEqual((pck, out["recordings"]), (.75, [1.0, 0.0]))
 
 
 if __name__ == "__main__":

@@ -490,8 +490,7 @@ class LabelService(Service):
             plan = splits.load(self.app.data)
             library = session.videos.recordings()
             if plan:
-                splits.check_library(plan["recordings"], library)
-                return {n for n, row in plan["recordings"].items() if row["split"] == "train"}
+                return {n for n, role in splits.roles(plan, library).items() if role == "train"}
             reserved = self.app.settings.labelling.racket_test
             return {n for n in library if racket_split(n, reserved) == "train"}
         except (OSError, ValueError, KeyError, TypeError) as exc:
