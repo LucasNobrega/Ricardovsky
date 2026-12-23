@@ -5,6 +5,7 @@ import os
 import time
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict
+from itertools import groupby
 
 from ricardovsky.app import App
 from ricardovsky.domain.movement import the_players
@@ -15,6 +16,7 @@ from ricardovsky.worker import experiments
 from ricardovsky.worker import splits as plans
 
 FOLDS = 4
+GAP_S = 0.5  # a shorter stretch without the player hides no whole stroke
 
 
 def folds(videos, k=FOLDS):
@@ -43,8 +45,19 @@ def examples(v):
     return [ex] if ex else []
 
 
+def untracked(pose):
+    """[[start_s, end_s]] where the pose file has no player: a stroke in there cannot be found (TLD-0047)."""
+    out, f = [], 0
+    for seen, frames in groupby(pose["smooth"], key=lambda joints: any(joints or [])):
+        n = len(list(frames))
+        if not seen and n / pose["fps"] >= GAP_S:
+            out.append([round(f / pose["fps"], 2), round((f + n) / pose["fps"], 2)])
+        f += n
+    return out
+
+
 def fold(n, train, held, steps):
-    """{filename: strokes} of the held-out videos, by a net trained on the others."""
+    """{filename: (strokes, untracked())} of the held-out videos, by a net trained on the others."""
     import torch
 
     torch.set_num_threads(1)  # the folds run side by side
@@ -56,7 +69,7 @@ def fold(n, train, held, steps):
         pred = experiments.prediction(spotter, v, pose, objects, v["shots"])["pred"]
         if v["person"] is not None and pose.get("people"):
             pred, _ = the_players(pred, pose["people"], v["person"], pose["fps"])
-        out[v["filename"]] = pred
+        out[v["filename"]] = pred, untracked(pose)
     return out
 
 
@@ -80,7 +93,8 @@ def run(app, steps=3000):
                             [usable[i][0] for i in held], steps) for n, held in enumerate(groups)]
         found = {name: pred for job in jobs for name, pred in job.result().items()}
     save(app, [v for v, _ in usable], found)
-    print(f"{sum(map(len, found.values()))} strokes in {len(found)} videos. Open the Review page.")
+    print(f"{sum(len(pred) for pred, _ in found.values())} strokes in {len(found)} videos. Open the Review page, or"
+          " Analytics > Experiments for the failures by video, player, camera and type.")
 
 
 def save(app, videos, found):
@@ -92,4 +106,5 @@ def save(app, videos, found):
             for old in s.strokes.sets(v["id"]):
                 if (old["params"] or {}).get("check") and not old["is_best"]:
                     s.strokes.delete_set(old["id"])
-            s.strokes.add_auto_set(v["id"], name, params, found[v["filename"]])
+            pred, gaps = found[v["filename"]]
+            s.strokes.add_auto_set(v["id"], name, {**params, "untracked": gaps}, pred)

@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from ricardovsky.api.analytics import CLASSES
 from ricardovsky.api.main import app
 from ricardovsky.app import App
+from ricardovsky.engines.strokes.evaluate import StrokeEvaluator
 from ricardovsky.storage.data_dir import DataDir
 from ricardovsky.storage.experiments import fingerprint
 
@@ -188,6 +189,56 @@ class Analytics(unittest.TestCase):
         self.assertCountEqual([r["action"] for r in actions], ["add", "remove", "edit", "edit"])
         self.client.patch("/api/stroke-sets/1", json={"is_best": True})
         self.assertNotIn("feedback", self.snapshot()["videos"][0])
+
+    def test_stroke_failures(self):
+        """Every kind of failure once, in the group it belongs to, adding up to the evaluation's own scores (TLD-0047)."""
+        self.library()
+        self.assertIsNone(self.snapshot()["stroke_failures"])
+
+        def strokes(*rows):
+            return [dict(zip(("type", "start_s", "contact_s", "end_s", "score"), (*r, .9))) for r in rows]
+
+        labels = strokes(("serve", 1, 1.5, 2), ("forehand", 3, 3.5, 4), ("backhand", 5, 5.5, 6), ("overhead", 7, 7.5, 8),
+                         ("forehand", 9, 9.5, 10), ("forehand", 10.2, 10.7, 11.2), ("backhand", 20, 20.5, 21))
+        found = strokes(("serve", 1, 1.5, 2), ("backhand", 3, 3.5, 4), ("backhand", 5.6, 6, 6.4), ("unknown", 7, 7.5, 8),
+                        ("forehand", 9, 9.5, 11.2), ("serve", 25, 25.5, 26), ("serve", 1.8, 2.3, 2.6))
+        with self.ctx.db.session() as s:
+            truth = s.strokes.add_manual_set(2, "Manual")
+            for x in labels:
+                s.strokes.add(truth, x)
+            s.strokes.add_auto_set(2, "Check", {"check": True, "untracked": [[19, 22]]}, found)
+            check = strokes(("forehand", 1, 1.3, 2))
+            s.strokes.add_auto_set(3, "Check", {"check": True}, check)
+        data = self.snapshot()["stroke_failures"]
+        self.assertEqual(data["unchecked"], ["a.mp4"])
+        total, groups = data["total"], data["groups"]
+        self.assertEqual({k: total[k] for k in ("labels", "detections", "right", "type", "timing", "missed", "extra", "merged", "no_player", "split")},
+                         {"labels": 8, "detections": 8, "right": 3, "type": 2, "timing": 1, "missed": 2, "extra": 2, "merged": 1, "no_player": 1, "split": 1})
+        with self.ctx.db.session(read_only=True) as s:
+            pairs = [(s.reviews.strokes(v["truth"]), s.reviews.strokes(v["checked"])) for v in s.reviews.videos()]
+        scores = StrokeEvaluator([{"name": "", "fps": 25, "labels": a, "pred": b} for a, b in pairs]).overall()
+        self.assertEqual((total["right"] + total["type"], total["right"]), (scores["matches"], scores["correct_type"]))
+        self.assertAlmostEqual(total["f1"], scores["joint_f1"])
+        for lines in groups.values():
+            for k in ("labels", "detections", "right", "type", "timing", "missed", "extra", "merged", "no_player", "split"):
+                self.assertEqual(sum(g[k] for g in lines), total[k], k)
+            self.assertTrue(all(g["small"] for g in lines))
+        types = {g["name"][0]: g for g in groups["type"]}
+        self.assertEqual(types["forehand"]["confused"], [["forehand", "backhand", 1]])
+        self.assertEqual((types["serve"]["precision"], types["serve"]["recall"]), (1 / 3, 1))
+        self.assertEqual((types["unknown"]["labels"], types["unknown"]["right"]), (1, 1))  # an overhead is unknown to the model
+        self.assertEqual({g["name"][0]: g["labels"] for g in groups["player"]}, {None: 8})
+        self.freeze()  # reviewed from 1 s to 6 s, and the final test hidden
+        frozen = self.snapshot()["stroke_failures"]
+        self.assertEqual([g["name"] for g in frozen["groups"]["video"]], [["b.mp4"]])
+        self.assertEqual((frozen["total"]["labels"], frozen["total"]["detections"]), (3, 3))
+        path = self.data.root / "splits" / "frozen.json"
+        doc = json.loads(path.read_text())
+        doc["recordings"]["b.mp4"]["reviewed"] = doc["recordings"]["a.mp4"]["reviewed"] = doc["recordings"]["secret.mp4"]["reviewed"] = []
+        path.write_text(json.dumps({**doc, "hash": fingerprint({k: v for k, v in doc.items() if k != "hash"})}))
+        whole = self.snapshot()["stroke_failures"]  # frozen without reviewed stretches: whole recordings, the final test still out
+        self.assertEqual([g["name"] for g in whole["groups"]["video"]], [["b.mp4"]])
+        self.assertEqual((whole["total"]["labels"], whole["total"]["detections"]), (7, 7))
 
     def test_validation_buckets(self):
         self.library()

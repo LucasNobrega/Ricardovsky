@@ -228,6 +228,8 @@ def test_check():
     assert max(sum(len(videos[i]["labels"]) for i in f) for f in groups) <= 11  # 21 labels, shared evenly
     assert len(check.folds(videos[:2])) == 2  # fewer videos than folds: no empty one
 
+    assert check.untracked({"fps": 10, "smooth": [None] * 6 + [[[1, 2]]] * 5 + [[None]] * 4 + [[[1, 2]]] + [[]] * 5}) == [[0, .6], [1.6, 2.1]]
+
     app, rng = App.get(), np.random.default_rng(3)
     app.db.migrate()
     app.data.pose_path("x").parent.mkdir(parents=True, exist_ok=True)
@@ -253,7 +255,7 @@ def test_check():
         s.strokes.clear_best(first["a.mp4"][0]["video_id"])
         s.strokes.update_set(first["a.mp4"][0]["id"], {"is_best": True, "name": "Kept"})
     videos = [{"id": first[n][0]["video_id"], "filename": n} for n in ("a.mp4", "b.mp4")]
-    check.save(app, videos, {"a.mp4": [], "b.mp4": []})
+    check.save(app, videos, {"a.mp4": ([], []), "b.mp4": ([], [])})
     second = sets()
     assert [x["name"] for x in second["a.mp4"]][1:] == ["Kept", "Manual"] and len(second["b.mp4"]) == 2
     assert second["b.mp4"][0]["stroke_count"] == 0 and second["b.mp4"][1] == first["b.mp4"][1]

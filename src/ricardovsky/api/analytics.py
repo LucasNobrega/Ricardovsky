@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from ricardovsky.api.diagnostics import diagnostics, feedback, legacy_videos
+from ricardovsky.api.failures import stroke_failures
 from ricardovsky.app import App
 from ricardovsky.domain.splits import PARTITIONS
 from ricardovsky.storage import coverage, splits
@@ -37,7 +38,7 @@ def inventory(session, plan, staged):
         spec = rows.get(name) or staged.get(name)
         if r["id"] not in videos:
             videos[r["id"]] = {
-                **{k: r[k] for k in ("id", "filename", "camera", "viewpoint", "recording", "slowdown", "duration_s", "fps", "hand", "player_id")},
+                **{k: r[k] for k in ("id", "filename", "camera", "viewpoint", "recording", "slowdown", "duration_s", "fps", "hand", "player_id", "player")},
                 "split": spec.get("split") if spec else None,
                 "reviewed": sum(b - a for a, b in spec["reviewed"]) if spec else None,
                 "counts": {}, "timed": 0, "total": 0, "racket_frames": 0,
@@ -147,6 +148,7 @@ def snapshot(ctx):
                 splits.check_library(plan, library)
             videos = inventory(session, plan, {} if plan else coverage.staged(ctx.data))
             feedback(session, videos)
+            failures = stroke_failures(session, plan, videos)
     except (ValueError, TypeError, KeyError, OSError):
         # Never show the whole library as a fallback for a broken partition.
         draft = ctx.data.root / "splits" / "recordings.json"
@@ -154,7 +156,7 @@ def snapshot(ctx):
         return {"state": state}
     return {"state": "frozen" if plan else "exploratory", "library": len(library),
             "partitions": composition(plan["recordings"]) if plan else None,
-            "videos": videos, "diagnostics": diagnostics(ctx, plan, videos),
+            "videos": videos, "diagnostics": diagnostics(ctx, plan, videos), "stroke_failures": failures,
             "runs": runs(ctx.data, plan, videos), "classes": CLASSES, "limit": LIMIT}
 
 

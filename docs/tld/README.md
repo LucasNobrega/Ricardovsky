@@ -48,3 +48,4 @@
 | [0044](0044-kaggle-run.md) | Train the racket model on Kaggle with one command | Implemented | [#151](https://github.com/LucasNobrega/Ricardovsky/pull/151) |
 | [0045](0045-small-ball-net.md) | A narrower ball network, taught by today's | Implemented | [#155](https://github.com/LucasNobrega/Ricardovsky/pull/155) |
 | [0046](0046-frozen-evaluation.md) | The frozen evaluation set | Implemented | [#161](https://github.com/LucasNobrega/Ricardovsky/pull/161) |
+| [0047](0047-stroke-failures.md) | Stroke failures by video, player, camera and type | Implemented | [#159](https://github.com/LucasNobrega/Ricardovsky/pull/159) |
